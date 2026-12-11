@@ -98,13 +98,17 @@ export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
         </>
       )}
 
-      {/* Side Porta-Dardos (+3) or Improvised Revolver Drum (+6) attached mid-barrel */}
+      {/* Side VERTICAL Porta-Dardos (+3) or Improvised Revolver Drum (+6) attached mid-barrel */}
       {ammoHolder === 'quiver' && (
-        <g opacity="0.88">
-          <rect x="90" y="29.5" width="20" height="5" rx="1" fill="currentColor" />
-          <polygon points="92,34.5 94,43 96,34.5" fill="currentColor" />
-          <polygon points="98,34.5 100,43 102,34.5" fill="currentColor" />
-          <polygon points="104,34.5 106,43 108,34.5" fill="currentColor" />
+        <g opacity="0.9">
+          <rect x="88" y="29" width="24" height="4.5" rx="1" fill="currentColor" />
+          {/* 3 vertical PVC tubes with vertical dart tips */}
+          <rect x="90" y="18" width="4.2" height="17" rx="1" fill="currentColor" />
+          <polygon points="90,35 92.1,42 94.2,35" fill="currentColor" />
+          <rect x="97.8" y="18" width="4.2" height="17" rx="1" fill="currentColor" />
+          <polygon points="97.8,35 99.9,42 102,35" fill="currentColor" />
+          <rect x="105.6" y="18" width="4.2" height="17" rx="1" fill="currentColor" />
+          <polygon points="105.6,35 107.7,42 109.8,35" fill="currentColor" />
         </g>
       )}
       {ammoHolder === 'drum' && (

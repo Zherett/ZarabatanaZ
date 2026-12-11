@@ -4,8 +4,10 @@ import { GameOverlays } from './components/GameOverlays';
 import { GameEngine } from './game/GameEngine';
 import {
   AttachmentKind,
+  DEFAULT_GAME_SETTINGS,
   GameHudState,
   GameMode,
+  GameSettings,
   RadarSnapshot,
   WeaponLevel,
 } from './game/types';
@@ -39,6 +41,8 @@ const INITIAL_HUD: GameHudState = {
   stamina: 100,
   staminaExhausted: false,
   isSprinting: false,
+  isSliding: false,
+  slideProgress: 0,
   paperSheets: 0,
   paperSheetsMax: 5,
   paperStrips: 0,
@@ -47,8 +51,12 @@ const INITIAL_HUD: GameHudState = {
   craftingProgress: 0,
   ammoPulseId: 0,
   posture: 'idle',
+  reloadSource: 'bag',
   aimProgress: 0,
   reloadProgress: 0,
+  holderRefillProgress: 0,
+  activeBoosts: [],
+  settings: { ...DEFAULT_GAME_SETTINGS },
   score: 0,
   targetsRemaining: 15,
   targetsTotal: 15,
@@ -140,6 +148,10 @@ export default function App() {
     engineRef.current?.setMouseSensitivity(val);
   }, []);
 
+  const handleUpdateSettings = useCallback((partial: Partial<GameSettings>) => {
+    engineRef.current?.updateSettings(partial);
+  }, []);
+
   const handleCraftCutSheet = useCallback(() => {
     engineRef.current?.craftCutSheet();
   }, []);
@@ -178,6 +190,7 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onSelectMenuWeapon={handleSelectMenuWeapon}
         onChangeSensitivity={handleChangeSensitivity}
+        onUpdateSettings={handleUpdateSettings}
         onCloseInventory={handleCloseInventory}
         onSelectWeaponSlot={handleSelectWeaponSlot}
         onTransferAttachment={handleTransferAttachment}

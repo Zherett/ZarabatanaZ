@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './textures';
-import { AmmoHolderKind, MouthpieceLevel, WEAPON_SPECS, WeaponLevel } from './types';
+import { AmmoHolderKind, BoostKind, BOOST_SPECS, MouthpieceLevel, WEAPON_SPECS, WeaponLevel } from './types';
 
 export interface WeaponMaterials {
   pvc: THREE.MeshStandardMaterial;
@@ -368,37 +368,56 @@ export function createCrumpledDartMesh(mats: WeaponMaterials, scale = 1.25): THR
 }
 
 /**
- * Compact Side-mounted Porta-Dardos (PVC + black tape dart holder with 3 visible paper darts)
- * oriented for mounting on the LEFT side (-X) of the weapon. Gives +3 darts & faster reload.
+ * Compact Side-mounted Porta-Dardos (PVC + black tape dart holder with 3 VERTICAL paper darts)
+ * oriented vertically along Y on the LEFT side (-X) of the weapon. Gives +3 darts & faster reload.
  */
 export function createQuiverMesh(mats: WeaponMaterials, visibleDarts = 3): THREE.Group {
   const group = new THREE.Group();
 
-  // Compact base mounting block wrapped in black tape
-  const blockGeo = new THREE.BoxGeometry(0.018, 0.022, 0.072);
+  // Compact base mounting block wrapped in black tape along the barrel side
+  const blockGeo = new THREE.BoxGeometry(0.016, 0.026, 0.072);
   const block = new THREE.Mesh(blockGeo, mats.tape);
   group.add(block);
 
-  // 3 brown PVC rings arranged cleanly in a single row holding up to 3 white paper darts
+  // 3 vertical brown PVC rings arranged side-by-side along Z, holding up to 3 vertical white paper darts
   for (let i = 0; i < 3; i++) {
-    const zOff = (i - 1) * 0.022;
+    const zOff = (i - 1) * 0.021;
 
-    const ringGeo = new THREE.CylinderGeometry(0.0086, 0.0086, 0.024, 14, 1, true);
-    ringGeo.rotateX(Math.PI / 2);
+    // Vertical PVC pipe ring (aligned along Y — perpendicular to barrel firing direction!)
+    const ringGeo = new THREE.CylinderGeometry(0.0086, 0.0086, 0.028, 14, 1, true);
     const ring = new THREE.Mesh(ringGeo, mats.pvc);
-    ring.position.set(-0.011, 0.002, zOff * 0.55);
+    ring.position.set(-0.011, 0.001, zOff);
+    ring.castShadow = true;
     group.add(ring);
 
-    const innerGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.024, 12, 1, true);
-    innerGeo.rotateX(Math.PI / 2);
+    const innerGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.028, 12, 1, true);
     const inner = new THREE.Mesh(innerGeo, mats.pvcInner);
     inner.position.copy(ring.position);
     group.add(inner);
 
+    // Top & bottom PVC rims on the vertical ring
+    const rimGeo = new THREE.RingGeometry(0.007, 0.0086, 14);
+    const topRim = new THREE.Mesh(rimGeo, mats.pvc);
+    topRim.rotation.x = -Math.PI / 2;
+    topRim.position.set(-0.011, 0.015, zOff);
+    group.add(topRim);
+
+    const botRim = new THREE.Mesh(rimGeo, mats.pvc);
+    botRim.rotation.x = Math.PI / 2;
+    botRim.position.set(-0.011, -0.013, zOff);
+    group.add(botRim);
+
+    // Black tape loop strap wrapping each vertical PVC ring to the mount
+    const loopGeo = new THREE.CylinderGeometry(0.0094, 0.0094, 0.008, 14, 1, true);
+    const loop = new THREE.Mesh(loopGeo, mats.tape);
+    loop.position.set(-0.011, 0.001, zOff);
+    group.add(loop);
+
     if (i < visibleDarts) {
-      const dart = createPaperDartMesh(mats, 0.88);
-      dart.position.set(-0.012, 0.002, zOff * 0.55 - 0.016);
-      dart.rotation.y = 0.05;
+      // Pure white paper cone dart tucked VERTICALLY inside the ring (tip down, flared tail upright for quick grab!)
+      const dart = createPaperDartMesh(mats, 0.86);
+      dart.rotation.x = -Math.PI / 2;
+      dart.position.set(-0.011, 0.006, zOff);
       group.add(dart);
     }
   }
@@ -549,6 +568,59 @@ export function createPaperStripBundleMesh(mats: WeaponMaterials): THREE.Group {
     strip.castShadow = true;
     group.add(strip);
   }
+  return group;
+}
+
+/**
+ * Glowing chest-exclusive Boost Canister 3D prop (Stamina green, Combat Agility cyan, Craft Scissors gold).
+ */
+export function createBoostPickupMesh(boostKind: BoostKind, mats: WeaponMaterials): THREE.Group {
+  const group = new THREE.Group();
+  const colorHex = BOOST_SPECS[boostKind].colorHex;
+
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 0.72,
+    roughness: 0.22,
+    metalness: 0.2,
+  });
+
+  // Glowing core canister
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.084, 0.24, 18), glowMat);
+  body.castShadow = true;
+  group.add(body);
+
+  // Top & bottom dark taped end-caps
+  const capGeo = new THREE.CylinderGeometry(0.086, 0.086, 0.038, 18);
+  const topCap = new THREE.Mesh(capGeo, mats.tape);
+  topCap.position.y = 0.12;
+  group.add(topCap);
+
+  const botCap = new THREE.Mesh(capGeo, mats.tape);
+  botCap.position.y = -0.12;
+  group.add(botCap);
+
+  // Top nozzle/pull-ring
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.035, 14), mats.metalPin);
+  nozzle.position.y = 0.155;
+  group.add(nozzle);
+
+  // Orbital glowing emblem ring
+  const orbitRing = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.011, 8, 22), glowMat);
+  orbitRing.rotation.x = Math.PI * 0.38;
+  group.add(orbitRing);
+
+  // Distinctive crossed silver scissor blades on Craft Boost canister
+  if (boostKind === 'craft') {
+    for (const side of [-1, 1]) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.13, 0.008), mats.metalPin);
+      blade.position.set(0, 0.01, 0.09);
+      blade.rotation.z = side * 0.48;
+      group.add(blade);
+    }
+  }
+
   return group;
 }
 
@@ -1232,6 +1304,7 @@ export interface FirstPersonHands {
     rightTargetPos: THREE.Vector3,
     rightTargetRot: THREE.Euler,
   ) => void;
+  applySlidePose: (slideT: number, keepLeftHandOnWeapon: boolean) => void;
   resetToRestPose: () => void;
 }
 
@@ -1251,6 +1324,10 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   // Left hand support position directly underneath the center-bottom of the PVC weapon during reload
   const supportLeftPos = new THREE.Vector3(-0.006, -0.036, -0.22);
   const supportLeftRot = new THREE.Euler(0.28, 0.14, -0.42);
+
+  // Left hand released off the weapon down & outward left for balance during a slide (non-sniper weapons)
+  const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
+  const slideReleaseLeftRot = new THREE.Euler(0.58, 0.42, -0.88);
 
   const resetToRestPose = () => {
     rightHand.position.copy(restRightPos);
@@ -1309,6 +1386,27 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     );
   };
 
+  const applySlidePose = (slideT: number, keepLeftHandOnWeapon: boolean) => {
+    // Right hand ALWAYS stays fixed on the main grip!
+    rightHand.position.copy(restRightPos);
+    rightHand.rotation.copy(restRightRot);
+
+    if (keepLeftHandOnWeapon || slideT <= 0.001) {
+      leftHand.position.copy(restLeftPos);
+      leftHand.rotation.copy(restLeftRot);
+      return;
+    }
+
+    // Release left hand smoothly off the barrel/foregrip toward the lower-left for balance
+    const ease = slideT * slideT * (3 - 2 * slideT);
+    leftHand.position.lerpVectors(restLeftPos, slideReleaseLeftPos, ease);
+    leftHand.rotation.set(
+      THREE.MathUtils.lerp(restLeftRot.x, slideReleaseLeftRot.x, ease),
+      THREE.MathUtils.lerp(restLeftRot.y, slideReleaseLeftRot.y, ease),
+      THREE.MathUtils.lerp(restLeftRot.z, slideReleaseLeftRot.z, ease),
+    );
+  };
+
   configureForWeapon(1);
 
   return {
@@ -1317,6 +1415,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     leftHand,
     configureForWeapon,
     applyReloadPose,
+    applySlidePose,
     resetToRestPose,
   };
 }
@@ -1379,7 +1478,10 @@ export type PickupVisualKind =
   | 'mouthpiece'
   | 'bag'
   | 'paper_sheet'
-  | 'paper_strip';
+  | 'paper_strip'
+  | 'boost_stamina'
+  | 'boost_combat'
+  | 'boost_craft';
 
 /**
  * Builds just the floating 3D showcase prop for a given item kind (used both in floor pickups and chest reveals!).
@@ -1439,6 +1541,13 @@ export function createItemShowcaseMesh(
     bundle.scale.setScalar(1.35);
     bundle.rotation.set(0.35, 0.2, 0.18);
     holder.add(bundle);
+  } else if (kind === 'boost_stamina' || kind === 'boost_combat' || kind === 'boost_craft') {
+    const bKind: BoostKind =
+      kind === 'boost_stamina' ? 'stamina' : kind === 'boost_combat' ? 'combat' : 'craft';
+    const boostMesh = createBoostPickupMesh(bKind, mats);
+    boostMesh.scale.setScalar(1.45);
+    boostMesh.rotation.set(0.16, 0.3, 0.12);
+    holder.add(boostMesh);
   } else {
     // Pure white rolled paper cone darts bundle
     for (let i = 0; i < 3; i++) {

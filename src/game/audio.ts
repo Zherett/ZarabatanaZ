@@ -598,5 +598,56 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.08);
   }
+
+  /** Gritty fabric-and-shoe slide whoosh across stone/concrete floor */
+  public playSlide() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Gritty scraping noise sweeping from brisk friction down to a soft settle
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1150, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.68);
+    bp.Q.value = 1.4;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    lp.frequency.exponentialRampToValueAtTime(680, now + 0.68);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.055);
+    gain.gain.setValueAtTime(0.22, now + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+
+    noise.connect(bp);
+    bp.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.75);
+
+    // 2. Subtle low body drop thump as player drops into slide
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(125, now);
+    thump.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.001, now);
+    tg.gain.linearRampToValueAtTime(0.18, now + 0.015);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    thump.connect(tg);
+    tg.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.17);
+  }
 }
 

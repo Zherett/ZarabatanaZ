@@ -318,7 +318,82 @@ export type GamePhase =
   | 'victory'
   | 'out_of_ammo';
 
-export type WeaponPosture = 'idle' | 'aiming' | 'reloading';
+export type WeaponPosture = 'idle' | 'aiming' | 'reloading' | 'refilling_holder';
+
+export type ReloadSource = 'bag' | 'quiver' | 'drum';
+
+export type SprintMode = 'hold' | 'toggle';
+
+export interface GameSettings {
+  sprintMode: SprintMode;
+  autoLootPaper: boolean;
+  autoLootAttachments: boolean;
+  autoLootDarts: boolean;
+  interactKey: string; // KeyboardEvent.code (e.g. 'KeyE')
+  inventoryKey: string; // KeyboardEvent.code (e.g. 'KeyI')
+}
+
+export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  sprintMode: 'hold',
+  autoLootPaper: true,
+  autoLootAttachments: true,
+  autoLootDarts: true,
+  interactKey: 'KeyE',
+  inventoryKey: 'KeyI',
+};
+
+export function formatKeyCodeLabel(code: string): string {
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code === 'Tab') return 'TAB';
+  if (code === 'CapsLock') return 'CAPS';
+  if (code === 'Backquote') return '`';
+  return code.replace(/^(Key|Digit|Arrow)/, '').toUpperCase();
+}
+
+export type BoostKind = 'stamina' | 'combat' | 'craft';
+
+export interface BoostSpec {
+  kind: BoostKind;
+  name: string;
+  shortName: string;
+  durationSeconds: number;
+  colorHex: number;
+  description: string;
+}
+
+export const BOOST_SPECS: Record<BoostKind, BoostSpec> = {
+  stamina: {
+    kind: 'stamina',
+    name: 'BOOST DE ESTAMINA',
+    shortName: 'ESTAMINA',
+    durationSeconds: 300, // 5 min
+    colorHex: 0x22c55e,
+    description: '-45% gasto de estamina na corrida e no slide, e +35% velocidade de recuperação.',
+  },
+  combat: {
+    kind: 'combat',
+    name: 'BOOST DE MIRA & RECARGA',
+    shortName: 'AGILIDADE',
+    durationSeconds: 300, // 5 min
+    colorHex: 0x38bdf8,
+    description: '+35% velocidade de puxar a mira e -30% tempo de recarga da arma e suportes.',
+  },
+  craft: {
+    kind: 'craft',
+    name: 'BOOST DE CRAFT ÁGIL',
+    shortName: 'CRAFT ÁGIL',
+    durationSeconds: 180, // 3 min
+    colorHex: 0xfbbf24,
+    description: 'Dobra a folha para cortar mais rápido e faz dardos com palma/torção ágil.',
+  },
+};
+
+export interface ActiveBoostHud {
+  kind: BoostKind;
+  remainingSeconds: number;
+  totalSeconds: number;
+}
 
 export type CraftingStage = 'idle' | 'slicing' | 'folding' | 'flying_to_hud';
 
@@ -363,6 +438,8 @@ export interface GameHudState {
   stamina: number; // 0..100
   staminaExhausted: boolean;
   isSprinting: boolean;
+  isSliding: boolean;
+  slideProgress: number; // 0..1 smooth crouch/slide blend for HUD & test leg sprite
   paperSheets: number;
   paperSheetsMax: number;
   paperStrips: number;
@@ -371,8 +448,12 @@ export interface GameHudState {
   craftingProgress: number; // 0..1
   ammoPulseId: number;
   posture: WeaponPosture;
+  reloadSource: ReloadSource;
   aimProgress: number; // 0..1
   reloadProgress: number; // 0..1
+  holderRefillProgress: number; // 0..1 when holding R to refill quiver/drum
+  activeBoosts: ActiveBoostHud[];
+  settings: GameSettings;
   score: number;
   targetsRemaining: number;
   targetsTotal: number;

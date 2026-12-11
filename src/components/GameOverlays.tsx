@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
   Backpack,
@@ -6,21 +6,28 @@ import {
   ChevronLeft,
   Clock,
   Compass,
+  Crosshair,
   GripVertical,
   Home,
   Lock,
   RotateCcw,
+  Scissors,
   Settings,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   AMMO_HOLDER_SPECS,
   AttachmentKind,
   BAG_SPECS,
+  BOOST_SPECS,
+  DEFAULT_GAME_SETTINGS,
+  formatKeyCodeLabel,
   GameHudState,
   GameMode,
+  GameSettings,
   MOUTHPIECE_SPECS,
   WEAPON_SPECS,
   WeaponLevel,
@@ -44,6 +51,7 @@ interface GameOverlaysProps {
   onToggleMute: () => void;
   onSelectMenuWeapon: (level: WeaponLevel) => void;
   onChangeSensitivity: (val: number) => void;
+  onUpdateSettings: (partial: Partial<GameSettings>) => void;
   onCloseInventory: () => void;
   onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
   onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
@@ -191,37 +199,43 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
 );
 
 /** Shared bottom full-width controls legend bar */
-const BottomControlsBar: React.FC = () => (
-  <div className="w-full bg-[rgba(10,12,14,0.88)] border-t border-white/15 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
-    <div className="text-[11px] font-display tracking-[0.08em] text-white/80">
-      <span className="text-white/55 mr-1.5">CONTROLES:</span>
-      <span>[WASD] ANDAR</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[SHIFT] CORRER</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[ESPAÇO] PULAR</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[BOTÃO DIREITO] MIRAR</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[BOTÃO ESQUERDO] SOPRAR</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[R] RECARREGAR</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[E] INTERAGIR</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[1/2] ARMAS</span>
-      <span className="mx-1.5 text-white/35">•</span>
-      <span>[I] INVENTÁRIO</span>
-    </div>
+const BottomControlsBar: React.FC<{ settings: GameSettings }> = ({ settings }) => {
+  const interactLbl = formatKeyCodeLabel(settings.interactKey);
+  const invLbl = formatKeyCodeLabel(settings.inventoryKey);
+  return (
+    <div className="w-full bg-[rgba(10,12,14,0.88)] border-t border-white/15 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
+      <div className="text-[11px] font-display tracking-[0.08em] text-white/80">
+        <span className="text-white/55 mr-1.5">CONTROLES:</span>
+        <span>[WASD] ANDAR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[SHIFT] CORRER</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[SHIFT+C] DESLIZAR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[ESPAÇO] PULAR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[BOTÃO DIREITO] MIRAR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[BOTÃO ESQUERDO] SOPRAR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[R / SEGURAR R] RECARREGAR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[{interactLbl}] INTERAGIR</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[1/2] ARMAS</span>
+        <span className="mx-1.5 text-white/35">•</span>
+        <span>[{invLbl}] INVENTÁRIO</span>
+      </div>
 
-    <div className="flex items-center gap-3 text-white/80">
-      <DartTargetEmblem className="w-16 h-7 text-white/90" />
-      <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-        ZARABATANAZ
-      </span>
+      <div className="flex items-center gap-3 text-white/80">
+        <DartTargetEmblem className="w-16 h-7 text-white/90" />
+        <span className="font-mono-num text-[11px] tracking-widest text-white/65">
+          ZARABATANAZ
+        </span>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 interface DragPayload {
   fromSlot: 0 | 1;
@@ -560,7 +574,9 @@ const InventoryModal: React.FC<{
             onClick={onClose}
             className="px-4 py-2 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.96)] border border-amber-400 text-amber-300 font-display text-xs font-extrabold tracking-[0.12em] flex items-center gap-2 cursor-pointer transition-colors"
           >
-            <span>[ VOLTAR AO JOGO · I / ESC ]</span>
+            <span>
+              [ VOLTAR AO JOGO · {formatKeyCodeLabel(hud.settings.inventoryKey)} / ESC ]
+            </span>
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -665,6 +681,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onReturnToMenu,
   onToggleMute,
   onChangeSensitivity,
+  onUpdateSettings,
   onCloseInventory,
   onSelectWeaponSlot,
   onTransferAttachment,
@@ -672,6 +689,42 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const [modeSelectOpen, setModeSelectOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [capturingBind, setCapturingBind] = useState<'interactKey' | 'inventoryKey' | null>(null);
+
+  useEffect(() => {
+    if (!capturingBind) return;
+    const reserved = new Set([
+      'Escape',
+      'KeyW',
+      'KeyA',
+      'KeyS',
+      'KeyD',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'Space',
+      'ShiftLeft',
+      'ShiftRight',
+      'KeyR',
+      'KeyC',
+      'Digit1',
+      'Digit2',
+    ]);
+    const handleCapture = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setCapturingBind(null);
+        return;
+      }
+      if (reserved.has(e.code)) return;
+      onUpdateSettings({ [capturingBind]: e.code });
+      setCapturingBind(null);
+    };
+    window.addEventListener('keydown', handleCapture, true);
+    return () => window.removeEventListener('keydown', handleCapture, true);
+  }, [capturingBind, onUpdateSettings]);
 
   if (hud.phase === 'playing' || hud.phase === 'crafting') return null;
 
@@ -740,16 +793,19 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </button>
         </div>
 
-        {/* SETTINGS POPOVER */}
+        {/* EXPANDED SETTINGS POPOVER */}
         {settingsOpen && (
-          <div className="absolute top-20 right-6 z-30 pointer-events-auto w-[310px] bg-[rgba(14,17,20,0.95)] border border-white/25 p-5 text-white shadow-2xl">
+          <div className="absolute top-20 right-6 z-30 pointer-events-auto w-[355px] max-w-[92vw] max-h-[78vh] overflow-y-auto bg-[rgba(14,17,20,0.97)] border border-white/25 p-5 text-white shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div className="font-display text-sm font-bold tracking-[0.14em] text-amber-300">
                 CONFIGURAÇÕES
               </div>
               <button
                 type="button"
-                onClick={() => setSettingsOpen(false)}
+                onClick={() => {
+                  setCapturingBind(null);
+                  setSettingsOpen(false);
+                }}
                 className="p-1 text-white/65 hover:text-white cursor-pointer"
                 aria-label="Fechar configurações"
               >
@@ -758,6 +814,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
             </div>
 
             <div className="space-y-4">
+              {/* Aim Sensitivity */}
               <div>
                 <div className="flex items-center justify-between text-xs mb-1.5">
                   <span className="text-white/80">Sensibilidade da mira</span>
@@ -776,6 +833,138 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                 />
               </div>
 
+              {/* Sprint Mode (Hold vs Toggle) */}
+              <div className="pt-3 border-t border-white/12">
+                <div className="text-xs text-white/80 mb-2">Modo de corrida ([SHIFT])</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ sprintMode: 'hold' })}
+                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                      hud.settings.sprintMode === 'hold'
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                    }`}
+                  >
+                    SEGURAR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ sprintMode: 'toggle' })}
+                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                      hud.settings.sprintMode === 'toggle'
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                    }`}
+                  >
+                    APERTAR (TOGGLE)
+                  </button>
+                </div>
+                <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                  {hud.settings.sprintMode === 'toggle'
+                    ? 'Aperte Shift para correr até acabar estamina, parar ou bater na parede.'
+                    : 'Segure Shift enquanto anda para correr.'}
+                </div>
+              </div>
+
+              {/* Auto-Loot Options */}
+              <div className="pt-3 border-t border-white/12 space-y-2">
+                <div className="text-xs font-display font-bold tracking-wider text-white/85">
+                  LOOT AUTOMÁTICO (PASSAR POR CIMA)
+                </div>
+
+                {(
+                  [
+                    {
+                      key: 'autoLootPaper' as const,
+                      label: 'Papéis (Folhas e Tiras)',
+                    },
+                    {
+                      key: 'autoLootAttachments' as const,
+                      label: 'Acessórios (Bocais, Suportes e Bolsa)',
+                    },
+                    {
+                      key: 'autoLootDarts' as const,
+                      label: 'Dardos avulsos / recuperados',
+                    },
+                  ] as const
+                ).map((row) => {
+                  const enabled = hud.settings[row.key];
+                  return (
+                    <button
+                      key={row.key}
+                      type="button"
+                      onClick={() => onUpdateSettings({ [row.key]: !enabled })}
+                      className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                    >
+                      <span className="text-white/80 text-left">{row.label}</span>
+                      <span
+                        className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                          enabled
+                            ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                            : 'bg-white/10 border border-white/20 text-white/50'
+                        }`}
+                      >
+                        {enabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Custom Keybinds */}
+              <div className="pt-3 border-t border-white/12 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-display font-bold tracking-wider text-white/85">
+                    TECLAS DE PREFERÊNCIA
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCapturingBind(null);
+                      onUpdateSettings({
+                        interactKey: DEFAULT_GAME_SETTINGS.interactKey,
+                        inventoryKey: DEFAULT_GAME_SETTINGS.inventoryKey,
+                      });
+                    }}
+                    className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
+                  >
+                    Restaurar
+                  </button>
+                </div>
+
+                {(
+                  [
+                    { field: 'interactKey' as const, label: 'Coletar / Interagir' },
+                    { field: 'inventoryKey' as const, label: 'Abrir Inventário' },
+                  ] as const
+                ).map((kb) => {
+                  const listening = capturingBind === kb.field;
+                  return (
+                    <div
+                      key={kb.field}
+                      className="flex items-center justify-between gap-2 py-1 px-2.5 bg-white/5 border border-white/12 text-xs"
+                    >
+                      <span className="text-white/80">{kb.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCapturingBind(listening ? null : kb.field)}
+                        className={`min-w-[84px] px-2.5 py-1 font-mono-num text-[11px] font-bold border transition-colors cursor-pointer ${
+                          listening
+                            ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
+                            : 'bg-black/45 border-white/25 text-amber-300 hover:border-amber-300'
+                        }`}
+                      >
+                        {listening
+                          ? 'TECLA...'
+                          : `[ ${formatKeyCodeLabel(hud.settings[kb.field])} ]`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Audio */}
               <div className="pt-3 border-t border-white/12 flex items-center justify-between">
                 <span className="text-xs text-white/80">Efeitos sonoros</span>
                 <button
@@ -791,8 +980,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        {/* MAIN LEFT COLUMN: Shared Handcrafted Logo + Menu / Mode Picker / Pause Stack */}
-        <div className="flex-1 flex items-center px-6 md:px-12 py-6">
+        {/* MAIN CONTENT ROW: Left Menu/Pause Stack + Right Active Boosts Info Card (when Paused) */}
+        <div className="flex-1 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 px-6 md:px-12 py-6">
           <div className="w-full max-w-[440px] flex flex-col">
             <BrandLogo
               subtitle={
@@ -1055,6 +1244,56 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
               </div>
             )}
           </div>
+
+          {/* PAUSED RIGHT CARD: Active Chest Boosts & Explanations */}
+          {isPaused && (
+            <div className="pointer-events-auto w-full max-w-[360px] bg-[rgba(12,15,18,0.88)] border border-white/22 p-5 text-white shadow-xl">
+              <div className="font-display text-xs font-extrabold tracking-[0.16em] text-amber-300 mb-3">
+                BOOSTS ATIVOS (BAÚS)
+              </div>
+              {hud.activeBoosts.length === 0 ? (
+                <p className="text-xs text-white/60 leading-relaxed">
+                  Nenhum boost ativo no momento. Abra <strong className="text-amber-200">Baús</strong>{' '}
+                  pelo mapa para encontrar boosts temporários de Estamina (5 min), Mira &amp; Recarga
+                  (5 min) e Craft Ágil (3 min).
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {hud.activeBoosts.map((b) => {
+                    const bSpec = BOOST_SPECS[b.kind];
+                    const accent =
+                      b.kind === 'stamina'
+                        ? 'border-emerald-400/55 bg-emerald-500/10 text-emerald-300'
+                        : b.kind === 'combat'
+                          ? 'border-cyan-400/55 bg-cyan-500/10 text-cyan-300'
+                          : 'border-amber-400/55 bg-amber-500/10 text-amber-300';
+                    return (
+                      <div key={b.kind} className={`p-3 border ${accent}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 font-display text-xs font-bold tracking-wider">
+                            {b.kind === 'stamina' ? (
+                              <Zap className="w-4 h-4 shrink-0" />
+                            ) : b.kind === 'combat' ? (
+                              <Crosshair className="w-4 h-4 shrink-0" />
+                            ) : (
+                              <Scissors className="w-4 h-4 shrink-0" />
+                            )}
+                            <span>{bSpec.name}</span>
+                          </div>
+                          <span className="font-mono-num text-xs font-bold text-white">
+                            {formatTime(b.remainingSeconds)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-white/80 leading-snug">
+                          {bSpec.description}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* HOW TO PLAY MODAL */}
@@ -1086,7 +1325,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   <strong className="text-amber-300">Movimento &amp; Sopro:</strong> Ande com{' '}
                   <strong className="text-white">WASD</strong>, corra segurando{' '}
                   <strong className="text-emerald-300">SHIFT</strong> (acompanhe a barra verde de
-                  estamina) e pule com <strong className="text-white">ESPAÇO</strong>. Segure o{' '}
+                  estamina), deslize apertando <strong className="text-cyan-300">C</strong> enquanto
+                  corre e pule com <strong className="text-white">ESPAÇO</strong>. Segure o{' '}
                   <strong className="text-white">Botão Direito</strong> (ou{' '}
                   <strong className="text-white">F</strong>) para levar a zarabatana à boca e clique
                   com o <strong className="text-white">Botão Esquerdo</strong> para soprar.
@@ -1127,7 +1367,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        <BottomControlsBar />
+        <BottomControlsBar settings={hud.settings} />
       </div>
     );
   }

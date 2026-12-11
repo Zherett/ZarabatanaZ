@@ -243,6 +243,7 @@ export class CraftingBenchRig {
 
   /**
    * Advances the 3D crafting rig poses each frame based on current crafting stage & progress [0..1].
+   * When craftBoostActive is true, plays the rapid scissor-boost animations (fold+2-cut & clap-twist).
    */
   public update(
     dt: number,
@@ -250,6 +251,7 @@ export class CraftingBenchRig {
     progress: number,
     savedStripsCount: number,
     callbacks: CraftingAnimCallbacks,
+    craftBoostActive = false,
   ) {
     this.idleTime += dt;
     this.syncStackVisibility(savedStripsCount);
@@ -301,6 +303,135 @@ export class CraftingBenchRig {
       const cutStartX = STRIP_W * 0.5 + 0.068;
       const cutEndX = -STRIP_W * 0.5 + 0.015;
       const firstCutY = baseStripY(0) - STRIP_H * 0.5;
+
+      // --- BOOSTED CRAFT ANIMATION: Fold sheet in half -> fast mid cut #1 -> fast mid cut #2 -> sweep ALL 4 strips at once! ---
+      if (craftBoostActive) {
+        const midY = 0.02;
+        if (progress < 0.24) {
+          // Phase 1: Drop sheet & briskly fold top half (strips 0 & 1) down onto bottom half (strips 2 & 3)
+          const t = progress / 0.24;
+          const foldT = THREE.MathUtils.clamp((t - 0.28) / 0.72, 0, 1);
+          const foldEase = foldT * foldT * (3 - 2 * foldT);
+
+          for (let i = 0; i < 4; i++) {
+            this.sliceStrips[i].visible = true;
+            this.sliceStrips[i].scale.set(1, 1, 1);
+            this.sliceBackings[i].visible = false;
+            if (i < 2) {
+              // Top half folds cleanly over the center crease onto bottom half
+              const targetY = baseStripY(3 - i);
+              this.sliceStrips[i].position.set(
+                0,
+                THREE.MathUtils.lerp(baseStripY(i), targetY, foldEase),
+                0.006 + Math.sin(foldEase * Math.PI) * 0.045 + foldEase * 0.004,
+              );
+              this.sliceStrips[i].rotation.set(foldEase * Math.PI, 0, 0);
+            } else {
+              this.sliceStrips[i].position.set(0, baseStripY(i), 0.006);
+              this.sliceStrips[i].rotation.set(0, 0, 0);
+            }
+          }
+
+          this.cutLineMat.opacity = 0;
+          this.setScissorsRestPose();
+
+          // Both hands press the sheet flat in a quick folding motion
+          this.leftHand.position.set(
+            THREE.MathUtils.lerp(restLeftX, -0.095, foldEase),
+            THREE.MathUtils.lerp(restLeftY, midY - 0.02, foldEase),
+            0.036,
+          );
+          this.leftHand.rotation.set(0.32, 0.22, -0.25);
+
+          this.rightHand.position.set(
+            THREE.MathUtils.lerp(restRightX, 0.095, foldEase),
+            THREE.MathUtils.lerp(restRightY, midY + 0.06 - foldEase * 0.09, foldEase),
+            0.042,
+          );
+          this.rightHand.rotation.set(0.32, -0.22, 0.25);
+        } else if (progress < 0.74) {
+          // Phase 2 & 3: Two rapid middle cuts (Cut #1 splits folded half, Cut #2 splits the stack into 4 strips!)
+          const cutNorm = (progress - 0.24) / 0.5; // 0..1 across 2 rapid cuts
+          const cutIdx = cutNorm < 0.5 ? 0 : 1;
+          const localT = (cutNorm * 2) % 1;
+          const sweepEase = localT * localT * (3 - 2 * localT);
+
+          if (cutIdx !== this.lastCutSoundIndex) {
+            this.lastCutSoundIndex = cutIdx;
+            callbacks.onPlayCutSound();
+          }
+
+          const scX = THREE.MathUtils.lerp(cutStartX, cutEndX, sweepEase);
+          const cutY = cutIdx === 0 ? baseStripY(2) - STRIP_H * 0.5 : midY - 0.012;
+
+          for (let i = 0; i < 4; i++) {
+            this.sliceStrips[i].visible = true;
+            this.sliceStrips[i].rotation.set(0, 0, 0);
+            this.sliceStrips[i].scale.set(1, 1, 1);
+            this.sliceBackings[i].visible = cutIdx === 1 || localT > 0.5;
+            const sep = cutIdx === 0 ? (i % 2 === 0 ? 0.01 : -0.01) * sweepEase : (1.5 - i) * 0.015;
+            this.sliceStrips[i].position.set(
+              0,
+              midY - 0.018 + sep,
+              0.006 + i * 0.0028,
+            );
+          }
+
+          this.scissorsProp.position.set(scX, cutY, 0.02);
+          this.scissorsProp.rotation.set(0.06, 0, Math.PI / 2);
+          const snipWave = Math.abs(Math.cos(localT * Math.PI * 2));
+          this.setScissorsJawOpen(THREE.MathUtils.lerp(0.03, 0.34, snipWave));
+
+          const cutSeamCenterX = THREE.MathUtils.lerp(STRIP_W * 0.5, 0, localT);
+          this.cutLineMesh.position.set(cutSeamCenterX, cutY, 0.022);
+          this.cutLineMesh.scale.set(Math.max(0.04, localT), 1, 1);
+          this.cutLineMat.opacity = Math.sin(localT * Math.PI) * 0.95;
+
+          this.leftHand.position.set(-0.132, cutY + 0.01, 0.032);
+          this.leftHand.rotation.set(0.34, 0.22, -0.26);
+          this.rightHand.position.set(scX + 0.056, cutY - 0.008, 0.04);
+          this.rightHand.rotation.set(0.42, -0.26, 0.44);
+        } else {
+          // Phase 4 (0.74 -> 1.00): Sweep ALL 4 strips TOGETHER in one slick bundle straight to the bottom-right stack!
+          this.cutLineMat.opacity = 0;
+          this.setScissorsRestPose();
+          const t = (progress - 0.74) / 0.26;
+          const ease = t * t * (3 - 2 * t);
+
+          for (let i = 0; i < 4; i++) {
+            const stackIndex = Math.min(MAX_VISIBLE_STACK - 1, savedStripsCount + i);
+            const endX = STACK_BASE_X + stackIndex * 0.0005;
+            const endY = STACK_BASE_Y + stackIndex * 0.0009;
+            const endZ = STACK_BASE_Z + stackIndex * 0.0022;
+
+            this.sliceStrips[i].visible = true;
+            this.sliceStrips[i].position.set(
+              THREE.MathUtils.lerp(0, endX, ease),
+              THREE.MathUtils.lerp(midY - 0.018 + (1.5 - i) * 0.01, endY, ease),
+              THREE.MathUtils.lerp(0.008 + i * 0.0028, endZ, ease) + Math.sin(ease * Math.PI) * 0.048,
+            );
+            this.sliceStrips[i].rotation.set(0, 0, THREE.MathUtils.lerp(0, Math.PI / 2, ease));
+            this.sliceStrips[i].scale.set(
+              THREE.MathUtils.lerp(1, 0.88, ease),
+              THREE.MathUtils.lerp(1, 0.92, ease),
+              1,
+            );
+            this.sliceBackings[i].visible = true;
+          }
+
+          this.leftHand.position.set(
+            THREE.MathUtils.lerp(-0.12, restLeftX, ease),
+            THREE.MathUtils.lerp(0, restLeftY, ease),
+            THREE.MathUtils.lerp(0.036, restLeftZ, ease),
+          );
+          this.rightHand.position.set(
+            THREE.MathUtils.lerp(0.04, STACK_BASE_X + 0.03, ease),
+            THREE.MathUtils.lerp(-0.01, STACK_BASE_Y - 0.03, ease),
+            THREE.MathUtils.lerp(0.045, restRightZ, ease),
+          );
+        }
+        return;
+      }
 
       if (progress < 0.16) {
         // Phase 1: Place vertical portrait sheet upright on center of crate while right hand picks up the scissors!
@@ -569,6 +700,97 @@ export class CraftingBenchRig {
       this.slicingGroup.visible = false;
       this.cutLineMat.opacity = 0;
       this.setScissorsRestPose();
+
+      // --- BOOSTED CRAFT ANIMATION: Quick grab -> CLAP/SLAP + TWIST with both hands -> rapid mouth saliva swipe! ---
+      if (craftBoostActive) {
+        if (progress < 0.16) {
+          const t = progress / 0.16;
+          const ease = t * t * (3 - 2 * t);
+          this.foldingStrip.visible = true;
+          this.craftedDart.visible = false;
+          this.foldingStrip.position.set(
+            THREE.MathUtils.lerp(STACK_BASE_X, 0, ease),
+            THREE.MathUtils.lerp(STACK_BASE_Y, -0.005, ease),
+            THREE.MathUtils.lerp(STACK_BASE_Z + 0.015, 0.028, ease) + Math.sin(ease * Math.PI) * 0.035,
+          );
+          this.foldingStrip.rotation.set(0, 0, THREE.MathUtils.lerp(0, 0.35, ease));
+          this.foldingStrip.scale.set(1, 1, 1);
+
+          // Wind both hands wide apart ready to CLAP/SLAP the paper!
+          this.leftHand.position.set(THREE.MathUtils.lerp(restLeftX, -0.135, ease), -0.01, 0.052);
+          this.leftHand.rotation.set(0.22, 0.78, -0.2);
+          this.rightHand.position.set(THREE.MathUtils.lerp(STACK_BASE_X, 0.135, ease), -0.01, 0.052);
+          this.rightHand.rotation.set(0.22, -0.78, 0.2);
+        } else if (progress < 0.52) {
+          // Clap / slap both hands together & brisk counter-twist -> white paper dart pops out immediately!
+          const t = (progress - 0.16) / 0.36;
+          if (t < 0.36) {
+            // Fast slap-clap inward
+            const clapT = t / 0.36;
+            const clapEase = clapT * clapT;
+            const xDist = THREE.MathUtils.lerp(0.135, 0.024, clapEase);
+            this.foldingStrip.visible = true;
+            this.craftedDart.visible = false;
+            this.foldingStrip.position.set(0, -0.005, 0.028);
+            this.foldingStrip.scale.set(THREE.MathUtils.lerp(1, 0.25, clapEase), 1, 1);
+            this.leftHand.position.set(-xDist, -0.005, 0.048);
+            this.leftHand.rotation.set(0.2, 0.92, -0.15);
+            this.rightHand.position.set(xDist, -0.005, 0.048);
+            this.rightHand.rotation.set(0.2, -0.92, 0.15);
+          } else {
+            // Impact sound on slap + swift hands-together twist revealing the finished dart!
+            if (!this.foldSoundPlayed) {
+              this.foldSoundPlayed = true;
+              callbacks.onPlayPaperFold();
+            }
+            const twistT = (t - 0.36) / 0.64;
+            const twistWave = Math.sin(twistT * Math.PI * 2);
+            this.foldingStrip.visible = false;
+            this.craftedDart.visible = true;
+            this.craftedDart.position.set(0, 0.0, 0.036);
+            this.craftedDart.rotation.set(0.2, -0.45 + twistT * 2.2, -0.35);
+            this.craftedDart.scale.setScalar(THREE.MathUtils.lerp(0.55, 1.05, Math.min(1, twistT * 2)));
+
+            this.leftHand.position.set(-0.036 - twistT * 0.04, -0.005 + twistWave * 0.018, 0.048);
+            this.leftHand.rotation.set(0.25 + twistWave * 0.38, 0.72, -0.35);
+            this.rightHand.position.set(0.036 + twistT * 0.02, -0.005 - twistWave * 0.018, 0.048);
+            this.rightHand.rotation.set(0.25 - twistWave * 0.38, -0.72, 0.35);
+          }
+        } else {
+          // Rapid mouth saliva swipe left -> right & ready to launch straight up!
+          this.foldingStrip.visible = false;
+          this.craftedDart.visible = true;
+          this.craftedDart.scale.setScalar(1.0);
+          const t = (progress - 0.52) / 0.48;
+
+          if (t < 0.22) {
+            const lt = t / 0.22;
+            const ease = lt * lt * (3 - 2 * lt);
+            const dx = THREE.MathUtils.lerp(0, -0.1, ease);
+            const dy = THREE.MathUtils.lerp(0, 0.048, ease);
+            const dz = THREE.MathUtils.lerp(0.036, 0.255, ease);
+            this.craftedDart.position.set(dx, dy, dz);
+            this.craftedDart.rotation.set(0.08, Math.PI * 0.5, 0.06);
+            this.leftHand.position.set(THREE.MathUtils.lerp(-0.08, restLeftX, ease), -0.095, 0.055);
+            this.rightHand.position.set(dx + 0.045, dy - 0.035, dz + 0.015);
+          } else {
+            if (!this.lickSoundPlayed) {
+              this.lickSoundPlayed = true;
+              callbacks.onPlayDartLick();
+            }
+            const st = (t - 0.22) / 0.78;
+            const sweepEase = st * st * (3 - 2 * st);
+            const dx = THREE.MathUtils.lerp(-0.1, 0.11, sweepEase);
+            const dy = 0.048 + Math.sin(sweepEase * Math.PI) * 0.014;
+            const dz = THREE.MathUtils.lerp(0.255, 0.08, Math.max(0, (st - 0.65) / 0.35));
+            this.craftedDart.position.set(dx, dy, dz);
+            this.craftedDart.rotation.set(0.12, Math.PI * 0.5 - sweepEase * 0.8, -0.2);
+            this.leftHand.position.set(restLeftX, restLeftY, restLeftZ);
+            this.rightHand.position.set(dx + 0.045, dy - 0.035, dz + 0.015);
+          }
+        }
+        return;
+      }
 
       if (progress < 0.16) {
         // Phase 1: Pull one vertical strip from bottom-right stack to center of crate

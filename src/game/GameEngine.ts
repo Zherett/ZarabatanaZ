@@ -24,20 +24,27 @@ import {
 } from './maze';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
+  ActiveBoostHud,
   AMMO_HOLDER_SPECS,
   AmmoHolderKind,
   AttachmentKind,
   BAG_SPECS,
   BagLevel,
+  BOOST_SPECS,
+  BoostKind,
   CraftingStage,
+  DEFAULT_GAME_SETTINGS,
+  formatKeyCodeLabel,
   GameHudState,
   GameMode,
   GamePhase,
+  GameSettings,
   HudToast,
   MOUTHPIECE_SPECS,
   MouthpieceLevel,
   RadarBlip,
   RadarSnapshot,
+  ReloadSource,
   WEAPON_SPECS,
   WeaponLevel,
   WeaponPosture,
@@ -75,6 +82,26 @@ const _reloadHandRot = new THREE.Euler();
 const TARGET_RESPAWN_SECONDS = 18;
 const CHEST_RESPAWN_SECONDS = TARGET_RESPAWN_SECONDS * 2; // 36s (double target respawn time!)
 const BALLOON_RESPAWN_SECONDS = 14;
+const SETTINGS_STORAGE_KEY = 'zarabatanaz_settings_v1';
+
+function loadSavedSettings(): GameSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_GAME_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      sprintMode: parsed.sprintMode === 'toggle' ? 'toggle' : 'hold',
+      autoLootPaper: typeof parsed.autoLootPaper === 'boolean' ? parsed.autoLootPaper : true,
+      autoLootAttachments:
+        typeof parsed.autoLootAttachments === 'boolean' ? parsed.autoLootAttachments : true,
+      autoLootDarts: typeof parsed.autoLootDarts === 'boolean' ? parsed.autoLootDarts : true,
+      interactKey: typeof parsed.interactKey === 'string' && parsed.interactKey ? parsed.interactKey : 'KeyE',
+      inventoryKey: typeof parsed.inventoryKey === 'string' && parsed.inventoryKey ? parsed.inventoryKey : 'KeyI',
+    };
+  } catch {
+    return { ...DEFAULT_GAME_SETTINGS };
+  }
+}
 
 interface FloatingTarget {
   id: number;
@@ -265,11 +292,28 @@ export class GameEngine {
   private lastCursorY: number | null = null;
   private mouseSensitivity = 1.0;
 
-  // Sprint & Stamina state
+  // Sprint, Slide & Stamina state
   private stamina = 100;
   private staminaExhausted = false;
   private staminaRegenDelay = 0;
   private isSprinting = false;
+  private sprintToggledOn = false;
+  private isSliding = false;
+  private slideTimer = 0;
+  private readonly slideDuration = 0.85;
+  private slideCooldown = 0;
+  private slideProgress = 0; // 0..1 smooth blend for crouch, tilt, hands & test leg sprite
+  private slideDirX = 0;
+  private slideDirZ = -1;
+  private slideDustTimer = 0;
+
+  // Player preferences & chest-exclusive temporary boosts
+  private settings: GameSettings = loadSavedSettings();
+  private boostTimers: Record<BoostKind, number> = {
+    stamina: 0,
+    combat: 0,
+    craft: 0,
+  };
 
   // Input flags
   private keys = new Set<string>();
@@ -298,6 +342,13 @@ export class GameEngine {
   private reloadDuration = 0.82;
   private reloadDartsTarget = 1;
   private reloadSoundStep = 0;
+  private reloadSource: ReloadSource = 'bag';
+  private reloadKeyDown = false;
+  private reloadKeyHoldTime = 0;
+  private reloadKeyHandled = false;
+  private holderRefillTimer = 0;
+  private holderRefillDuration = 0.52;
+  private holderRefillSoundPlayed = false;
   private recoilKick = 0;
   private swayTime = 0;
   private menuDioramaGroup: THREE.Group;
@@ -487,33 +538,26 @@ export class GameEngine {
   }
 
   private getActiveTotalDartSpace(): number {
-    const active = this.getActiveWeapon();
-    const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
-    return (
-      Math.max(0, holderCap - active.holderDarts) +
-      Math.max(0, this.getReserveMax() - this.reserveDarts)
-    );
+    return Math.max(0, this.getReserveMax() - this.reserveDarts);
+  }
+
+  private hasBoost(kind: BoostKind): boolean {
+    return this.boostTimers[kind] > 0;
+  }
+
+  private grantBoost(kind: BoostKind) {
+    this.boostTimers[kind] = BOOST_SPECS[kind].durationSeconds;
   }
 
   /**
-   * Stores collected/crafted darts into the active weapon's own ammo holder first (if equipped),
-   * then into the personal bag up to its limit. Keeps each weapon's holder independent!
+   * Stores collected/crafted darts into the personal bag up to its limit.
+   * Side ammo holders (Porta-Dardos +3 / Tambor +6) are refilled manually by holding [R]!
    */
   private addDartsToPlayer(amount: number): { added: number; toHolder: number; toBag: number } {
     if (amount <= 0) return { added: 0, toHolder: 0, toBag: 0 };
-    const active = this.getActiveWeapon();
-    const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
-    const toHolder = Math.min(amount, Math.max(0, holderCap - active.holderDarts));
-    active.holderDarts += toHolder;
-
-    const rem = amount - toHolder;
-    const toBag = Math.min(rem, Math.max(0, this.getReserveMax() - this.reserveDarts));
+    const toBag = Math.min(amount, Math.max(0, this.getReserveMax() - this.reserveDarts));
     this.reserveDarts += toBag;
-
-    if (toHolder > 0) {
-      this.rebuildEquippedWeaponMesh();
-    }
-    return { added: toHolder + toBag, toHolder, toBag };
+    return { added: toBag, toHolder: 0, toBag };
   }
 
   /** Pulls darts for reloading: uses active weapon's own holder first, then personal bag. */
@@ -623,6 +667,18 @@ export class GameEngine {
     this.staminaExhausted = false;
     this.staminaRegenDelay = 0;
     this.isSprinting = false;
+    this.sprintToggledOn = false;
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
+    this.slideProgress = 0;
+    this.slideDustTimer = 0;
+    this.boostTimers = { stamina: 0, combat: 0, craft: 0 };
+    this.reloadKeyDown = false;
+    this.reloadKeyHoldTime = 0;
+    this.reloadKeyHandled = false;
+    this.holderRefillTimer = 0;
+    this.holderRefillSoundPlayed = false;
     this.lastCursorX = null;
     this.lastCursorY = null;
 
@@ -970,16 +1026,23 @@ export class GameEngine {
 
   public openInventory() {
     if (this.phase !== 'playing') return;
-    if (this.posture === 'reloading') {
+    if (this.posture === 'reloading' || this.posture === 'refilling_holder') {
       this.posture = 'idle';
       this.reloadDartMesh.visible = false;
       this.hands.resetToRestPose();
     }
+    this.reloadKeyDown = false;
+    this.reloadKeyHoldTime = 0;
+    this.reloadKeyHandled = false;
+    this.sprintToggledOn = false;
     this.phase = 'inventory';
     this.keys.clear();
     this.rightMouseDown = false;
     this.aimToggle = false;
     this.isSprinting = false;
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideProgress = 0;
     this.wasPointerLocked = false;
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock?.();
@@ -1051,11 +1114,14 @@ export class GameEngine {
   public selectWeaponSlot(slotIndex: 0 | 1) {
     const target = this.weaponSlots[slotIndex];
     if (!target || slotIndex === this.activeSlotIndex) return;
-    if (this.posture === 'reloading') {
+    if (this.posture === 'reloading' || this.posture === 'refilling_holder') {
       this.posture = 'idle';
       this.reloadDartMesh.visible = false;
       this.hands.resetToRestPose();
     }
+    this.reloadKeyDown = false;
+    this.reloadKeyHoldTime = 0;
+    this.reloadKeyHandled = false;
     this.activeSlotIndex = slotIndex;
     this.doubleBarrelIndex = 0;
     this.rebuildEquippedWeaponMesh();
@@ -1088,7 +1154,7 @@ export class GameEngine {
     this.paperSheets -= 1;
     this.craftingStage = 'slicing';
     this.craftingTimer = 0;
-    this.craftingDuration = 3.1;
+    this.craftingDuration = this.hasBoost('craft') ? 1.45 : 3.1;
     this.craftingRig.resetSequenceTrackers();
     this.sound.playPaperRustle();
     this.emitHud();
@@ -1105,7 +1171,7 @@ export class GameEngine {
     }
     if (this.getActiveTotalDartSpace() <= 0) {
       this.showToast(
-        `Sem espaço para dardos (Bolsa ${this.reserveDarts}/${this.getReserveMax()})! Encontre uma Bolsa ou Porta-Dardos/Tambor.`,
+        `Bolsa cheia (${this.reserveDarts}/${this.getReserveMax()})! Segure [R] fora da bancada para abastecer o suporte ou encontre uma Bolsa.`,
         'red',
       );
       this.emitHud();
@@ -1116,7 +1182,7 @@ export class GameEngine {
     this.paperStrips -= 1;
     this.craftingStage = 'folding';
     this.craftingTimer = 0;
-    this.craftingDuration = 1.68;
+    this.craftingDuration = this.hasBoost('craft') ? 0.9 : 1.68;
     this.craftingRig.resetSequenceTrackers();
     this.craftingRig.syncStackVisibility(this.paperStrips);
     this.sound.playPaperRustle();
@@ -1185,6 +1251,9 @@ export class GameEngine {
     this.aimToggle = false;
     this.aimProgress = 0;
     this.isSprinting = false;
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideProgress = 0;
 
     this.wasPointerLocked = false;
     if (document.pointerLockElement === this.renderer.domElement) {
@@ -1224,6 +1293,19 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public updateSettings(partial: Partial<GameSettings>) {
+    this.settings = { ...this.settings, ...partial };
+    if (this.settings.sprintMode === 'hold') {
+      this.sprintToggledOn = false;
+    }
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
+    } catch {
+      // Ignore storage quota / privacy restrictions
+    }
+    this.emitHud();
+  }
+
   public setMenuShowcaseWeapon(level: WeaponLevel) {
     this.menuShowcaseWeapon = level;
     this.emitHud();
@@ -1250,13 +1332,13 @@ export class GameEngine {
       if (e.code === 'Escape' && !e.repeat) {
         e.preventDefault();
         this.exitCrafting(true);
-      } else if (e.code === 'KeyE' && !e.repeat) {
+      } else if (e.code === this.settings.interactKey && !e.repeat) {
         this.exitCrafting(false);
       }
       return;
     }
     if (this.phase === 'inventory') {
-      if ((e.code === 'Escape' || e.code === 'KeyI') && !e.repeat) {
+      if ((e.code === 'Escape' || e.code === this.settings.inventoryKey) && !e.repeat) {
         e.preventDefault();
         this.closeInventory(e.code === 'Escape');
       }
@@ -1272,19 +1354,42 @@ export class GameEngine {
     if (this.phase !== 'playing') return;
     this.keys.add(e.code);
 
-    if (e.code === 'Space') {
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
+      if (this.settings.sprintMode === 'toggle') {
+        this.sprintToggledOn = !this.sprintToggledOn;
+      }
+    } else if (e.code === 'Space') {
       e.preventDefault();
       if (this.isGrounded) {
+        if (this.isSliding) {
+          this.isSliding = false;
+          this.slideCooldown = 0.25;
+        }
         this.playerVy = 5.4;
         this.isGrounded = false;
         this.sound.playJump();
       }
-    } else if (e.code === 'KeyI' && !e.repeat) {
+    } else if (e.code === 'KeyC' && !e.repeat) {
+      this.tryStartSlide();
+    } else if (e.code === this.settings.inventoryKey && !e.repeat) {
       e.preventDefault();
       this.openInventory();
-    } else if (e.code === 'KeyR') {
-      this.tryStartReload();
-    } else if (e.code === 'KeyE' && !e.repeat) {
+    } else if (e.code === 'KeyR' && !e.repeat) {
+      const active = this.getActiveWeapon();
+      const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
+      const canRefillHolder =
+        active.ammoHolder !== 'none' && active.holderDarts < holderCap && this.reserveDarts > 0;
+      if (canRefillHolder) {
+        // Wait briefly to distinguish quick tap R (barrel reload) vs hold R (refill side quiver/drum!)
+        this.reloadKeyDown = true;
+        this.reloadKeyHoldTime = 0;
+        this.reloadKeyHandled = false;
+      } else {
+        this.reloadKeyDown = false;
+        this.reloadKeyHandled = true;
+        this.tryStartReload();
+      }
+    } else if (e.code === this.settings.interactKey && !e.repeat) {
       this.tryManualCollectOrSwap();
     } else if (e.code === 'KeyF' && !e.repeat) {
       this.aimToggle = !this.aimToggle;
@@ -1302,6 +1407,21 @@ export class GameEngine {
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === 'KeyR') {
+      if (this.phase === 'playing' && this.reloadKeyDown && !this.reloadKeyHandled) {
+        // Quick tap on R -> reload weapon chamber (prioritizing side holder!)
+        this.tryStartReload();
+      }
+      if (this.posture === 'refilling_holder') {
+        this.posture = 'idle';
+        this.reloadDartMesh.visible = false;
+        this.hands.resetToRestPose();
+        this.emitHud();
+      }
+      this.reloadKeyDown = false;
+      this.reloadKeyHoldTime = 0;
+      this.reloadKeyHandled = false;
+    }
   };
 
   private onMouseDown = (e: MouseEvent) => {
@@ -1375,7 +1495,7 @@ export class GameEngine {
       -Math.PI / 2.25,
       Math.PI / 2.25,
     );
-    this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+    this.camera.rotation.set(this.playerPitch, this.playerYaw, this.slideProgress * 0.075, 'YXZ');
   };
 
   private onWheel = (_e: WheelEvent) => {
@@ -1425,6 +1545,9 @@ export class GameEngine {
     this.rightMouseDown = false;
     this.aimToggle = false;
     this.isSprinting = false;
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideProgress = 0;
     this.emitHud();
   }
 
@@ -1457,9 +1580,17 @@ export class GameEngine {
   private tryStartReload() {
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
-    if (this.posture === 'reloading') return;
+    if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
     if (active.loadedDarts >= spec.capacity) {
-      this.showHint('Cano já está carregado!', 1.2);
+      const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
+      if (active.ammoHolder !== 'none' && active.holderDarts < holderCap && this.reserveDarts > 0) {
+        this.showHint(
+          `Cano carregado! Segure [R] para abastecer o ${AMMO_HOLDER_SPECS[active.ammoHolder].shortName}.`,
+          1.8,
+        );
+      } else {
+        this.showHint('Cano já está carregado!', 1.2);
+      }
       return;
     }
     const available = this.getActiveAvailableReloadDarts();
@@ -1470,21 +1601,43 @@ export class GameEngine {
 
     const needed = Math.min(spec.capacity - active.loadedDarts, available);
     const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
-    // Reload duration is a per-weapon attribute modified individually by THIS weapon's ammo holder!
+
+    // Priority: pull from side holder (quiver/drum) when it has darts (faster!), else from personal bag
+    const pullingFromHolder = active.ammoHolder !== 'none' && active.holderDarts > 0;
+    this.reloadSource = pullingFromHolder ? (active.ammoHolder as ReloadSource) : 'bag';
+
     const baseDur = needed === 2 ? spec.reloadTime * 1.6 : spec.reloadTime;
-    const reloadMult = active.ammoHolder !== 'none' ? holderSpec.reloadTimeMult : 1.0;
+    const holderMult = pullingFromHolder ? holderSpec.reloadTimeMult : 1.0;
+    const boostMult = this.hasBoost('combat') ? 0.7 : 1.0;
 
     this.posture = 'reloading';
     this.reloadDartsTarget = needed;
-    this.reloadDuration = Math.max(0.45, baseDur * reloadMult);
+    this.reloadDuration = Math.max(0.38, baseDur * holderMult * boostMult);
     this.reloadTimer = 0;
     this.reloadSoundStep = 0;
     this.reloadDartMesh.visible = false;
     this.emitHud();
   }
 
+  private tryStartHolderRefill() {
+    const active = this.getActiveWeapon();
+    if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
+    const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
+    if (active.ammoHolder === 'none' || active.holderDarts >= holderSpec.capacity || this.reserveDarts <= 0) {
+      this.tryStartReload();
+      return;
+    }
+
+    this.posture = 'refilling_holder';
+    this.holderRefillTimer = 0;
+    this.holderRefillDuration = 0.52 * (this.hasBoost('combat') ? 0.7 : 1.0);
+    this.holderRefillSoundPlayed = false;
+    this.reloadDartMesh.visible = false;
+    this.emitHud();
+  }
+
   private tryFireBlowgun() {
-    if (this.posture === 'reloading') return;
+    if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
 
     const isAimingIntent = this.rightMouseDown || this.aimToggle;
     if (!isAimingIntent || this.aimProgress < 0.52) {
@@ -1787,7 +1940,24 @@ export class GameEngine {
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
-    if (this.bagLevel < 3 && roll < 0.16) {
+    if (roll < 0.24) {
+      // Loot Type 0: Chest-Exclusive Temporary Boost! (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
+      const boostPool: BoostKind[] = this.isCraftingEnabled()
+        ? ['stamina', 'combat', 'craft']
+        : ['stamina', 'combat'];
+      const chosen = boostPool[Math.floor(Math.random() * boostPool.length)];
+      this.grantBoost(chosen);
+      const bSpec = BOOST_SPECS[chosen];
+      const visualKind: PickupVisualKind =
+        chosen === 'stamina'
+          ? 'boost_stamina'
+          : chosen === 'combat'
+            ? 'boost_combat'
+            : 'boost_craft';
+      this.spawnChestReveal(chest, visualKind);
+      const mins = Math.round(bSpec.durationSeconds / 60);
+      this.showToast(`Baú aberto! ${bSpec.name} ativado (${mins} min)!`, 'cyan');
+    } else if (this.bagLevel < 3 && roll < 0.36) {
       // Loot Type A: Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       const bSpec = BAG_SPECS[this.bagLevel];
@@ -1796,7 +1966,7 @@ export class GameEngine {
         `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
       );
-    } else if (roll < 0.50) {
+    } else if (roll < 0.62) {
       // Loot Type B: Ammo bundle (+3 or +4 darts)
       const amount = 3 + Math.floor(Math.random() * 2);
       const res = this.addDartsToPlayer(amount);
@@ -1826,7 +1996,7 @@ export class GameEngine {
         });
         this.showToast(`Baú aberto! +${amount} Dardos deixados à frente (bolsa cheia)`, 'gold');
       }
-    } else if (this.isCraftingEnabled() && roll < 0.63) {
+    } else if (this.isCraftingEnabled() && roll < 0.72) {
       // Loot Type C (Modo Livre): Paper sheet or cut paper strips
       const giveSheet = Math.random() < 0.5;
       if (giveSheet) {
@@ -1863,7 +2033,7 @@ export class GameEngine {
           this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
         }
       }
-    } else if (roll < 0.82) {
+    } else if (roll < 0.86) {
       // Loot Type D: Weapon (Levels 2..6) popping right out of the hollow chest
       const candidates: WeaponLevel[] = [2, 3, 4, 5, 6];
       const lvl = candidates[Math.floor(Math.random() * candidates.length)];
@@ -2219,7 +2389,99 @@ export class GameEngine {
 
   // --- Per-Frame Simulation ---
 
+  private tryStartSlide() {
+    if (this.phase !== 'playing') return;
+    if (this.isSliding || this.slideCooldown > 0) return;
+    if (!this.isGrounded || !this.isSprinting) return;
+    if (this.staminaExhausted || this.stamina < 18) return;
+
+    // Lock slide direction from current WASD movement vector (or forward facing fallback)
+    let moveZ = 0;
+    let moveX = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ -= 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+
+    const sinY = Math.sin(this.playerYaw);
+    const cosY = Math.cos(this.playerYaw);
+    let dirX = -sinY;
+    let dirZ = -cosY;
+    if (moveX !== 0 || moveZ !== 0) {
+      const len = Math.hypot(moveX, moveZ);
+      const nx = moveX / len;
+      const nz = moveZ / len;
+      dirX = -sinY * nz + cosY * nx;
+      dirZ = -cosY * nz - sinY * nx;
+      const dLen = Math.hypot(dirX, dirZ) || 1;
+      dirX /= dLen;
+      dirZ /= dLen;
+    }
+
+    this.slideDirX = dirX;
+    this.slideDirZ = dirZ;
+    this.isSliding = true;
+    this.slideTimer = 0;
+    this.slideDustTimer = 0;
+    this.aimToggle = false;
+
+    // Initial extra stamina burst cost for sliding on top of sprint (reduced by -45% with Stamina Boost!)
+    const staminaCostMult = this.hasBoost('stamina') ? 0.55 : 1.0;
+    this.stamina = Math.max(0, this.stamina - 10 * staminaCostMult);
+    this.staminaRegenDelay = 0.55;
+    if (this.stamina <= 0.1) {
+      this.stamina = 0;
+      this.staminaExhausted = true;
+    }
+
+    this.sound.playSlide();
+    this.spawnSlideDust();
+    this.emitHud();
+  }
+
+  private spawnSlideDust() {
+    const origin = new THREE.Vector3(
+      this.playerPos.x + (Math.random() - 0.5) * 0.25,
+      0.1,
+      this.playerPos.z + (Math.random() - 0.5) * 0.25,
+    );
+    const backDir = new THREE.Vector3(-this.slideDirX, 0.22, -this.slideDirZ).normalize();
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.textures.puffSprite,
+        color: 0xd6d3cb,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(origin);
+      const startScale = 0.12 + Math.random() * 0.08;
+      sprite.scale.setScalar(startScale);
+      this.worldDynamicGroup.add(sprite);
+
+      const vel = backDir
+        .clone()
+        .multiplyScalar(0.8 + Math.random() * 1.1)
+        .add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.35, (Math.random() - 0.5) * 0.5));
+
+      this.particles.push({
+        sprite,
+        vel,
+        life: 0,
+        maxLife: 0.36 + Math.random() * 0.18,
+        startScale,
+        endScale: startScale * 2.5,
+        gravity: -0.15,
+      });
+    }
+  }
+
   private updatePlayerMovement(dt: number): number {
+    if (this.slideCooldown > 0) {
+      this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    }
+
     let moveZ = 0;
     let moveX = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ += 1;
@@ -2230,73 +2492,162 @@ export class GameEngine {
     const moving = moveX !== 0 || moveZ !== 0;
     const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const aiming = this.aimProgress > 0.35;
+    const staminaDrainMult = this.hasBoost('stamina') ? 0.55 : 1.0;
+    const staminaRegenMult = this.hasBoost('stamina') ? 1.35 : 1.0;
 
-    // Sprint & Green Stamina logic: slower natural walk (3.55 m/s), brisk Shift sprint (6.35 m/s)
-    const canSprint = moving && shiftHeld && !aiming && !this.staminaExhausted && this.stamina > 0;
-    this.isSprinting = canSprint;
+    let speedNorm = 0;
 
-    if (canSprint) {
-      this.stamina = Math.max(0, this.stamina - 24 * dt);
-      this.staminaRegenDelay = 0.42;
+    if (this.isSliding) {
+      this.isSprinting = false;
+      this.sprintToggledOn = false;
+      this.slideTimer += dt;
+      this.slideDustTimer += dt;
+
+      // Extra continuous stamina consumption during slide (reduced by Stamina Boost!)
+      this.stamina = Math.max(0, this.stamina - 38 * staminaDrainMult * dt);
+      this.staminaRegenDelay = 0.52;
+
       if (this.stamina <= 0.1) {
         this.stamina = 0;
         this.staminaExhausted = true;
-        this.isSprinting = false;
+        this.isSliding = false;
+        this.slideCooldown = 0.28;
+      } else if (this.slideTimer >= this.slideDuration || !this.isGrounded) {
+        this.isSliding = false;
+        this.slideCooldown = 0.28;
+      } else {
+        const u = Math.min(1, this.slideTimer / this.slideDuration);
+        // Fast initial slide burst (8.5 m/s) decelerating smoothly across the floor down to 3.0 m/s
+        const slideSpeed = THREE.MathUtils.lerp(8.5, 3.0, Math.pow(u, 0.85));
+
+        // Subtle lateral steer allowance while sliding
+        const sinY = Math.sin(this.playerYaw);
+        const cosY = Math.cos(this.playerYaw);
+        const steerX = moveX !== 0 ? cosY * moveX * 0.22 : 0;
+        const steerZ = moveX !== 0 ? -sinY * moveX * 0.22 : 0;
+
+        let dirX = this.slideDirX + steerX;
+        let dirZ = this.slideDirZ + steerZ;
+        const dLen = Math.hypot(dirX, dirZ) || 1;
+        dirX /= dLen;
+        dirZ /= dLen;
+
+        const stepX = dirX * slideSpeed * dt;
+        const stepZ = dirZ * slideSpeed * dt;
+        const resolved = resolveMazeCollision(
+          this.playerPos.x + stepX,
+          this.playerPos.z + stepZ,
+          this.playerRadius,
+          this.getCurrentGrid(),
+        );
+        const actualMoved = Math.hypot(resolved.x - this.playerPos.x, resolved.z - this.playerPos.z);
+        this.playerPos.x = resolved.x;
+        this.playerPos.z = resolved.z;
+
+        speedNorm = slideSpeed / 5.2;
+
+        if (this.slideDustTimer >= 0.075) {
+          this.slideDustTimer = 0;
+          this.spawnSlideDust();
+        }
+
+        // Stop slide early if slamming directly into a wall
+        if (actualMoved < slideSpeed * dt * 0.22) {
+          this.isSliding = false;
+          this.slideCooldown = 0.28;
+        }
       }
     } else {
-      if (this.staminaRegenDelay > 0) {
-        this.staminaRegenDelay = Math.max(0, this.staminaRegenDelay - dt);
-      } else if (this.stamina < 100) {
-        // Noticeably snappy stamina recovery!
-        this.stamina = Math.min(100, this.stamina + 24 * dt);
-        if (this.staminaExhausted && this.stamina >= 24) {
-          this.staminaExhausted = false;
+      // Sprint mode: Hold Shift OR Toggle Shift (auto-cancels when stopping movement, aiming, exhausting stamina, or hitting a wall)
+      if (this.settings.sprintMode === 'toggle' && (!moving || aiming || this.staminaExhausted || this.stamina <= 0)) {
+        this.sprintToggledOn = false;
+      }
+      const wantSprint = this.settings.sprintMode === 'toggle' ? this.sprintToggledOn : shiftHeld;
+      const canSprint = moving && wantSprint && !aiming && !this.staminaExhausted && this.stamina > 0;
+      this.isSprinting = canSprint;
+
+      if (canSprint) {
+        this.stamina = Math.max(0, this.stamina - 24 * staminaDrainMult * dt);
+        this.staminaRegenDelay = 0.42;
+        if (this.stamina <= 0.1) {
+          this.stamina = 0;
+          this.staminaExhausted = true;
+          this.isSprinting = false;
+          this.sprintToggledOn = false;
         }
+      } else {
+        if (this.staminaRegenDelay > 0) {
+          this.staminaRegenDelay = Math.max(0, this.staminaRegenDelay - dt);
+        } else if (this.stamina < 100) {
+          // Snappy stamina recovery (+35% faster with Stamina Boost!)
+          this.stamina = Math.min(100, this.stamina + 24 * staminaRegenMult * dt);
+          if (this.staminaExhausted && this.stamina >= 24) {
+            this.staminaExhausted = false;
+          }
+        }
+      }
+
+      if (moving) {
+        const len = Math.hypot(moveX, moveZ);
+        moveX /= len;
+        moveZ /= len;
+
+        const walkSpeed = THREE.MathUtils.lerp(3.55, 2.25, this.aimProgress);
+        const currentSpeed = this.isSprinting ? 6.35 : walkSpeed;
+        const sinY = Math.sin(this.playerYaw);
+        const cosY = Math.cos(this.playerYaw);
+
+        const dx = (-sinY * moveZ + cosY * moveX) * currentSpeed * dt;
+        const dz = (-cosY * moveZ - sinY * moveX) * currentSpeed * dt;
+
+        const resolved = resolveMazeCollision(
+          this.playerPos.x + dx,
+          this.playerPos.z + dz,
+          this.playerRadius,
+          this.getCurrentGrid(),
+        );
+        const actualMoved = Math.hypot(resolved.x - this.playerPos.x, resolved.z - this.playerPos.z);
+        this.playerPos.x = resolved.x;
+        this.playerPos.z = resolved.z;
+
+        // In Toggle Sprint mode, bumping head-on into a wall stops the auto-sprint cleanly
+        if (
+          this.settings.sprintMode === 'toggle' &&
+          this.isSprinting &&
+          actualMoved < currentSpeed * dt * 0.22
+        ) {
+          this.sprintToggledOn = false;
+          this.isSprinting = false;
+        }
+
+        speedNorm = currentSpeed / 5.2;
+        if (this.isGrounded) {
+          const bobRate = this.isSprinting ? 12.6 : this.aimProgress > 0.5 ? 5.6 : 7.6;
+          this.walkBobTime += dt * bobRate;
+
+          const curSin = Math.sin(this.walkBobTime);
+          if (this.lastStepSin >= 0 && curSin < 0) {
+            this.sound.playFootstep();
+          }
+          this.lastStepSin = curSin;
+        }
+      } else {
+        this.walkBobTime = THREE.MathUtils.damp(
+          this.walkBobTime,
+          Math.round(this.walkBobTime / Math.PI) * Math.PI,
+          4,
+          dt,
+        );
       }
     }
 
-    let speedNorm = 0;
-    if (moving) {
-      const len = Math.hypot(moveX, moveZ);
-      moveX /= len;
-      moveZ /= len;
-
-      const walkSpeed = THREE.MathUtils.lerp(3.55, 2.25, this.aimProgress);
-      const currentSpeed = this.isSprinting ? 6.35 : walkSpeed;
-      const sinY = Math.sin(this.playerYaw);
-      const cosY = Math.cos(this.playerYaw);
-
-      const dx = (-sinY * moveZ + cosY * moveX) * currentSpeed * dt;
-      const dz = (-cosY * moveZ - sinY * moveX) * currentSpeed * dt;
-
-      const resolved = resolveMazeCollision(
-        this.playerPos.x + dx,
-        this.playerPos.z + dz,
-        this.playerRadius,
-        this.getCurrentGrid(),
-      );
-      this.playerPos.x = resolved.x;
-      this.playerPos.z = resolved.z;
-
-      speedNorm = currentSpeed / 5.2;
-      if (this.isGrounded) {
-        const bobRate = this.isSprinting ? 12.6 : this.aimProgress > 0.5 ? 5.6 : 7.6;
-        this.walkBobTime += dt * bobRate;
-
-        const curSin = Math.sin(this.walkBobTime);
-        if (this.lastStepSin >= 0 && curSin < 0) {
-          this.sound.playFootstep();
-        }
-        this.lastStepSin = curSin;
-      }
-    } else {
-      this.walkBobTime = THREE.MathUtils.damp(
-        this.walkBobTime,
-        Math.round(this.walkBobTime / Math.PI) * Math.PI,
-        4,
-        dt,
-      );
-    }
+    // Smooth crouch/slide camera & visual transition (0 = standing, 1 = full slide)
+    this.slideProgress = THREE.MathUtils.damp(
+      this.slideProgress,
+      this.isSliding ? 1 : 0,
+      this.isSliding ? 14 : 10,
+      dt,
+    );
 
     // Spacebar jump gravity & smooth landing
     if (!this.isGrounded || this.playerY > 0 || this.playerVy !== 0) {
@@ -2313,19 +2664,22 @@ export class GameEngine {
     }
 
     const bobAmp =
-      moving && this.isGrounded
+      moving && this.isGrounded && !this.isSliding
         ? this.isSprinting
           ? 0.072
           : THREE.MathUtils.lerp(0.044, 0.015, this.aimProgress)
         : 0;
-    const headBobY = Math.sin(this.walkBobTime * 2) * bobAmp;
+    const slideRumble = this.isSliding ? Math.sin(this.slideTimer * 36) * 0.008 : 0;
+    const headBobY = this.isSliding ? slideRumble : Math.sin(this.walkBobTime * 2) * bobAmp;
+    const slideEyeDrop = this.slideProgress * 0.76; // 1.68m -> 0.92m low slide camera!
+    const camRoll = this.slideProgress * 0.075; // Subtle ~4.3 deg side lean
 
     this.camera.position.set(
       this.playerPos.x,
-      this.eyeHeight + this.playerY + headBobY,
+      this.eyeHeight - slideEyeDrop + this.playerY + headBobY,
       this.playerPos.z,
     );
-    this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+    this.camera.rotation.set(this.playerPitch, this.playerYaw, camRoll, 'YXZ');
 
     return speedNorm;
   }
@@ -2333,9 +2687,26 @@ export class GameEngine {
   private updateWeaponStateMachine(dt: number, moveSpeedNorm: number) {
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
+    const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
     this.swayTime += dt;
 
+    // Detect Hold-R (>= 0.26s) to start refilling side Porta-Dardos (+3) or Tambor (+6) from personal bag
+    if (
+      this.reloadKeyDown &&
+      !this.reloadKeyHandled &&
+      this.posture !== 'reloading' &&
+      this.posture !== 'refilling_holder'
+    ) {
+      this.reloadKeyHoldTime += dt;
+      if (this.reloadKeyHoldTime >= 0.26) {
+        this.reloadKeyHandled = true;
+        this.tryStartHolderRefill();
+      }
+    }
+
     let reloadEase = 0;
+    let holderRefillEase = 0;
+
     if (this.posture === 'reloading') {
       this.reloadTimer += dt;
       const progress = Math.min(1, this.reloadTimer / this.reloadDuration);
@@ -2369,33 +2740,114 @@ export class GameEngine {
       let dartX = barrelX;
       let dartY = 0;
       let dartZ = 0.22;
+      let dartRotX = 0;
       let dartRotY = 0;
 
-      if (progress >= 0.14 && progress <= 0.85) {
-        dartVisible = true;
-        if (cycleProg < 0.44) {
-          const t = cycleProg / 0.44;
-          const easeOut = 1 - Math.pow(1 - t, 2);
-          dartX = THREE.MathUtils.lerp(barrelX + 0.11, barrelX, easeOut);
-          dartY = THREE.MathUtils.lerp(-0.065, 0.0, easeOut);
-          dartZ = THREE.MathUtils.lerp(0.22, 0.105, easeOut);
-          dartRotY = THREE.MathUtils.lerp(-0.42, 0, easeOut);
+      if (progress >= 0.12 && progress <= 0.86) {
+        if (this.reloadSource === 'quiver') {
+          // FAST pull from VERTICAL 3-dart holder on the left side (-X, z ≈ -0.235)!
+          dartVisible = true;
+          const sideX = spec.isDoubleBarrel ? -0.045 : -0.034;
+          if (cycleProg < 0.26) {
+            // Hand reaches straight to vertical quiver & pulls dart UP out of vertical PVC ring
+            const t = cycleProg / 0.26;
+            const ease = t * t * (3 - 2 * t);
+            dartX = sideX;
+            dartY = THREE.MathUtils.lerp(0.012, 0.088, ease);
+            dartZ = THREE.MathUtils.lerp(-0.235, -0.19, ease);
+            dartRotX = THREE.MathUtils.lerp(-Math.PI / 2, -0.45, ease);
+            dartRotY = 0;
+          } else if (cycleProg < 0.54) {
+            // Whip dart back to rear breech aligned with barrel
+            const t = (cycleProg - 0.26) / 0.28;
+            const ease = 1 - Math.pow(1 - t, 2);
+            dartX = THREE.MathUtils.lerp(sideX, barrelX, ease);
+            dartY = THREE.MathUtils.lerp(0.088, 0.0, ease);
+            dartZ = THREE.MathUtils.lerp(-0.19, 0.105, ease);
+            dartRotX = THREE.MathUtils.lerp(-0.45, 0, ease);
+            dartRotY = THREE.MathUtils.lerp(0.28, 0, ease);
+          } else {
+            // Push cleanly into rear breech
+            const t = Math.min(1, (cycleProg - 0.54) / 0.44);
+            const smooth = t * t * (3 - 2 * t);
+            dartX = barrelX;
+            dartY = 0;
+            dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
+          }
+          _reloadHandPos.set(dartX + 0.022, dartY - 0.012, dartZ + 0.028);
+          _reloadHandRot.set(0.28 + dartRotX * 0.25, -0.46, 0.38);
+        } else if (this.reloadSource === 'drum') {
+          // FAST pull from HORIZONTAL 6-dart drum on the left side (-X, z ≈ -0.235)!
+          dartVisible = true;
+          const drumX = spec.isDoubleBarrel ? -0.056 : -0.044;
+          if (cycleProg < 0.26) {
+            // Hand reaches to drum and slides dart straight backward out of PVC chamber
+            const t = cycleProg / 0.26;
+            const ease = t * t * (3 - 2 * t);
+            dartX = drumX;
+            dartY = THREE.MathUtils.lerp(-0.008, 0.016, ease);
+            dartZ = THREE.MathUtils.lerp(-0.22, -0.11, ease);
+            dartRotY = 0.1;
+          } else if (cycleProg < 0.54) {
+            // Swing back into rear breech
+            const t = (cycleProg - 0.26) / 0.28;
+            const ease = 1 - Math.pow(1 - t, 2);
+            dartX = THREE.MathUtils.lerp(drumX, barrelX, ease);
+            dartY = THREE.MathUtils.lerp(0.016, 0.0, ease);
+            dartZ = THREE.MathUtils.lerp(-0.11, 0.105, ease);
+            dartRotY = THREE.MathUtils.lerp(0.1, 0, ease);
+          } else {
+            // Push cleanly into rear breech
+            const t = Math.min(1, (cycleProg - 0.54) / 0.44);
+            const smooth = t * t * (3 - 2 * t);
+            dartX = barrelX;
+            dartY = 0;
+            dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
+          }
+          _reloadHandPos.set(dartX + 0.022, dartY - 0.012, dartZ + 0.03);
+          _reloadHandRot.set(0.32, -0.5, 0.42);
         } else {
-          const t = Math.min(1, (cycleProg - 0.44) / 0.52);
-          const smooth = t * t * (3 - 2 * t);
-          dartX = barrelX;
-          dartY = 0;
-          dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
-          dartRotY = 0;
+          // BAG reload: right hand drops DOWN off-screen to grab a dart from the backpack/pocket, then rises & inserts!
+          if (cycleProg < 0.28) {
+            const t = cycleProg / 0.28;
+            const ease = t * t * (3 - 2 * t);
+            dartVisible = false;
+            _reloadHandPos.set(
+              THREE.MathUtils.lerp(0.02, 0.18, ease),
+              THREE.MathUtils.lerp(-0.08, -0.29, ease),
+              THREE.MathUtils.lerp(-0.05, 0.18, ease),
+            );
+            _reloadHandRot.set(0.55, -0.32, 0.55);
+          } else if (cycleProg < 0.58) {
+            const t = (cycleProg - 0.28) / 0.3;
+            const easeOut = 1 - Math.pow(1 - t, 2);
+            dartVisible = true;
+            dartX = THREE.MathUtils.lerp(barrelX + 0.14, barrelX, easeOut);
+            dartY = THREE.MathUtils.lerp(-0.22, 0.0, easeOut);
+            dartZ = THREE.MathUtils.lerp(0.24, 0.105, easeOut);
+            dartRotY = THREE.MathUtils.lerp(-0.46, 0, easeOut);
+            _reloadHandPos.set(dartX + 0.022, dartY - 0.012, Math.max(0.022, dartZ + 0.032));
+            _reloadHandRot.set(0.32, -0.52 + dartRotY * 0.6, 0.42);
+          } else {
+            const t = Math.min(1, (cycleProg - 0.58) / 0.4);
+            const smooth = t * t * (3 - 2 * t);
+            dartVisible = true;
+            dartX = barrelX;
+            dartY = 0;
+            dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
+            dartRotY = 0;
+            _reloadHandPos.set(dartX + 0.022, dartY - 0.012, Math.max(0.022, dartZ + 0.032));
+            _reloadHandRot.set(0.32, -0.52, 0.42);
+          }
         }
+      } else {
+        _reloadHandPos.set(barrelX + 0.04, -0.04, 0.08);
+        _reloadHandRot.set(0.32, -0.45, 0.35);
       }
 
       this.reloadDartMesh.visible = dartVisible;
       this.reloadDartMesh.position.set(dartX, dartY, dartZ);
-      this.reloadDartMesh.rotation.set(0, dartRotY, cycleProg * 0.45);
-
-      _reloadHandPos.set(dartX + 0.022, dartY - 0.012, Math.max(0.022, dartZ + 0.032));
-      _reloadHandRot.set(0.32, -0.52 + dartRotY * 0.6, 0.42);
+      this.reloadDartMesh.rotation.set(dartRotX, dartRotY, cycleProg * 0.45);
       this.hands.applyReloadPose(reloadEase, reloadEase, _reloadHandPos, _reloadHandRot);
 
       if (progress >= 1) {
@@ -2404,25 +2856,110 @@ export class GameEngine {
         active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + actuallyLoaded);
         this.reloadDartMesh.visible = false;
         this.hands.resetToRestPose();
-        const wantAim = this.rightMouseDown || this.aimToggle;
+        const wantAim = !this.isSliding && (this.rightMouseDown || this.aimToggle);
         this.posture = wantAim ? 'aiming' : 'idle';
         this.emitHud();
       }
+    } else if (this.posture === 'refilling_holder') {
+      // Holding [R]: continuously load darts from personal bag one-by-one into vertical Porta-Dardos or horizontal Tambor!
+      const canContinue =
+        this.reloadKeyDown &&
+        active.ammoHolder !== 'none' &&
+        active.holderDarts < holderSpec.capacity &&
+        this.reserveDarts > 0;
+
+      if (!canContinue) {
+        this.posture = 'idle';
+        this.reloadDartMesh.visible = false;
+        this.hands.resetToRestPose();
+        this.emitHud();
+      } else {
+        holderRefillEase = 1;
+        this.holderRefillTimer += dt;
+        const t = Math.min(1, this.holderRefillTimer / Math.max(0.15, this.holderRefillDuration));
+
+        if (!this.holderRefillSoundPlayed && t >= 0.62) {
+          this.holderRefillSoundPlayed = true;
+          this.sound.playReloadInsert();
+        }
+
+        const isQuiver = active.ammoHolder === 'quiver';
+        const targetX = spec.isDoubleBarrel ? (isQuiver ? -0.045 : -0.056) : isQuiver ? -0.034 : -0.044;
+        const targetZ = -0.235;
+
+        let dx = targetX;
+        let dy = 0;
+        let dz = targetZ;
+        let drx = 0;
+        let dry = 0;
+
+        if (t < 0.45) {
+          // Bring dart up from personal bag below toward the left-side holder
+          const lt = t / 0.45;
+          const ease = 1 - Math.pow(1 - lt, 2);
+          dx = THREE.MathUtils.lerp(0.12, targetX, ease);
+          dy = THREE.MathUtils.lerp(-0.22, isQuiver ? 0.088 : -0.008, ease);
+          dz = THREE.MathUtils.lerp(0.06, isQuiver ? targetZ : targetZ + 0.085, ease);
+          drx = isQuiver ? THREE.MathUtils.lerp(0, -Math.PI / 2, ease) : 0;
+          dry = THREE.MathUtils.lerp(-0.4, 0, ease);
+        } else {
+          // Slot dart firmly INTO the vertical PVC ring (downward) or horizontal drum chamber (forward)!
+          const st = (t - 0.45) / 0.55;
+          const smooth = st * st * (3 - 2 * st);
+          dx = targetX;
+          dy = isQuiver ? THREE.MathUtils.lerp(0.088, 0.006, smooth) : -0.008;
+          dz = isQuiver ? targetZ : THREE.MathUtils.lerp(targetZ + 0.085, targetZ - 0.012, smooth);
+          drx = isQuiver ? -Math.PI / 2 : 0;
+        }
+
+        this.reloadDartMesh.visible = true;
+        this.reloadDartMesh.position.set(dx, dy, dz);
+        this.reloadDartMesh.rotation.set(drx, dry, 0);
+
+        _reloadHandPos.set(dx + 0.025, dy + (isQuiver ? 0.035 : -0.015), dz + (isQuiver ? 0.012 : 0.042));
+        _reloadHandRot.set(0.28, -0.45, 0.36);
+        this.hands.applyReloadPose(0.85, 1.0, _reloadHandPos, _reloadHandRot);
+
+        if (t >= 1) {
+          this.reserveDarts = Math.max(0, this.reserveDarts - 1);
+          active.holderDarts = Math.min(holderSpec.capacity, active.holderDarts + 1);
+          this.rebuildEquippedWeaponMesh();
+          this.holderRefillTimer = 0;
+          this.holderRefillDuration = 0.52 * (this.hasBoost('combat') ? 0.7 : 1.0);
+          this.holderRefillSoundPlayed = false;
+
+          if (active.holderDarts >= holderSpec.capacity || this.reserveDarts <= 0) {
+            this.posture = 'idle';
+            this.reloadDartMesh.visible = false;
+            this.hands.resetToRestPose();
+            this.showToast(
+              `${holderSpec.shortName} abastecido (${active.holderDarts}/${holderSpec.capacity})!`,
+              'gold',
+            );
+          }
+          this.emitHud();
+        }
+      }
     } else {
       this.reloadDartMesh.visible = false;
-      this.hands.resetToRestPose();
-      const wantAim = this.rightMouseDown || this.aimToggle;
+      if (this.slideProgress > 0.005) {
+        // Right hand stays fixed on weapon; left hand releases weapon EXCEPT on Sniper (hasScope)
+        this.hands.applySlidePose(this.slideProgress, spec.hasScope);
+      } else {
+        this.hands.resetToRestPose();
+      }
+      const wantAim = !this.isSliding && (this.rightMouseDown || this.aimToggle);
       this.posture = wantAim ? 'aiming' : 'idle';
     }
 
-    const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
-    const effectiveAimSpeed = spec.aimSpeed * holderSpec.aimSpeedMult;
+    const combatBoostAdsMult = this.hasBoost('combat') ? 1.35 : 1.0;
+    const effectiveAimSpeed = spec.aimSpeed * holderSpec.aimSpeedMult * combatBoostAdsMult;
     const targetAim = this.posture === 'aiming' ? 1 : 0;
     this.aimProgress = THREE.MathUtils.damp(this.aimProgress, targetAim, effectiveAimSpeed, dt);
 
-    // Smooth FOV zoom transition (with slight dynamic sprint FOV boost!)
-    const sprintFovBonus = this.isSprinting ? 4.5 : 0;
-    const targetFov = THREE.MathUtils.lerp(75 + sprintFovBonus, spec.aimFov, this.aimProgress);
+    // Smooth FOV zoom transition (with dynamic sprint & slide FOV boost!)
+    const motionFovBonus = Math.max(this.isSprinting ? 4.5 : 0, this.slideProgress * 8.0);
+    const targetFov = THREE.MathUtils.lerp(75 + motionFovBonus, spec.aimFov, this.aimProgress);
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 14, dt);
       this.camera.updateProjectionMatrix();
@@ -2448,6 +2985,17 @@ export class GameEngine {
     let ry = THREE.MathUtils.lerp(idleRotY, 0, this.aimProgress);
     let rz = THREE.MathUtils.lerp(idleRotZ, 0, this.aimProgress);
 
+    if (this.slideProgress > 0.001 && reloadEase < 0.01 && holderRefillEase < 0.01) {
+      const sp = this.slideProgress * (1 - this.aimProgress);
+      // Pull weapon slightly back/down/right & tilt diagonally while sliding
+      px += 0.068 * sp;
+      py -= 0.065 * sp;
+      pz += 0.048 * sp;
+      rx -= 0.16 * sp;
+      ry += (spec.hasScope ? 0.24 : 0.36) * sp;
+      rz -= (spec.hasScope ? 0.28 : 0.44) * sp;
+    }
+
     if (reloadEase > 0.001) {
       px = THREE.MathUtils.lerp(px, -0.055, reloadEase);
       py = THREE.MathUtils.lerp(py, -0.105, reloadEase);
@@ -2455,6 +3003,14 @@ export class GameEngine {
       rx = THREE.MathUtils.lerp(rx, 0.22, reloadEase);
       ry = THREE.MathUtils.lerp(ry, 0.68, reloadEase);
       rz = THREE.MathUtils.lerp(rz, -0.14, reloadEase);
+    } else if (holderRefillEase > 0.001) {
+      // Angle weapon to clearly display left-side vertical Porta-Dardos or horizontal Tambor while refilling!
+      px = THREE.MathUtils.lerp(px, 0.08, holderRefillEase);
+      py = THREE.MathUtils.lerp(py, -0.125, holderRefillEase);
+      pz = THREE.MathUtils.lerp(pz, -0.32, holderRefillEase);
+      rx = THREE.MathUtils.lerp(rx, 0.16, holderRefillEase);
+      ry = THREE.MathUtils.lerp(ry, 0.62, holderRefillEase);
+      rz = THREE.MathUtils.lerp(rz, -0.26, holderRefillEase);
     }
 
     if (this.currentWeaponGroup) {
@@ -2973,13 +3529,14 @@ export class GameEngine {
     let prompt: string | null = null;
     let promptTone: 'default' | 'better' | 'worse' | 'item' | 'crate' = 'default';
     const active = this.getActiveWeapon();
+    const keyLbl = formatKeyCodeLabel(this.settings.interactKey);
 
     // 1. Supply chests proximity
     for (const ch of this.chests) {
       if (ch.opened) continue;
       const dist = Math.hypot(this.playerPos.x - ch.x, this.playerPos.z - ch.z);
       if (dist <= 2.6) {
-        prompt = '[E] Abrir Baú de Suprimentos';
+        prompt = `[${keyLbl}] Abrir Baú de Suprimentos`;
         promptTone = 'crate';
         break;
       }
@@ -3028,73 +3585,104 @@ export class GameEngine {
           const isSame = p.weaponLevel === active.level;
           const actionLabel =
             this.weaponSlots[1] === null
-              ? `[E] Pegar no Slot 2: ${p.label}`
-              : `[E] Trocar ${WEAPON_SPECS[active.level].shortName} por ${p.label}`;
+              ? `[${keyLbl}] Pegar no Slot 2: ${p.label}`
+              : `[${keyLbl}] Trocar ${WEAPON_SPECS[active.level].shortName} por ${p.label}`;
           prompt = isSame ? actionLabel : `${actionLabel} — ${isBetter ? '▲ MELHOR' : '▼ PIOR'}`;
           promptTone = isSame ? 'item' : isBetter ? 'better' : 'worse';
         }
       } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
         const isUpgrade = p.mouthpieceLevel > active.mouthpieceLevel;
-        if (popSettled && dist <= 1.25 && isUpgrade && active.mouthpieceLevel === 0) {
+        if (
+          this.settings.autoLootAttachments &&
+          popSettled &&
+          dist <= 1.25 &&
+          isUpgrade &&
+          active.mouthpieceLevel === 0
+        ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt =
             active.mouthpieceLevel === 0
-              ? `[E] Equipar na arma atual: ${p.label}`
-              : `[E] Trocar bocal da arma atual por ${p.label}`;
+              ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
+              : `[${keyLbl}] Trocar bocal da arma atual por ${p.label}`;
           promptTone = isUpgrade ? 'better' : 'item';
         }
       } else if (p.kind === 'quiver' || p.kind === 'drum') {
         const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
         const alreadySame = active.ammoHolder === targetHolder;
-        if (popSettled && dist <= 1.25 && active.ammoHolder === 'none') {
+        if (
+          this.settings.autoLootAttachments &&
+          popSettled &&
+          dist <= 1.25 &&
+          active.ammoHolder === 'none'
+        ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt = alreadySame
             ? `Arma atual já possui ${AMMO_HOLDER_SPECS[targetHolder].shortName} (troque de arma [1/2])`
             : active.ammoHolder === 'none'
-              ? `[E] Equipar na arma atual: ${p.label}`
-              : `[E] Trocar acessório da arma atual por ${p.label}`;
+              ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
+              : `[${keyLbl}] Trocar acessório da arma atual por ${p.label}`;
           promptTone = alreadySame ? 'worse' : 'item';
         }
       } else if (p.kind === 'bag') {
-        if (popSettled && dist <= 1.25 && this.bagLevel < 3) {
+        if (
+          this.settings.autoLootAttachments &&
+          popSettled &&
+          dist <= 1.25 &&
+          this.bagLevel < 3
+        ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt =
             this.bagLevel < 3
-              ? `[E] Pegar ${BAG_SPECS[(this.bagLevel + 1) as BagLevel].name}`
+              ? `[${keyLbl}] Pegar ${BAG_SPECS[(this.bagLevel + 1) as BagLevel].name}`
               : 'Bolsa já está no nível máximo (Nv.3)';
           promptTone = this.bagLevel < 3 ? 'better' : 'worse';
         }
       } else if (p.kind === 'paper_sheet') {
-        if (popSettled && dist <= 1.25 && this.paperSheets < this.getPaperSheetsMax()) {
+        if (
+          this.settings.autoLootPaper &&
+          popSettled &&
+          dist <= 1.25 &&
+          this.paperSheets < this.getPaperSheetsMax()
+        ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt =
             this.paperSheets < this.getPaperSheetsMax()
-              ? `[E] ou passe por cima: ${p.label}`
+              ? `[${keyLbl}]${this.settings.autoLootPaper ? ' ou passe por cima' : ''}: ${p.label}`
               : `Limite de folhas atingido (${this.paperSheets}/${this.getPaperSheetsMax()})`;
           promptTone = this.paperSheets < this.getPaperSheetsMax() ? 'item' : 'worse';
         }
       } else if (p.kind === 'paper_strip') {
-        if (popSettled && dist <= 1.25 && this.paperStrips < this.getPaperStripsMax()) {
+        if (
+          this.settings.autoLootPaper &&
+          popSettled &&
+          dist <= 1.25 &&
+          this.paperStrips < this.getPaperStripsMax()
+        ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt =
             this.paperStrips < this.getPaperStripsMax()
-              ? `[E] ou passe por cima: ${p.label}`
+              ? `[${keyLbl}]${this.settings.autoLootPaper ? ' ou passe por cima' : ''}: ${p.label}`
               : `Limite de tiras atingido (${this.paperStrips}/${this.getPaperStripsMax()})`;
           promptTone = this.paperStrips < this.getPaperStripsMax() ? 'item' : 'worse';
         }
       } else {
-        if (popSettled && dist <= 1.25 && this.getActiveTotalDartSpace() > 0) {
+        if (
+          this.settings.autoLootDarts &&
+          popSettled &&
+          dist <= 1.25 &&
+          this.getActiveTotalDartSpace() > 0
+        ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt =
             this.getActiveTotalDartSpace() > 0
-              ? `[E] ou passe por cima: ${p.label}`
-              : 'Sem espaço para dardos (bolsa cheia)';
+              ? `[${keyLbl}]${this.settings.autoLootDarts ? ' ou passe por cima' : ''}: ${p.label}`
+              : 'Bolsa cheia — segure [R] para abastecer o suporte lateral';
           promptTone = this.getActiveTotalDartSpace() > 0 ? 'item' : 'worse';
         }
       }
@@ -3116,12 +3704,16 @@ export class GameEngine {
           continue;
         }
         const dist = Math.hypot(this.playerPos.x - s.x, this.playerPos.z - s.z);
-        if (dist <= 1.25 && this.paperSheets < this.getPaperSheetsMax()) {
+        if (
+          this.settings.autoLootPaper &&
+          dist <= 1.25 &&
+          this.paperSheets < this.getPaperSheetsMax()
+        ) {
           this.collectFloorPaperSheet(s);
         } else if (dist <= 2.6 && !prompt) {
           prompt =
             this.paperSheets < this.getPaperSheetsMax()
-              ? '[E] ou passe por cima: Coletar Folha de Papel'
+              ? `[${keyLbl}]${this.settings.autoLootPaper ? ' ou passe por cima' : ''}: Coletar Folha de Papel`
               : `Limite de folhas atingido (${this.paperSheets}/${this.getPaperSheetsMax()})`;
           promptTone = this.paperSheets < this.getPaperSheetsMax() ? 'item' : 'worse';
         }
@@ -3132,9 +3724,9 @@ export class GameEngine {
           const dist = Math.hypot(this.playerPos.x - c.x, this.playerPos.z - c.z);
           if (dist <= 2.45) {
             if (this.paperSheets > 0 || this.paperStrips > 0) {
-              prompt = `[E] Usar Caixote — Bancada de Dardos (${this.paperSheets} folha${this.paperSheets === 1 ? '' : 's'}, ${this.paperStrips} tira${this.paperStrips === 1 ? '' : 's'})`;
+              prompt = `[${keyLbl}] Usar Caixote — Bancada de Dardos (${this.paperSheets} folha${this.paperSheets === 1 ? '' : 's'}, ${this.paperStrips} tira${this.paperStrips === 1 ? '' : 's'})`;
             } else {
-              prompt = '[E] Usar Caixote — Bancada de Dardos (Procure folhas pelo chão)';
+              prompt = `[${keyLbl}] Usar Caixote — Bancada de Dardos (Procure folhas pelo chão)`;
             }
             promptTone = 'crate';
             break;
@@ -3143,7 +3735,7 @@ export class GameEngine {
       }
     }
 
-    // 4. Dropped target darts
+    // 4. Dropped target/balloon darts
     for (const d of this.collectibleDrops) {
       if (d.collected) continue;
 
@@ -3169,13 +3761,13 @@ export class GameEngine {
       }
 
       const dist = Math.hypot(this.playerPos.x - d.x, this.playerPos.z - d.z);
-      if (dist <= 1.38 && this.getActiveTotalDartSpace() > 0) {
+      if (this.settings.autoLootDarts && dist <= 1.38 && this.getActiveTotalDartSpace() > 0) {
         this.collectDroppedDart(d);
       } else if (dist <= 2.8 && !prompt) {
         prompt =
           this.getActiveTotalDartSpace() > 0
-            ? '[E] ou passe por cima: Recuperar Dardo (+1)'
-            : 'Sem espaço para dardos (bolsa cheia)';
+            ? `[${keyLbl}]${this.settings.autoLootDarts ? ' ou passe por cima' : ''}: Recuperar Dardo (+1)`
+            : 'Bolsa cheia — segure [R] para abastecer o suporte lateral';
         promptTone = this.getActiveTotalDartSpace() > 0 ? 'item' : 'worse';
       }
     }
@@ -3196,12 +3788,20 @@ export class GameEngine {
       progress = Math.min(1, this.craftingTimer / Math.max(0.01, this.craftingDuration));
     }
 
-    this.craftingRig.update(dt, this.craftingStage, progress, this.paperStrips, {
-      onPlayCutSound: () => this.sound.playPaperCut(),
-      onPlayPaperRustle: () => this.sound.playPaperRustle(),
-      onPlayPaperFold: () => this.sound.playPaperFold(),
-      onPlayDartLick: () => this.sound.playDartLickSeal(),
-    });
+    const craftBoost = this.hasBoost('craft');
+    this.craftingRig.update(
+      dt,
+      this.craftingStage,
+      progress,
+      this.paperStrips,
+      {
+        onPlayCutSound: () => this.sound.playPaperCut(),
+        onPlayPaperRustle: () => this.sound.playPaperRustle(),
+        onPlayPaperFold: () => this.sound.playPaperFold(),
+        onPlayDartLick: () => this.sound.playDartLickSeal(),
+      },
+      craftBoost,
+    );
 
     if (this.craftingStage === 'slicing' && progress >= 1) {
       this.paperStrips = Math.min(this.getPaperStripsMax(), this.paperStrips + 4);
@@ -3217,7 +3817,7 @@ export class GameEngine {
     } else if (this.craftingStage === 'folding' && progress >= 1) {
       this.craftingStage = 'flying_to_hud';
       this.craftingTimer = 0;
-      this.craftingDuration = 0.56;
+      this.craftingDuration = craftBoost ? 0.36 : 0.56;
       this.sound.playCraftComplete();
       this.emitHud();
     } else if (this.craftingStage === 'flying_to_hud' && progress >= 1) {
@@ -3301,6 +3901,14 @@ export class GameEngine {
     }
   }
 
+  private tickBoostTimers(dt: number) {
+    (['stamina', 'combat', 'craft'] as BoostKind[]).forEach((k) => {
+      if (this.boostTimers[k] > 0) {
+        this.boostTimers[k] = Math.max(0, this.boostTimers[k] - dt);
+      }
+    });
+  }
+
   private emitHud() {
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
@@ -3312,6 +3920,14 @@ export class GameEngine {
       { ...this.weaponSlots[0] },
       this.weaponSlots[1] ? { ...this.weaponSlots[1] } : null,
     ];
+
+    const activeBoosts: ActiveBoostHud[] = (['stamina', 'combat', 'craft'] as BoostKind[])
+      .filter((k) => this.boostTimers[k] > 0)
+      .map((k) => ({
+        kind: k,
+        remainingSeconds: this.boostTimers[k],
+        totalSeconds: BOOST_SPECS[k].durationSeconds,
+      }));
 
     this.onHudChange({
       phase: this.phase,
@@ -3332,6 +3948,8 @@ export class GameEngine {
       stamina: this.stamina,
       staminaExhausted: this.staminaExhausted,
       isSprinting: this.isSprinting,
+      isSliding: this.isSliding,
+      slideProgress: this.slideProgress,
       paperSheets: this.paperSheets,
       paperSheetsMax: this.getPaperSheetsMax(),
       paperStrips: this.paperStrips,
@@ -3343,9 +3961,16 @@ export class GameEngine {
           : Math.min(1, this.craftingTimer / Math.max(0.01, this.craftingDuration)),
       ammoPulseId: this.ammoPulseId,
       posture: this.posture,
+      reloadSource: this.reloadSource,
       aimProgress: this.aimProgress,
       reloadProgress:
         this.posture === 'reloading' ? Math.min(1, this.reloadTimer / this.reloadDuration) : 0,
+      holderRefillProgress:
+        this.posture === 'refilling_holder'
+          ? Math.min(1, this.holderRefillTimer / Math.max(0.15, this.holderRefillDuration))
+          : 0,
+      activeBoosts,
+      settings: { ...this.settings },
       score: this.score,
       targetsRemaining,
       targetsTotal: this.targets.length,
@@ -3443,6 +4068,7 @@ export class GameEngine {
       this.weaponPivot.visible = false;
       this.craftingRig.group.visible = true;
       this.elapsedSeconds += dt;
+      this.tickBoostTimers(dt);
       this.updateCraftingState(dt);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateBalloons(dt, this.elapsedSeconds);
@@ -3464,6 +4090,7 @@ export class GameEngine {
       this.weaponPivot.visible = true;
       this.craftingRig.group.visible = false;
       this.elapsedSeconds += dt;
+      this.tickBoostTimers(dt);
 
       const moveSpeedNorm = this.updatePlayerMovement(dt);
       this.updateWeaponStateMachine(dt, moveSpeedNorm);

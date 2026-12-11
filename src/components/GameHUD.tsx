@@ -1,8 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Backpack, ChevronLeft, Home, Layers, Scissors, Volume2, VolumeX } from 'lucide-react';
+import {
+  Backpack,
+  ChevronLeft,
+  Crosshair,
+  Home,
+  Layers,
+  Scissors,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
 import {
   AMMO_HOLDER_SPECS,
   BAG_SPECS,
+  BOOST_SPECS,
+  formatKeyCodeLabel,
   GameHudState,
   MOUTHPIECE_SPECS,
   RadarSnapshot,
@@ -35,6 +47,9 @@ function formatTimer(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+/** Feature flag for the experimental first-person sliding leg sprite */
+const ENABLE_SLIDE_LEG_TEST = true;
+
 /** Decorative angled duct tape corner patch matching the handcrafted crafting HUD */
 const TapePatch: React.FC<{ className?: string }> = ({ className = '' }) => (
   <span
@@ -42,6 +57,112 @@ const TapePatch: React.FC<{ className?: string }> = ({ className = '' }) => (
     className={`pointer-events-none absolute block w-11 h-3 bg-[#9ca3af]/65 border-y border-white/25 ${className}`}
   />
 );
+
+/** Experimental first-person sliding leg sprite extending forward along the bottom-left */
+const SlidingLegTestSprite: React.FC<{ progress: number }> = ({ progress }) => {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const ease = clamped * clamped * (3 - 2 * clamped);
+  const translateY = (1 - ease) * 115;
+  const translateX = (1 - ease) * -35;
+  const rot = -6 + ease * 4;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute bottom-0 left-[22%] w-[360px] max-w-[46vw] origin-bottom-left"
+      style={{
+        opacity: Math.min(1, clamped * 1.6),
+        transform: `translate3d(${translateX}px, ${translateY}%, 0) rotate(${rot}deg)`,
+      }}
+    >
+      <svg
+        viewBox="0 0 360 220"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="w-full h-auto drop-shadow-[0_10px_18px_rgba(0,0,0,0.65)]"
+      >
+        {/* Subtle motion/friction streaks trailing behind shoe */}
+        <path
+          d="M150 96 L218 68 M174 114 L248 84 M134 118 L192 94"
+          stroke="#e5e7eb"
+          strokeOpacity="0.32"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+
+        {/* Lower leg / cargo pants extending forward in first-person foreshortening */}
+        <path
+          d="M12 220 L86 112 C102 88 128 74 166 64 L224 88 C212 118 192 152 162 220 Z"
+          fill="#2d3833"
+          stroke="#141a17"
+          strokeWidth="4"
+          strokeLinejoin="round"
+        />
+        {/* Pants knee highlight & fold crease */}
+        <path
+          d="M66 218 L122 126 C135 104 152 90 176 78"
+          stroke="#43544c"
+          strokeWidth="8"
+          strokeLinecap="round"
+          opacity="0.55"
+        />
+        <path
+          d="M94 148 L156 132 M116 122 L176 108"
+          stroke="#18201d"
+          strokeWidth="3"
+          strokeLinecap="round"
+          opacity="0.6"
+        />
+        {/* Cargo side pocket detail */}
+        <path
+          d="M52 174 L94 156 L112 186 L68 206 Z"
+          fill="#242e29"
+          stroke="#151b18"
+          strokeWidth="2.5"
+        />
+
+        {/* Ankle cuff & sock */}
+        <path
+          d="M164 64 L224 88 L236 74 L178 52 Z"
+          fill="#1f2724"
+          stroke="#111513"
+          strokeWidth="3"
+        />
+
+        {/* Extended sneaker / boot angled slightly sideways as player slides */}
+        <path
+          d="M174 54 C188 30 212 18 242 20 C268 22 288 38 294 58 C298 71 290 84 274 90 L226 86 L174 54 Z"
+          fill="#22262b"
+          stroke="#0f1114"
+          strokeWidth="4"
+          strokeLinejoin="round"
+        />
+        {/* Sneaker upper accent stripe & laces */}
+        <path
+          d="M214 34 L252 42 M206 44 L244 52 M198 54 L234 62"
+          stroke="#d1d5db"
+          strokeWidth="3"
+          strokeLinecap="round"
+          opacity="0.82"
+        />
+        <path
+          d="M244 26 C264 30 278 44 282 62"
+          stroke="#f59e0b"
+          strokeWidth="4"
+          strokeLinecap="round"
+          opacity="0.75"
+        />
+        {/* Light rubber sneaker sole catching floor friction */}
+        <path
+          d="M226 86 L274 90 C289 86 297 74 295 61 L287 64 C288 73 282 79 271 81 L228 77 Z"
+          fill="#e2e8f0"
+          stroke="#181b1f"
+          strokeWidth="2.5"
+        />
+      </svg>
+    </div>
+  );
+};
 
 export const GameHUD: React.FC<GameHUDProps> = ({
   hud,
@@ -75,9 +196,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const isAiming = !isCrafting && hud.aimProgress > 0.35;
   const isSniperScoped = !isCrafting && spec.hasScope && hud.aimProgress > 0.82;
   const crosshairOpacity = Math.min(1, Math.max(0, (hud.aimProgress - 0.3) / 0.5));
-  const dartSpaceAvailable =
-    Math.max(0, hud.holderCapacity - hud.holderDarts) +
-    Math.max(0, hud.reserveMax - hud.reserveDarts);
+  const dartSpaceAvailable = Math.max(0, hud.reserveMax - hud.reserveDarts);
   const reserveFull = dartSpaceAvailable <= 0;
   const stripsNeedSpace = hud.paperStrips + 4 > hud.paperStripsMax;
 
@@ -85,9 +204,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const canMakeDart = hud.paperStrips > 0 && hud.craftingStage === 'idle' && !reserveFull;
   const totalReloadAvailable = hud.holderDarts + hud.reserveDarts;
   const staminaPct = Math.round(Math.max(0, Math.min(100, hud.stamina)));
+  const interactKeyLbl = formatKeyCodeLabel(hud.settings.interactKey);
+  const inventoryKeyLbl = formatKeyCodeLabel(hud.settings.inventoryKey);
+  const hasStaminaBoost = hud.activeBoosts.some((b) => b.kind === 'stamina');
+  const hasCraftBoost = hud.activeBoosts.some((b) => b.kind === 'craft');
 
   return (
     <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden select-none">
+      {/* EXPERIMENTAL FIRST-PERSON SLIDING LEG SPRITE */}
+      {!isCrafting && ENABLE_SLIDE_LEG_TEST && hud.slideProgress > 0.02 && (
+        <SlidingLegTestSprite progress={hud.slideProgress} />
+      )}
+
       {/* SNIPER OPTICAL SCOPE OVERLAY (Level 6 at full zoom) */}
       {isSniperScoped && (
         <div
@@ -511,17 +639,46 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </div>
             )}
 
-            {/* Reload progress indicator or empty chamber cue */}
+            {/* Reload progress indicator, Hold-R holder refill bar, or quick cues */}
             {hud.posture === 'reloading' ? (
-              <div className="w-[284px] px-3 py-1.5 bg-[rgba(8,10,12,0.72)] border border-white/15">
+              <div className="w-[284px] px-3 py-1.5 bg-[rgba(8,10,12,0.78)] border border-white/15">
                 <div className="flex items-center justify-between text-[11px] text-white/85 mb-1">
-                  <span>Inserindo dardo na arma...</span>
+                  <span>
+                    {hud.reloadSource === 'quiver'
+                      ? 'Puxando do Porta-Dardos...'
+                      : hud.reloadSource === 'drum'
+                        ? 'Puxando do Tambor...'
+                        : 'Pegando dardo da Bolsa...'}
+                  </span>
                   <span className="font-mono-num">{Math.round(hud.reloadProgress * 100)}%</span>
                 </div>
                 <div className="w-full h-1 bg-white/15 overflow-hidden">
                   <div
-                    className="h-full bg-white/85"
+                    className={`h-full ${
+                      hud.reloadSource === 'quiver'
+                        ? 'bg-emerald-300'
+                        : hud.reloadSource === 'drum'
+                          ? 'bg-amber-300'
+                          : 'bg-white/85'
+                    }`}
                     style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ) : hud.posture === 'refilling_holder' ? (
+              <div className="w-[284px] px-3 py-1.5 bg-[rgba(12,18,16,0.86)] border border-amber-300/55">
+                <div className="flex items-center justify-between text-[11px] text-amber-200 mb-1">
+                  <span>
+                    Abastecendo {holderSpec.shortName} ({hud.holderDarts}/{hud.holderCapacity})...
+                  </span>
+                  <span className="font-mono-num">
+                    {Math.round(hud.holderRefillProgress * 100)}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-300"
+                    style={{ width: `${Math.round(hud.holderRefillProgress * 100)}%` }}
                   />
                 </div>
               </div>
@@ -529,16 +686,58 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <div className="px-3 py-1 bg-[rgba(8,10,12,0.72)] border border-amber-400/45 text-xs text-amber-200 font-medium">
                 Pressione [R] para carregar esta arma
               </div>
+            ) : hud.ammoHolder !== 'none' &&
+              hud.holderDarts < hud.holderCapacity &&
+              hud.reserveDarts > 0 ? (
+              <div className="px-3 py-1 bg-[rgba(8,10,12,0.68)] border border-white/15 text-[11px] text-white/75">
+                Segure [R] para abastecer {holderSpec.shortName} ({hud.holderDarts}/
+                {hud.holderCapacity})
+              </div>
             ) : null}
           </>
         )}
       </div>
 
-      {/* TOAST NOTIFICATION (Top-Center) */}
+      {/* ACTIVE CHEST BOOSTS BAR (Top-Center — visible in BOTH gameplay and Crafting Bench!) */}
+      {hud.activeBoosts.length > 0 && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 flex items-center gap-2">
+          {hud.activeBoosts.map((b) => {
+            const bSpec = BOOST_SPECS[b.kind];
+            const colorClasses =
+              b.kind === 'stamina'
+                ? 'border-emerald-400/75 text-emerald-300 bg-[rgba(10,24,16,0.86)]'
+                : b.kind === 'combat'
+                  ? 'border-cyan-400/75 text-cyan-300 bg-[rgba(10,20,28,0.86)]'
+                  : 'border-amber-400/80 text-amber-300 bg-[rgba(28,22,10,0.88)]';
+            return (
+              <div
+                key={b.kind}
+                className={`px-2.5 py-1 border flex items-center gap-1.5 text-xs font-display font-bold tracking-wider shadow-lg ${colorClasses}`}
+              >
+                {b.kind === 'stamina' ? (
+                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                ) : b.kind === 'combat' ? (
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Scissors className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="text-[10px]">{bSpec.shortName}</span>
+                <span className="font-mono-num text-[11px] text-white/95">
+                  {formatTimer(b.remainingSeconds)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TOAST NOTIFICATION (Top-Center, below boosts if active) */}
       {hud.toast && (
         <div
           key={hud.toast.id}
-          className="absolute top-6 left-1/2 -translate-x-1/2 px-4 py-2 bg-[rgba(8,12,16,0.88)] border border-white/20 text-sm font-medium tracking-wide max-w-[540px] text-center"
+          className={`absolute left-1/2 -translate-x-1/2 px-4 py-2 bg-[rgba(8,12,16,0.88)] border border-white/20 text-sm font-medium tracking-wide max-w-[540px] text-center ${
+            hud.activeBoosts.length > 0 ? 'top-14' : 'top-6'
+          }`}
         >
           <span
             className={
@@ -564,9 +763,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium">
                   {hud.craftingStage === 'slicing'
-                    ? 'Cortando folha em 4 tiras horizontais...'
-                    : hud.craftingProgress < 0.58
-                      ? 'Dobrando tira em dardo branco...'
+                    ? hasCraftBoost
+                      ? 'Boost Tesoura: dobrando e cortando rápido...'
+                      : 'Cortando folha em 4 tiras horizontais...'
+                    : hud.craftingProgress < 0.55
+                      ? hasCraftBoost
+                        ? 'Boost Tesoura: palma e torção rápida!'
+                        : 'Dobrando tira em dardo branco...'
                       : 'Selando o dardo de papel...'}
                 </span>
                 <span className="font-mono-num text-amber-300">
@@ -684,21 +887,34 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
 
           {/* GREEN STAMINA BAR */}
-          <div className="w-[230px] px-2.5 py-1.5 bg-[rgba(8,12,14,0.72)] border border-white/15">
+          <div
+            className={`w-[238px] px-2.5 py-1.5 bg-[rgba(8,12,14,0.72)] border ${
+              hasStaminaBoost ? 'border-emerald-400/75 shadow-[0_0_12px_rgba(34,197,94,0.28)]' : 'border-white/15'
+            }`}
+          >
             <div className="flex items-center justify-between text-[10px] font-display tracking-[0.12em] mb-1">
               <span
                 className={
                   hud.staminaExhausted
                     ? 'text-amber-300 font-bold'
-                    : hud.isSprinting
-                      ? 'text-emerald-300 font-bold'
-                      : 'text-emerald-200/85 font-semibold'
+                    : hud.isSliding
+                      ? 'text-cyan-300 font-bold'
+                      : hud.isSprinting
+                        ? 'text-emerald-300 font-bold'
+                        : 'text-emerald-200/85 font-semibold'
                 }
               >
-                {hud.staminaExhausted ? 'ESTAMINA · RECUPERANDO' : 'ESTAMINA'}
+                {hud.staminaExhausted
+                  ? 'ESTAMINA · RECUPERANDO'
+                  : hud.isSliding
+                    ? 'DESLIZANDO'
+                    : hasStaminaBoost
+                      ? 'ESTAMINA · BOOST'
+                      : 'ESTAMINA'}
               </span>
               <span className="font-mono-num text-[10px] text-white/65">
-                {hud.isSprinting ? 'CORRENDO' : '[SHIFT]'} · {staminaPct}%
+                {hud.isSliding ? '[SLIDE]' : hud.isSprinting ? 'CORRENDO [C]' : '[SHIFT]'} ·{' '}
+                {staminaPct}%
               </span>
             </div>
             <div className="w-full h-2 bg-black/55 border border-white/10 overflow-hidden">
@@ -706,9 +922,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 className={`h-full transition-[width] duration-75 ${
                   hud.staminaExhausted
                     ? 'bg-emerald-700/80'
-                    : hud.isSprinting
-                      ? 'bg-emerald-400'
-                      : 'bg-emerald-500'
+                    : hud.isSliding
+                      ? 'bg-cyan-400'
+                      : hud.isSprinting
+                        ? 'bg-emerald-400'
+                        : 'bg-emerald-500'
                 }`}
                 style={{ width: `${staminaPct}%` }}
               />
@@ -721,7 +939,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 ? hud.loadedDarts > 0
                   ? 'Botão Esquerdo: Soprar · Espaço: Pular · Solte Botão Direito para baixar'
                   : 'Cano vazio · Pressione R para recarregar'
-                : 'Shift: Correr · Botão Direito (ou F): Mirar · E: Interagir · I: Inventário · R: Recarregar'}
+                : `Shift: Correr · Shift+C: Deslizar · Botão Direito (ou F): Mirar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R / Segurar R: Recarregar`}
             </div>
           )}
         </div>
@@ -823,11 +1041,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <button
             type="button"
             onClick={onOpenInventory}
-            title="Abrir Inventário de Armas e Acessórios [I]"
+            title={`Abrir Inventário de Armas e Acessórios [${inventoryKeyLbl}]`}
             className="px-3 py-2 bg-[rgba(12,16,20,0.8)] hover:bg-[rgba(26,32,38,0.92)] border border-white/28 hover:border-amber-300/80 text-white/90 hover:text-amber-200 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
           >
             <Backpack className="w-4 h-4 text-amber-300" />
-            <span className="font-display text-[10px] font-bold tracking-wider">[I]</span>
+            <span className="font-display text-[10px] font-bold tracking-wider">
+              [{inventoryKeyLbl}]
+            </span>
           </button>
         </div>
       )}
