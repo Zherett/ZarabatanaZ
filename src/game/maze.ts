@@ -1,19 +1,15 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './textures';
-import { MouthpieceLevel, WeaponLevel } from './types';
+import { GameMode, MouthpieceLevel, WeaponLevel } from './types';
 
 export const CELL_SIZE = 3.8;
 export const WALL_HEIGHT = 4.2;
+export const HALF_WALL_HEIGHT = 1.65;
 
 /**
- * 17x17 Hand-crafted labyrinth ("LABIRINTO - ÁREA 1"):
- * 1 = Brick/concrete mossy wall
+ * 17x17 Classic Mossy Labyrinth ("MODO TEMPO — ÁREA 1"):
+ * 1 = Tall brick/concrete mossy wall (4.2m)
  * 0 = Walkable stone corridor / courtyard
- * Features:
- * - Immediate sunlit opening corridor with first floating target directly ahead
- * - Central open courtyard with oscillating targets
- * - Dedicated alcoves / dead-ends holding Levels 2..6 + Porta-Dardos + Paper Dart bundles
- * - Long eastern/northern sniper lane ideal for the 70cm Sniper PVC blowgun
  */
 export const MAZE_GRID: number[][] = [
   [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -35,6 +31,36 @@ export const MAZE_GRID: number[][] = [
   [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 ];
 
+/**
+ * 17x17 Red-Brick & Clean Concrete Arena ("MODO LIVRE — PÁTIO DE TIJOLOS"):
+ * 1 = Tall red-clay brick wall (4.2m)
+ * 2 = Half-height red-clay brick wall (1.65m — shootable over!)
+ * 0 = Clean poured concrete floor
+ */
+export const FREE_MAZE_GRID: number[][] = [
+  [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+  [1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 2, 1, 0, 2, 0, 1, 0, 2, 0, 1, 2, 1, 0, 1],
+  [1, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 1],
+  [1, 0, 1, 0, 1, 2, 2, 0, 2, 2, 1, 0, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1],
+  [1, 1, 2, 0, 1, 0, 2, 0, 0, 0, 2, 0, 1, 0, 2, 1, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 2, 1, 2, 0, 0, 0, 0, 0, 0, 0, 2, 1, 2, 0, 1],
+  [1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 2, 0, 1, 0, 0, 0, 1],
+  [1, 1, 2, 0, 2, 0, 1, 2, 0, 2, 1, 0, 2, 0, 2, 1, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 2, 1, 0, 2, 0, 1, 0, 2, 0, 1, 2, 1, 0, 1],
+  [1, 0, 0, 0, 2, 0, 1, 0, 1, 0, 1, 0, 2, 0, 0, 0, 1],
+  [1, 2, 1, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 2, 1],
+  [1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1],
+  [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+];
+
+export function getGridForMode(mode: GameMode): number[][] {
+  return mode === 'free_play' ? FREE_MAZE_GRID : MAZE_GRID;
+}
+
 export function cellToWorld(col: number, row: number): { x: number; z: number } {
   return {
     x: (col + 0.5) * CELL_SIZE,
@@ -50,6 +76,8 @@ export interface TargetSpawnDef {
   moveAxis: 'none' | 'x' | 'z';
   moveAmp: number;
   moveSpeed: number;
+  /** Optional wall-mount direction (places the bullseye flat against an adjacent brick wall!) */
+  wallMount?: 'north' | 'south' | 'east' | 'west';
 }
 
 export interface PickupSpawnDef {
@@ -63,77 +91,136 @@ export interface PickupSpawnDef {
   label: string;
 }
 
+export interface ChestSpawnDef {
+  id: string;
+  col: number;
+  row: number;
+  ox: number;
+  oz: number;
+  rotY: number;
+}
+
 export const PLAYER_SPAWN = {
   col: 1,
   row: 1,
-  yaw: -Math.PI / 2, // Facing +X down the first corridor right toward Target #1!
+  yaw: -Math.PI / 2, // Facing +X down the first corridor
 };
 
+/** 15 Floating targets for Modo Tempo */
 export const TARGET_SPAWNS: TargetSpawnDef[] = [
-  // Opening corridor easy sightline target
   { col: 5, row: 1, height: 1.75, radius: 0.62, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  // First right turn branch
   { col: 1, row: 5, height: 1.9, radius: 0.6, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  // Northwest inner corridor
   { col: 5, row: 3, height: 1.65, radius: 0.58, moveAxis: 'x', moveAmp: 0.85, moveSpeed: 1.3 },
-  // Central courtyard — 3 iconic floating targets at staggered heights
   { col: 8, row: 7, height: 2.35, radius: 0.65, moveAxis: 'x', moveAmp: 1.45, moveSpeed: 1.45 },
   { col: 7, row: 8, height: 1.55, radius: 0.58, moveAxis: 'z', moveAmp: 1.1, moveSpeed: 1.15 },
   { col: 9, row: 8, height: 2.0, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  // North center pocket
   { col: 9, row: 1, height: 1.85, radius: 0.55, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  // Northeast sniper corridor
   { col: 15, row: 1, height: 2.1, radius: 0.56, moveAxis: 'z', moveAmp: 1.15, moveSpeed: 1.55 },
   { col: 15, row: 5, height: 1.7, radius: 0.55, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  // West mid-corridor
   { col: 1, row: 9, height: 1.8, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  // East mid-corridor
   { col: 15, row: 9, height: 1.95, radius: 0.58, moveAxis: 'x', moveAmp: 0.7, moveSpeed: 1.6 },
-  // South cross-corridor moving targets
   { col: 5, row: 11, height: 1.75, radius: 0.56, moveAxis: 'x', moveAmp: 1.3, moveSpeed: 1.5 },
   { col: 11, row: 11, height: 2.25, radius: 0.56, moveAxis: 'z', moveAmp: 1.1, moveSpeed: 1.4 },
-  // Deep south chambers
   { col: 3, row: 15, height: 1.85, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
   { col: 13, row: 15, height: 1.9, radius: 0.55, moveAxis: 'x', moveAmp: 1.0, moveSpeed: 1.7 },
 ];
 
-export const PICKUP_SPAWNS: PickupSpawnDef[] = [
-  // Weapon progression pickups placed in strategic alcoves and intersections
+/** Mix of floating targets AND wall-mounted bullseye targets for Modo Livre (hidden from minimap, respawn over time!) */
+export const FREE_TARGET_SPAWNS: TargetSpawnDef[] = [
+  // Floating targets across courtyards & lanes
+  { col: 5, row: 1, height: 1.85, radius: 0.62, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  { col: 8, row: 7, height: 2.4, radius: 0.64, moveAxis: 'x', moveAmp: 1.4, moveSpeed: 1.35 },
+  { col: 8, row: 9, height: 1.7, radius: 0.58, moveAxis: 'z', moveAmp: 1.0, moveSpeed: 1.15 },
+  { col: 13, row: 1, height: 2.05, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  { col: 15, row: 5, height: 1.95, radius: 0.58, moveAxis: 'z', moveAmp: 0.9, moveSpeed: 1.3 },
+  { col: 3, row: 7, height: 1.8, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  { col: 13, row: 7, height: 2.2, radius: 0.6, moveAxis: 'x', moveAmp: 0.9, moveSpeed: 1.25 },
+  { col: 5, row: 11, height: 1.85, radius: 0.58, moveAxis: 'x', moveAmp: 1.25, moveSpeed: 1.4 },
+  { col: 11, row: 11, height: 2.1, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  { col: 8, row: 15, height: 1.9, radius: 0.6, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  // Wall-mounted bullseye targets affixed directly to red-clay brick walls!
+  { col: 3, row: 1, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'north' },
+  { col: 1, row: 4, height: 2.0, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
+  { col: 9, row: 3, height: 2.25, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
+  { col: 15, row: 3, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
+  { col: 1, row: 11, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
+  { col: 15, row: 11, height: 2.15, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
+  { col: 5, row: 15, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
+  { col: 12, row: 15, height: 2.2, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
+];
+
+/** Open corridor patrol waypoints for the 4 roaming goofy-face balloons in Modo Livre */
+export const BALLOON_ROAM_CELLS: { col: number; row: number }[] = [
+  { col: 4, row: 1 },
+  { col: 8, row: 1 },
+  { col: 13, row: 1 },
+  { col: 15, row: 4 },
+  { col: 15, row: 7 },
+  { col: 11, row: 7 },
+  { col: 8, row: 7 },
+  { col: 4, row: 7 },
+  { col: 1, row: 7 },
+  { col: 1, row: 11 },
+  { col: 5, row: 11 },
+  { col: 11, row: 11 },
+  { col: 15, row: 11 },
+  { col: 13, row: 15 },
+  { col: 8, row: 15 },
+  { col: 3, row: 15 },
+];
+
+/** Floor pickups for Modo Tempo (extra loose ammo bundles since crafting is disabled) */
+export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
   { id: 'wpn-2', col: 3, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
   { id: 'wpn-3', col: 7, row: 1, kind: 'weapon', weaponLevel: 3, label: 'CANO COM DOIS CABOS (50 CM)' },
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
   { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
-  // Collectible Porta-Dardos (+5 reserve capacity)
   { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+5 CAPACIDADE)' },
-  // 3 Mouthpiece ("Bocal") Mod variations (hidden from radar — each boosts blow force & reduces dart drop)
-  {
-    id: 'bocal-1',
-    col: 1,
-    row: 5,
-    kind: 'mouthpiece',
-    mouthpieceLevel: 1,
-    label: 'BOCAL SIMPLES (NV.1 · -20% QUEDA)',
-  },
-  {
-    id: 'bocal-2',
-    col: 11,
-    row: 5,
-    kind: 'mouthpiece',
-    mouthpieceLevel: 2,
-    label: 'BOCAL REFORÇADO (NV.2 · -38% QUEDA)',
-  },
-  {
-    id: 'bocal-3',
-    col: 15,
-    row: 13,
-    kind: 'mouthpiece',
-    mouthpieceLevel: 3,
-    label: 'BOCAL ALTA PRESSÃO (NV.3 · -56% QUEDA)',
-  },
-  // Very scarce loose Paper Dart refills (only 2 small bundles across the entire map!)
+  { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -20% QUEDA)' },
+  { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -38% QUEDA)' },
+  { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -56% QUEDA)' },
+  // Loose ammo packs for Time Attack (since crafting is disabled)
+  { id: 'ammo-1', col: 2, row: 1, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
+  { id: 'ammo-2', col: 5, row: 5, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
+  { id: 'ammo-3', col: 1, row: 7, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
+  { id: 'ammo-4', col: 11, row: 7, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
+  { id: 'ammo-5', col: 8, row: 11, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
+  { id: 'ammo-6', col: 8, row: 15, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
+];
+
+/** Floor pickups for Modo Livre (scarce ammo since crafting is enabled!) */
+export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
+  { id: 'wpn-2', col: 3, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
+  { id: 'wpn-3', col: 7, row: 1, kind: 'weapon', weaponLevel: 3, label: 'CANO COM DOIS CABOS (50 CM)' },
+  { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
+  { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
+  { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
+  { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+5 CAPACIDADE)' },
+  { id: 'quiver-2', col: 13, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+5 CAPACIDADE)' },
+  { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -20% QUEDA)' },
+  { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -38% QUEDA)' },
+  { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -56% QUEDA)' },
   { id: 'ammo-1', col: 1, row: 7, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
   { id: 'ammo-2', col: 8, row: 15, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
+];
+
+/** Single-use loot chests for Modo Tempo */
+export const CHEST_SPAWNS_TIME: ChestSpawnDef[] = [
+  { id: 'chest-t1', col: 4, row: 1, ox: 0.0, oz: -1.12, rotY: 0 },
+  { id: 'chest-t2', col: 6, row: 5, ox: 0.95, oz: -1.05, rotY: -0.4 },
+  { id: 'chest-t3', col: 10, row: 7, ox: 1.0, oz: -1.05, rotY: -0.6 },
+  { id: 'chest-t4', col: 3, row: 11, ox: -0.95, oz: 1.05, rotY: 2.8 },
+  { id: 'chest-t5', col: 15, row: 7, ox: 1.05, oz: 0.0, rotY: -Math.PI / 2 },
+  { id: 'chest-t6', col: 11, row: 15, ox: 0.0, oz: 1.1, rotY: Math.PI },
+];
+
+/** Respawning loot chests for Modo Livre (respawn after 2x target respawn time!) */
+export const CHEST_SPAWNS_FREE: ChestSpawnDef[] = [
+  { id: 'chest-f1', col: 5, row: 5, ox: 0.95, oz: -1.0, rotY: -0.45 },
+  { id: 'chest-f2', col: 11, row: 3, ox: 0.0, oz: -1.05, rotY: 0.1 },
+  { id: 'chest-f3', col: 1, row: 9, ox: -1.05, oz: 0.0, rotY: Math.PI / 2 },
+  { id: 'chest-f4', col: 13, row: 15, ox: 0.0, oz: 1.05, rotY: Math.PI },
 ];
 
 export interface CrateWorkbenchDef {
@@ -181,9 +268,8 @@ export interface PaperSheetSpawnDef {
   rotY: number;
 }
 
-/** Loose white paper sheets scattered on the floor across the maze — NEVER shown on radar */
+/** Loose white paper sheets scattered on the floor in Modo Livre — NEVER shown on radar */
 export const PAPER_SHEET_SPAWNS: PaperSheetSpawnDef[] = [
-  // Opening corridor near first wooden crate so player discovers crafting naturally
   { id: 'paper-1', col: 2, row: 1, ox: 0.35, oz: 0.72, rotY: 0.42 },
   { id: 'paper-2', col: 1, row: 3, ox: -0.65, oz: 0.25, rotY: 1.25 },
   { id: 'paper-3', col: 5, row: 5, ox: 0.75, oz: -0.55, rotY: 2.1 },
@@ -202,26 +288,34 @@ export interface MazeBuildResult {
 }
 
 /**
- * Builds the 3D mossy brick/stone labyrinth using InstancedMeshes for crisp lighting and high FPS.
+ * Builds the 3D arena geometry for either:
+ * - 'time_attack': Classic mossy stone/brick labyrinth, flagstone floor, hanging vines, NO crafting crates
+ * - 'free_play': Red-clay brick labyrinth with mixed tall (4.2m) & half-height (1.65m) walls,
+ *                clean seamless poured concrete floor, and wooden crafting crates
  */
-export function buildMazeGeometry(textures: ProceduralTextures): MazeBuildResult {
+export function buildMazeGeometry(
+  textures: ProceduralTextures,
+  mode: GameMode = 'time_attack',
+): MazeBuildResult {
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
 
-  const rows = MAZE_GRID.length;
-  const cols = MAZE_GRID[0].length;
+  const grid = getGridForMode(mode);
+  const isFreePlay = mode === 'free_play';
+  const rows = grid.length;
+  const cols = grid[0].length;
   const worldW = cols * CELL_SIZE;
   const worldD = rows * CELL_SIZE;
 
-  // 1. Stone flagstone floor
+  // 1. Floor (Clean seamless poured concrete in Modo Livre; flagstone in Modo Tempo)
   const floorGeo = new THREE.PlaneGeometry(worldW + 4, worldD + 4);
   floorGeo.rotateX(-Math.PI / 2);
   const floorMat = new THREE.MeshStandardMaterial({
-    map: textures.floorMap,
-    bumpMap: textures.floorBump,
-    bumpScale: 0.08,
-    roughness: 0.88,
-    metalness: 0.02,
+    map: isFreePlay ? textures.concreteFloorMap : textures.floorMap,
+    bumpMap: isFreePlay ? textures.concreteFloorBump : textures.floorBump,
+    bumpScale: isFreePlay ? 0.025 : 0.08,
+    roughness: isFreePlay ? 0.92 : 0.88,
+    metalness: 0.01,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.position.set(worldW / 2, 0, worldD / 2);
@@ -229,173 +323,237 @@ export function buildMazeGeometry(textures: ProceduralTextures): MazeBuildResult
   group.add(floor);
   disposables.push(floorGeo, floorMat);
 
-  // 2. Count walls for InstancedMesh
-  const wallCoords: { c: number; r: number }[] = [];
+  // 2. Partition wall cells into tall walls (1) and half-height walls (2)
+  const tallCoords: { c: number; r: number }[] = [];
+  const halfCoords: { c: number; r: number }[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (MAZE_GRID[r][c] === 1) wallCoords.push({ c, r });
+      if (grid[r][c] === 1) tallCoords.push({ c, r });
+      else if (grid[r][c] === 2) halfCoords.push({ c, r });
     }
   }
 
-  // Main brick/mossy concrete wall blocks
-  const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+  const wallMap = isFreePlay ? textures.redBrickMap : textures.wallMap;
+  const wallBump = isFreePlay ? textures.redBrickBump : textures.wallBump;
+
   const wallMat = new THREE.MeshStandardMaterial({
-    map: textures.wallMap,
-    bumpMap: textures.wallBump,
-    bumpScale: 0.14,
-    roughness: 0.86,
+    map: wallMap,
+    bumpMap: wallBump,
+    bumpScale: isFreePlay ? 0.1 : 0.14,
+    roughness: 0.87,
     metalness: 0.02,
   });
-  const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, wallCoords.length);
-  wallInst.castShadow = true;
-  wallInst.receiveShadow = true;
-
-  // Stone top coping ledge + base plinth trim for architectural realism
-  const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12);
   const capMat = new THREE.MeshStandardMaterial({
-    color: 0x6f6c64,
+    color: isFreePlay ? 0x9b9d99 : 0x6f6c64,
     roughness: 0.9,
     metalness: 0.02,
   });
-  const capInst = new THREE.InstancedMesh(capGeo, capMat, wallCoords.length);
-  capInst.castShadow = true;
-  capInst.receiveShadow = true;
-
-  const plinthGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.28, CELL_SIZE + 0.1);
   const plinthMat = new THREE.MeshStandardMaterial({
-    color: 0x52524a,
+    color: isFreePlay ? 0x80827e : 0x52524a,
     roughness: 0.92,
     metalness: 0.02,
   });
-  const plinthInst = new THREE.InstancedMesh(plinthGeo, plinthMat, wallCoords.length);
-  plinthInst.receiveShadow = true;
+  disposables.push(wallMat, capMat, plinthMat);
 
+  const wallMeshes: THREE.Object3D[] = [floor];
   const dummy = new THREE.Object3D();
-  wallCoords.forEach(({ c, r }, idx) => {
-    const { x, z } = cellToWorld(c, r);
 
-    dummy.position.set(x, WALL_HEIGHT / 2, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    wallInst.setMatrixAt(idx, dummy.matrix);
+  // Tall walls (4.2m)
+  if (tallCoords.length > 0) {
+    const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+    const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, tallCoords.length);
+    wallInst.castShadow = true;
+    wallInst.receiveShadow = true;
 
-    dummy.position.set(x, WALL_HEIGHT + 0.08, z);
-    dummy.updateMatrix();
-    capInst.setMatrixAt(idx, dummy.matrix);
+    const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12);
+    const capInst = new THREE.InstancedMesh(capGeo, capMat, tallCoords.length);
+    capInst.castShadow = true;
+    capInst.receiveShadow = true;
 
-    dummy.position.set(x, 0.14, z);
-    dummy.updateMatrix();
-    plinthInst.setMatrixAt(idx, dummy.matrix);
-  });
-  wallInst.instanceMatrix.needsUpdate = true;
-  capInst.instanceMatrix.needsUpdate = true;
-  plinthInst.instanceMatrix.needsUpdate = true;
-  wallInst.computeBoundingSphere();
-  capInst.computeBoundingSphere();
-  plinthInst.computeBoundingSphere();
+    const plinthGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.26, CELL_SIZE + 0.1);
+    const plinthInst = new THREE.InstancedMesh(plinthGeo, plinthMat, tallCoords.length);
+    plinthInst.receiveShadow = true;
 
-  group.add(wallInst, capInst, plinthInst);
-  disposables.push(wallGeo, wallMat, capGeo, capMat, plinthGeo, plinthMat);
+    tallCoords.forEach(({ c, r }, idx) => {
+      const { x, z } = cellToWorld(c, r);
+      dummy.position.set(x, WALL_HEIGHT / 2, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      wallInst.setMatrixAt(idx, dummy.matrix);
 
-  // 3. Procedural hanging ivy / vines & moss clusters draped on exposed wall faces
-  const vineTransforms: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; shade: number }[] = [];
-  let seed = 1337;
-  const nextRand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
+      dummy.position.set(x, WALL_HEIGHT + 0.08, z);
+      dummy.updateMatrix();
+      capInst.setMatrixAt(idx, dummy.matrix);
 
-  for (const { c, r } of wallCoords) {
-    const { x, z } = cellToWorld(c, r);
-    const dirs = [
-      { dc: 1, dr: 0, ry: Math.PI / 2 },
-      { dc: -1, dr: 0, ry: -Math.PI / 2 },
-      { dc: 0, dr: 1, ry: 0 },
-      { dc: 0, dr: -1, ry: Math.PI },
-    ];
-    for (const d of dirs) {
-      const nc = c + d.dc;
-      const nr = r + d.dr;
-      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && MAZE_GRID[nr][nc] === 0) {
-        if (nextRand() < 0.44) {
-          // Hang a cluster of 3-5 ivy leaf clumps cascading from wall top
-          const strands = 3 + Math.floor(nextRand() * 3);
-          const lateralBase = (nextRand() - 0.5) * (CELL_SIZE * 0.62);
-          for (let s = 0; s < strands; s++) {
-            const vx = x + d.dc * (CELL_SIZE * 0.5 + 0.06) + (d.dc === 0 ? lateralBase + (nextRand() - 0.5) * 0.3 : 0);
-            const vz = z + d.dr * (CELL_SIZE * 0.5 + 0.06) + (d.dr === 0 ? lateralBase + (nextRand() - 0.5) * 0.3 : 0);
-            const vy = WALL_HEIGHT - 0.25 - s * (0.42 + nextRand() * 0.25);
-            if (vy > 0.6) {
-              vineTransforms.push({
-                x: vx,
-                y: vy,
-                z: vz,
-                sx: 0.28 + nextRand() * 0.28,
-                sy: 0.34 + nextRand() * 0.3,
-                sz: 0.14 + nextRand() * 0.1,
-                ry: d.ry + (nextRand() - 0.5) * 0.4,
-                shade: nextRand(),
-              });
+      dummy.position.set(x, 0.13, z);
+      dummy.updateMatrix();
+      plinthInst.setMatrixAt(idx, dummy.matrix);
+    });
+    wallInst.instanceMatrix.needsUpdate = true;
+    capInst.instanceMatrix.needsUpdate = true;
+    plinthInst.instanceMatrix.needsUpdate = true;
+    wallInst.computeBoundingSphere();
+    capInst.computeBoundingSphere();
+    plinthInst.computeBoundingSphere();
+
+    group.add(wallInst, capInst, plinthInst);
+    wallMeshes.push(wallInst);
+    disposables.push(wallGeo, capGeo, plinthGeo);
+  }
+
+  // Half-height red clay brick walls (1.65m — allows shooting cleanly across lanes in Modo Livre!)
+  if (halfCoords.length > 0) {
+    const halfWallGeo = new THREE.BoxGeometry(CELL_SIZE, HALF_WALL_HEIGHT, CELL_SIZE);
+    // Keep brick scale natural vertically by trimming V repeat slightly on half-walls via UV scaling
+    const uvAttr = halfWallGeo.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setY(i, uvAttr.getY(i) * (HALF_WALL_HEIGHT / WALL_HEIGHT));
+    }
+    uvAttr.needsUpdate = true;
+
+    const halfWallInst = new THREE.InstancedMesh(halfWallGeo, wallMat, halfCoords.length);
+    halfWallInst.castShadow = true;
+    halfWallInst.receiveShadow = true;
+
+    const halfCapGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.18, CELL_SIZE + 0.1);
+    const halfCapInst = new THREE.InstancedMesh(halfCapGeo, capMat, halfCoords.length);
+    halfCapInst.castShadow = true;
+    halfCapInst.receiveShadow = true;
+
+    halfCoords.forEach(({ c, r }, idx) => {
+      const { x, z } = cellToWorld(c, r);
+      dummy.position.set(x, HALF_WALL_HEIGHT / 2, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      halfWallInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(x, HALF_WALL_HEIGHT + 0.06, z);
+      dummy.updateMatrix();
+      halfCapInst.setMatrixAt(idx, dummy.matrix);
+    });
+    halfWallInst.instanceMatrix.needsUpdate = true;
+    halfCapInst.instanceMatrix.needsUpdate = true;
+    halfWallInst.computeBoundingSphere();
+    halfCapInst.computeBoundingSphere();
+
+    group.add(halfWallInst, halfCapInst);
+    wallMeshes.push(halfWallInst);
+    disposables.push(halfWallGeo, halfCapGeo);
+  }
+
+  // 3. Hanging ivy / vines ONLY in classic mossy Modo Tempo
+  if (!isFreePlay && tallCoords.length > 0) {
+    const vineTransforms: {
+      x: number;
+      y: number;
+      z: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      ry: number;
+      shade: number;
+    }[] = [];
+    let seed = 1337;
+    const nextRand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (const { c, r } of tallCoords) {
+      const { x, z } = cellToWorld(c, r);
+      const dirs = [
+        { dc: 1, dr: 0, ry: Math.PI / 2 },
+        { dc: -1, dr: 0, ry: -Math.PI / 2 },
+        { dc: 0, dr: 1, ry: 0 },
+        { dc: 0, dr: -1, ry: Math.PI },
+      ];
+      for (const d of dirs) {
+        const nc = c + d.dc;
+        const nr = r + d.dr;
+        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && grid[nr][nc] === 0) {
+          if (nextRand() < 0.44) {
+            const strands = 3 + Math.floor(nextRand() * 3);
+            const lateralBase = (nextRand() - 0.5) * (CELL_SIZE * 0.62);
+            for (let s = 0; s < strands; s++) {
+              const vx =
+                x +
+                d.dc * (CELL_SIZE * 0.5 + 0.06) +
+                (d.dc === 0 ? lateralBase + (nextRand() - 0.5) * 0.3 : 0);
+              const vz =
+                z +
+                d.dr * (CELL_SIZE * 0.5 + 0.06) +
+                (d.dr === 0 ? lateralBase + (nextRand() - 0.5) * 0.3 : 0);
+              const vy = WALL_HEIGHT - 0.25 - s * (0.42 + nextRand() * 0.25);
+              if (vy > 0.6) {
+                vineTransforms.push({
+                  x: vx,
+                  y: vy,
+                  z: vz,
+                  sx: 0.28 + nextRand() * 0.28,
+                  sy: 0.34 + nextRand() * 0.3,
+                  sz: 0.14 + nextRand() * 0.1,
+                  ry: d.ry + (nextRand() - 0.5) * 0.4,
+                  shade: nextRand(),
+                });
+              }
             }
           }
         }
       }
     }
+
+    if (vineTransforms.length > 0) {
+      const leafGeo = new THREE.DodecahedronGeometry(0.45, 0);
+      const leafMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.85,
+        metalness: 0.0,
+      });
+      const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, vineTransforms.length);
+      const tint = new THREE.Color();
+
+      vineTransforms.forEach((v, i) => {
+        dummy.position.set(v.x, v.y, v.z);
+        dummy.rotation.set(0.2, v.ry, 0.1);
+        dummy.scale.set(v.sx, v.sy, v.sz);
+        dummy.updateMatrix();
+        leafInst.setMatrixAt(i, dummy.matrix);
+        tint.setRGB(0.16 + v.shade * 0.12, 0.34 + v.shade * 0.2, 0.13 + v.shade * 0.07);
+        leafInst.setColorAt(i, tint);
+      });
+      leafInst.instanceMatrix.needsUpdate = true;
+      if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
+      leafInst.computeBoundingSphere();
+      group.add(leafInst);
+      disposables.push(leafGeo, leafMat);
+    }
   }
 
-  if (vineTransforms.length > 0) {
-    const leafGeo = new THREE.DodecahedronGeometry(0.45, 0);
-    const leafMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.85,
-      metalness: 0.0,
+  // 4. Grounded wooden crafting crates — ONLY spawned when crafting is enabled (Modo Livre!)
+  if (isFreePlay) {
+    const crateGeo = new THREE.BoxGeometry(1, 1, 1);
+    const crateMat = new THREE.MeshStandardMaterial({
+      map: textures.crateMap,
+      roughness: 0.84,
+      metalness: 0.02,
     });
-    const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, vineTransforms.length);
-    const tint = new THREE.Color();
-
-    vineTransforms.forEach((v, i) => {
-      dummy.position.set(v.x, v.y, v.z);
-      dummy.rotation.set(0.2, v.ry, 0.1);
-      dummy.scale.set(v.sx, v.sy, v.sz);
+    const crateInst = new THREE.InstancedMesh(crateGeo, crateMat, CRATE_WORKBENCHES.length);
+    crateInst.castShadow = true;
+    crateInst.receiveShadow = true;
+    CRATE_WORKBENCHES.forEach((sp, idx) => {
+      dummy.position.set(sp.x, sp.size / 2, sp.z);
+      dummy.rotation.set(0, sp.rotY, 0);
+      dummy.scale.setScalar(sp.size);
       dummy.updateMatrix();
-      leafInst.setMatrixAt(i, dummy.matrix);
-      // Natural botanical moss/ivy green tint variations
-      tint.setRGB(
-        0.16 + v.shade * 0.12,
-        0.34 + v.shade * 0.2,
-        0.13 + v.shade * 0.07,
-      );
-      leafInst.setColorAt(i, tint);
+      crateInst.setMatrixAt(idx, dummy.matrix);
     });
-    leafInst.instanceMatrix.needsUpdate = true;
-    if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
-    leafInst.computeBoundingSphere();
-    group.add(leafInst);
-    disposables.push(leafGeo, leafMat);
+    crateInst.instanceMatrix.needsUpdate = true;
+    crateInst.computeBoundingSphere();
+    group.add(crateInst);
+    disposables.push(crateGeo, crateMat);
   }
-
-  // 4. Grounded wooden supply crates (interactive crafting workbenches!)
-  const crateGeo = new THREE.BoxGeometry(1, 1, 1);
-  const crateMat = new THREE.MeshStandardMaterial({
-    map: textures.crateMap,
-    roughness: 0.84,
-    metalness: 0.02,
-  });
-  const crateInst = new THREE.InstancedMesh(crateGeo, crateMat, CRATE_WORKBENCHES.length);
-  crateInst.castShadow = true;
-  crateInst.receiveShadow = true;
-  CRATE_WORKBENCHES.forEach((sp, idx) => {
-    dummy.position.set(sp.x, sp.size / 2, sp.z);
-    dummy.rotation.set(0, sp.rotY, 0);
-    dummy.scale.setScalar(sp.size);
-    dummy.updateMatrix();
-    crateInst.setMatrixAt(idx, dummy.matrix);
-  });
-  crateInst.instanceMatrix.needsUpdate = true;
-  crateInst.computeBoundingSphere();
-  group.add(crateInst);
-  disposables.push(crateGeo, crateMat);
 
   // 5. Sunlit open sky dome surrounding the labyrinth
   const skyGeo = new THREE.SphereGeometry(140, 28, 18);
@@ -411,7 +569,7 @@ export function buildMazeGeometry(textures: ProceduralTextures): MazeBuildResult
 
   return {
     group,
-    wallMeshes: [wallInst, floor],
+    wallMeshes,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },
@@ -419,17 +577,18 @@ export function buildMazeGeometry(textures: ProceduralTextures): MazeBuildResult
 }
 
 /**
- * Resolves smooth sliding circle-vs-maze-grid collision for player walking.
+ * Resolves smooth sliding circle-vs-maze-grid collision for player walking (blocks both tall & half-height walls).
  */
 export function resolveMazeCollision(
   x: number,
   z: number,
   radius: number,
+  grid: number[][] = MAZE_GRID,
 ): { x: number; z: number } {
   let nx = x;
   let nz = z;
-  const rows = MAZE_GRID.length;
-  const cols = MAZE_GRID[0].length;
+  const rows = grid.length;
+  const cols = grid[0].length;
 
   const minC = Math.max(0, Math.floor((nx - radius) / CELL_SIZE) - 1);
   const maxC = Math.min(cols - 1, Math.floor((nx + radius) / CELL_SIZE) + 1);
@@ -438,7 +597,7 @@ export function resolveMazeCollision(
 
   for (let r = minR; r <= maxR; r++) {
     for (let c = minC; c <= maxC; c++) {
-      if (MAZE_GRID[r][c] !== 1) continue;
+      if (grid[r][c] === 0) continue;
       const boxMinX = c * CELL_SIZE;
       const boxMaxX = (c + 1) * CELL_SIZE;
       const boxMinZ = r * CELL_SIZE;
@@ -458,7 +617,6 @@ export function resolveMazeCollision(
           nx += (dx / dist) * push;
           nz += (dz / dist) * push;
         } else {
-          // Deep inside edge fallback: push out along nearest axis
           const penL = Math.abs(nx - boxMinX);
           const penR = Math.abs(boxMaxX - nx);
           const penT = Math.abs(nz - boxMinZ);
@@ -476,11 +634,19 @@ export function resolveMazeCollision(
   return { x: nx, z: nz };
 }
 
-/** Fast point-in-wall check for dart projectile flight */
-export function isPointInsideWall(x: number, y: number, z: number): boolean {
-  if (y < 0 || y > WALL_HEIGHT + 0.15) return false;
+/** Fast point-in-wall check for dart projectile flight (respects half-height walls so darts fly cleanly over them!) */
+export function isPointInsideWall(
+  x: number,
+  y: number,
+  z: number,
+  grid: number[][] = MAZE_GRID,
+): boolean {
+  if (y < 0) return false;
   const c = Math.floor(x / CELL_SIZE);
   const r = Math.floor(z / CELL_SIZE);
-  if (r < 0 || r >= MAZE_GRID.length || c < 0 || c >= MAZE_GRID[0].length) return true;
-  return MAZE_GRID[r][c] === 1;
+  if (r < 0 || r >= grid.length || c < 0 || c >= grid[0].length) return y <= WALL_HEIGHT + 0.15;
+  const cell = grid[r][c];
+  if (cell === 1) return y <= WALL_HEIGHT + 0.15;
+  if (cell === 2) return y <= HALF_WALL_HEIGHT + 0.12;
+  return false;
 }

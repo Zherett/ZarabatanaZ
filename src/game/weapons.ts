@@ -21,13 +21,13 @@ export interface WeaponMaterials {
 }
 
 export function createWeaponMaterials(textures: ProceduralTextures): WeaponMaterials {
-  // Authentic matte taupe-brown weldable PVC (zero gloss, flat polymer finish)
+  // Smooth satin-matte taupe-brown weldable PVC matching the reference photo (zero stripes or harsh ridges)
   const pvc = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: textures.pvcMap,
-    roughness: 0.92,
+    roughness: 0.78,
     metalness: 0.0,
-    envMapIntensity: 0.2,
+    envMapIntensity: 0.28,
   });
 
   const pvcInner = new THREE.MeshStandardMaterial({
@@ -179,8 +179,8 @@ function createHollowPvcTube(
   const group = new THREE.Group();
   const innerRadius = outerRadius * 0.8;
 
-  // Outer pipe cylinder aligned along Z
-  const outerGeo = new THREE.CylinderGeometry(outerRadius, outerRadius, length, 20, 1, true);
+  // Smooth high-segment outer pipe cylinder aligned along Z (32 segments = zero facet creases)
+  const outerGeo = new THREE.CylinderGeometry(outerRadius, outerRadius, length, 32, 1, true);
   outerGeo.rotateX(Math.PI / 2);
   const outerMesh = new THREE.Mesh(outerGeo, mats.pvc);
   outerMesh.position.z = -length / 2;
@@ -189,14 +189,14 @@ function createHollowPvcTube(
   group.add(outerMesh);
 
   // Dark inner bore
-  const innerGeo = new THREE.CylinderGeometry(innerRadius, innerRadius, length, 16, 1, true);
+  const innerGeo = new THREE.CylinderGeometry(innerRadius, innerRadius, length, 24, 1, true);
   innerGeo.rotateX(Math.PI / 2);
   const innerMesh = new THREE.Mesh(innerGeo, mats.pvcInner);
   innerMesh.position.z = -length / 2;
   group.add(innerMesh);
 
   // Rear mouthpiece rim (z = 0) and front muzzle rim (z = -length)
-  const rimGeo = new THREE.RingGeometry(innerRadius, outerRadius, 20);
+  const rimGeo = new THREE.RingGeometry(innerRadius, outerRadius, 32);
   const rearRim = new THREE.Mesh(rimGeo, mats.pvc);
   rearRim.position.z = 0;
   group.add(rearRim);
@@ -629,6 +629,181 @@ export function createWeaponModel(
 }
 
 /**
+ * Small composite wooden supply chest ("Baú") grounded flush at y = 0 with hinged lid & brass clasp.
+ * Contains randomized ammo, weapons, or attachments when opened with E.
+ */
+export function createLootChestMesh(
+  chestTexture: THREE.CanvasTexture,
+  mats: WeaponMaterials,
+): { group: THREE.Group; lidPivot: THREE.Group; glowRing: THREE.Mesh; dispose: () => void } {
+  const root = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [];
+
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: chestTexture,
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  const ironMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3138,
+    roughness: 0.48,
+    metalness: 0.72,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    emissive: 0x854d0e,
+    emissiveIntensity: 0.28,
+    roughness: 0.3,
+    metalness: 0.82,
+  });
+  disposables.push(woodMat, ironMat, brassMat);
+
+  // Base wooden box body (compact small chest: 0.78w x 0.38h x 0.52d)
+  const baseGeo = new THREE.BoxGeometry(0.78, 0.38, 0.52);
+  const baseMesh = new THREE.Mesh(baseGeo, woodMat);
+  baseMesh.position.y = 0.19;
+  baseMesh.castShadow = true;
+  baseMesh.receiveShadow = true;
+  root.add(baseMesh);
+  disposables.push(baseGeo);
+
+  // Dark interior cavity visible when lid opens
+  const interiorGeo = new THREE.BoxGeometry(0.68, 0.04, 0.42);
+  const interior = new THREE.Mesh(interiorGeo, mats.pvcInner);
+  interior.position.y = 0.37;
+  root.add(interior);
+  disposables.push(interiorGeo);
+
+  // Vertical iron reinforcement bands on left & right of base
+  const strapGeo = new THREE.BoxGeometry(0.06, 0.39, 0.54);
+  for (const sx of [-0.27, 0.27]) {
+    const strap = new THREE.Mesh(strapGeo, ironMat);
+    strap.position.set(sx, 0.195, 0);
+    root.add(strap);
+  }
+  disposables.push(strapGeo);
+
+  // Hinged lid pivoting cleanly along the back top edge (z = -0.26, y = 0.38)
+  const lidPivot = new THREE.Group();
+  lidPivot.name = 'chestLid';
+  lidPivot.position.set(0, 0.38, -0.26);
+
+  const lidBoxGeo = new THREE.BoxGeometry(0.8, 0.14, 0.54);
+  const lidBox = new THREE.Mesh(lidBoxGeo, woodMat);
+  lidBox.position.set(0, 0.07, 0.26);
+  lidBox.castShadow = true;
+  lidPivot.add(lidBox);
+  disposables.push(lidBoxGeo);
+
+  // Slightly arched top cap ridge on lid
+  const archGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.78, 12, 1, false, 0, Math.PI);
+  archGeo.rotateZ(Math.PI / 2);
+  archGeo.scale(1, 0.45, 1);
+  const arch = new THREE.Mesh(archGeo, woodMat);
+  arch.position.set(0, 0.13, 0.26);
+  arch.castShadow = true;
+  lidPivot.add(arch);
+  disposables.push(archGeo);
+
+  // Lid iron bands
+  const lidStrapGeo = new THREE.BoxGeometry(0.065, 0.19, 0.56);
+  for (const sx of [-0.27, 0.27]) {
+    const ls = new THREE.Mesh(lidStrapGeo, ironMat);
+    ls.position.set(sx, 0.1, 0.26);
+    lidPivot.add(ls);
+  }
+  disposables.push(lidStrapGeo);
+
+  // Front brass lock clasp
+  const lockGeo = new THREE.BoxGeometry(0.11, 0.13, 0.045);
+  const lockMesh = new THREE.Mesh(lockGeo, brassMat);
+  lockMesh.position.set(0, 0.02, 0.53);
+  lidPivot.add(lockMesh);
+  disposables.push(lockGeo);
+
+  root.add(lidPivot);
+
+  // Grounded golden halo ring indicating an unopened loot chest
+  const ringGeo = new THREE.RingGeometry(0.46, 0.56, 28);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.62,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const glowRing = new THREE.Mesh(ringGeo, ringMat);
+  glowRing.position.y = 0.024;
+  root.add(glowRing);
+  disposables.push(ringGeo, ringMat);
+
+  return {
+    group: root,
+    lidPivot,
+    glowRing,
+    dispose: () => disposables.forEach((d) => d.dispose()),
+  };
+}
+
+/**
+ * Roaming 3D goofy-face balloon target for Modo Livre (glossy latex body + knot + hanging string).
+ */
+export function createBalloonTargetMesh(
+  faceTexture: THREE.CanvasTexture,
+  knotColorHex: number,
+): { group: THREE.Group; mat: THREE.MeshPhysicalMaterial; dispose: () => void } {
+  const group = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [];
+
+  const bodyGeo = new THREE.SphereGeometry(0.44, 24, 20);
+  bodyGeo.scale(0.95, 1.18, 0.95);
+  const mat = new THREE.MeshPhysicalMaterial({
+    map: faceTexture,
+    roughness: 0.24,
+    metalness: 0.02,
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.18,
+    emissive: new THREE.Color(0x000000),
+    emissiveIntensity: 0,
+  });
+  const body = new THREE.Mesh(bodyGeo, mat);
+  // Rotate sphere so UV center (u=0.5, the drawn goofy face) points straight toward +Z!
+  body.rotation.y = -Math.PI / 2;
+  body.castShadow = true;
+  group.add(body);
+  disposables.push(bodyGeo, mat);
+
+  // Pinched rubber neck knot at bottom of balloon
+  const knotGeo = new THREE.ConeGeometry(0.075, 0.11, 10);
+  const knotMat = new THREE.MeshStandardMaterial({ color: knotColorHex, roughness: 0.45 });
+  const knot = new THREE.Mesh(knotGeo, knotMat);
+  knot.position.y = -0.54;
+  group.add(knot);
+  disposables.push(knotGeo, knotMat);
+
+  // Subtle dangling white balloon string
+  const stringCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.58, 0),
+    new THREE.Vector3(0.03, -0.82, 0.02),
+    new THREE.Vector3(-0.025, -1.06, -0.02),
+    new THREE.Vector3(0.015, -1.28, 0.01),
+  ]);
+  const stringGeo = new THREE.TubeGeometry(stringCurve, 10, 0.008, 6, false);
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xe5e7eb });
+  const stringMesh = new THREE.Mesh(stringGeo, stringMat);
+  group.add(stringMesh);
+  disposables.push(stringGeo, stringMat);
+
+  return {
+    group,
+    mat,
+    dispose: () => disposables.forEach((d) => d.dispose()),
+  };
+}
+
+
+/**
  * Builds ONLY the articulated floating hand (no forearm, no arm, no shoulder)
  * cleanly gripping the PVC pipe, curved handle, or crafting paper on crates.
  */
@@ -833,6 +1008,8 @@ export function createPickupDisplay(
   mats: WeaponMaterials,
   currentEquippedLevel: WeaponLevel = 1,
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>,
+  weaponHasQuiver = false,
+  weaponMouthpieceLevel: MouthpieceLevel = 0,
 ): THREE.Group {
   const root = new THREE.Group();
 
@@ -871,7 +1048,7 @@ export function createPickupDisplay(
   itemHolder.position.y = 0.58;
 
   if (kind === 'weapon' && weaponLevel) {
-    const model = createWeaponModel(weaponLevel, false, mats, 0);
+    const model = createWeaponModel(weaponLevel, weaponHasQuiver, mats, weaponMouthpieceLevel);
     const spec = WEAPON_SPECS[weaponLevel];
     model.scale.setScalar(1.25);
     model.position.z = (spec.lengthMeters * 1.25) / 2;

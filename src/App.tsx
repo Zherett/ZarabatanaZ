@@ -2,18 +2,39 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHUD } from './components/GameHUD';
 import { GameOverlays } from './components/GameOverlays';
 import { GameEngine } from './game/GameEngine';
-import { GameHudState, RadarSnapshot, WeaponLevel } from './game/types';
+import {
+  AttachmentKind,
+  GameHudState,
+  GameMode,
+  RadarSnapshot,
+  WeaponLevel,
+} from './game/types';
 
 const INITIAL_HUD: GameHudState = {
   phase: 'menu',
+  gameMode: 'time_attack',
+  craftingEnabled: false,
+  weaponSlots: [
+    {
+      id: 'init-slot-0',
+      level: 1,
+      loadedDarts: 1,
+      hasQuiver: false,
+      mouthpieceLevel: 0,
+    },
+    null,
+  ],
+  activeSlotIndex: 0,
   weaponLevel: 1,
-  unlockedWeapons: [1],
   hasQuiver: false,
   mouthpieceLevel: 0,
   loadedDarts: 1,
   chamberCapacity: 1,
   reserveDarts: 0,
   reserveMax: 5,
+  stamina: 100,
+  staminaExhausted: false,
+  isSprinting: false,
   paperSheets: 0,
   paperStrips: 0,
   craftingStage: 'idle',
@@ -25,6 +46,7 @@ const INITIAL_HUD: GameHudState = {
   score: 0,
   targetsRemaining: 15,
   targetsTotal: 15,
+  targetsDestroyedCount: 0,
   shotsFired: 0,
   shotsHit: 0,
   bullseyes: 0,
@@ -65,8 +87,8 @@ export default function App() {
     };
   }, []);
 
-  const handleStart = useCallback(() => {
-    engineRef.current?.startGame();
+  const handleStart = useCallback((mode: GameMode) => {
+    engineRef.current?.startGame(mode);
   }, []);
 
   const handleResume = useCallback(() => {
@@ -85,9 +107,24 @@ export default function App() {
     engineRef.current?.toggleMute();
   }, []);
 
-  const handleSelectWeapon = useCallback((level: WeaponLevel) => {
-    engineRef.current?.selectWeapon(level);
+  const handleSelectWeaponSlot = useCallback((slotIndex: 0 | 1) => {
+    engineRef.current?.selectWeaponSlot(slotIndex);
   }, []);
+
+  const handleOpenInventory = useCallback(() => {
+    engineRef.current?.openInventory();
+  }, []);
+
+  const handleCloseInventory = useCallback(() => {
+    engineRef.current?.closeInventory(false);
+  }, []);
+
+  const handleTransferAttachment = useCallback(
+    (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => {
+      engineRef.current?.transferAttachment(fromSlot, toSlot, kind);
+    },
+    [],
+  );
 
   const handleSelectMenuWeapon = useCallback((level: WeaponLevel) => {
     engineRef.current?.setMenuShowcaseWeapon(level);
@@ -119,7 +156,8 @@ export default function App() {
         radar={radar}
         onToggleMute={handleToggleMute}
         onReturnToMenu={handleReturnToMenu}
-        onSelectWeapon={handleSelectWeapon}
+        onSelectWeaponSlot={handleSelectWeaponSlot}
+        onOpenInventory={handleOpenInventory}
         onCraftCutSheet={handleCraftCutSheet}
         onCraftDartFromStrip={handleCraftDartFromStrip}
         onExitCrafting={handleExitCrafting}
@@ -134,6 +172,9 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onSelectMenuWeapon={handleSelectMenuWeapon}
         onChangeSensitivity={handleChangeSensitivity}
+        onCloseInventory={handleCloseInventory}
+        onSelectWeaponSlot={handleSelectWeaponSlot}
+        onTransferAttachment={handleTransferAttachment}
       />
     </main>
   );

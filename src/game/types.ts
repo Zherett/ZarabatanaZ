@@ -1,5 +1,7 @@
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
+export type GameMode = 'time_attack' | 'free_play';
+
 export interface WeaponSpec {
   level: WeaponLevel;
   name: string;
@@ -195,7 +197,25 @@ export const MOUTHPIECE_SPECS: Record<MouthpieceLevel, MouthpieceSpec> = {
   },
 };
 
-export type GamePhase = 'menu' | 'playing' | 'crafting' | 'paused' | 'victory' | 'out_of_ammo';
+export type AttachmentKind = 'mouthpiece' | 'quiver';
+
+/** Individual weapon instance carried in one of the player's 2 weapon slots (or dropped on the ground) */
+export interface WeaponSlotItem {
+  id: string;
+  level: WeaponLevel;
+  loadedDarts: number; // Independent ammo chambered inside THIS weapon
+  hasQuiver: boolean; // Independent +5 Porta-Dardos mounted on THIS weapon
+  mouthpieceLevel: MouthpieceLevel; // Independent Bocal mounted on THIS weapon
+}
+
+export type GamePhase =
+  | 'menu'
+  | 'playing'
+  | 'crafting'
+  | 'inventory'
+  | 'paused'
+  | 'victory'
+  | 'out_of_ammo';
 
 export type WeaponPosture = 'idle' | 'aiming' | 'reloading';
 
@@ -218,20 +238,27 @@ export interface RadarSnapshot {
   playerZ: number;
   playerYaw: number;
   cellSize: number;
-  grid: number[][];
+  grid: number[][]; // 0 = floor, 1 = tall wall, 2 = half-height wall
   blips: RadarBlip[];
+  areaLabel: string;
 }
 
 export interface GameHudState {
   phase: GamePhase;
+  gameMode: GameMode;
+  craftingEnabled: boolean;
+  weaponSlots: [WeaponSlotItem, WeaponSlotItem | null];
+  activeSlotIndex: 0 | 1;
   weaponLevel: WeaponLevel;
-  unlockedWeapons: WeaponLevel[];
   hasQuiver: boolean;
   mouthpieceLevel: MouthpieceLevel;
   loadedDarts: number;
   chamberCapacity: number;
-  reserveDarts: number;
+  reserveDarts: number; // Personal inventory loose darts (EXCLUDING chambered weapon ammo)
   reserveMax: number;
+  stamina: number; // 0..100
+  staminaExhausted: boolean;
+  isSprinting: boolean;
   paperSheets: number;
   paperStrips: number;
   craftingStage: CraftingStage;
@@ -243,6 +270,7 @@ export interface GameHudState {
   score: number;
   targetsRemaining: number;
   targetsTotal: number;
+  targetsDestroyedCount: number;
   shotsFired: number;
   shotsHit: number;
   bullseyes: number;

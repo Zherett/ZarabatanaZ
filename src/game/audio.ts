@@ -518,4 +518,85 @@ export class SoundEngine {
       osc.stop(t + 0.08);
     });
   }
+
+  /** Wooden latch click + rising discovery chime when opening a supply chest */
+  public playChestOpen() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Mechanical brass latch clack
+    const latch = ctx.createBufferSource();
+    latch.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.Q.value = 2.5;
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(0.2, now);
+    lg.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    latch.connect(bp);
+    bp.connect(lg);
+    lg.connect(ctx.destination);
+    latch.start(now);
+    latch.stop(now + 0.08);
+
+    // 2. Warm rising wooden creak + loot arpeggio
+    const notes = [330, 440, 554.37, 659.25];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + 0.06 + idx * 0.06;
+      osc.frequency.setValueAtTime(freq, t);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  /** Crisp rubbery latex pop when dart pierces a roaming goofy balloon */
+  public playBalloonPop() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1850, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+    bp.Q.value = 1.1;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.55, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.11);
+
+    // Quick elastic snap tone
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.065);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.28, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
 }
+

@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeftRight,
   BookOpen,
+  ChevronLeft,
+  Clock,
+  Compass,
+  GripVertical,
   Home,
   Lock,
   RotateCcw,
@@ -9,18 +14,36 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { GameHudState, WeaponLevel } from '../game/types';
-import { DartTargetEmblem, PaperDartDiagonalIcon } from './WeaponIcons';
+import {
+  AttachmentKind,
+  GameHudState,
+  GameMode,
+  MOUTHPIECE_SPECS,
+  WEAPON_SPECS,
+  WeaponLevel,
+  WeaponSlotItem,
+} from '../game/types';
+import {
+  DartTargetEmblem,
+  PaperDartDiagonalIcon,
+  PaperDartIcon,
+  PaperSheetIcon,
+  PaperStripIcon,
+  WeaponSilhouette,
+} from './WeaponIcons';
 
 interface GameOverlaysProps {
   hud: GameHudState;
-  onStart: () => void;
+  onStart: (mode: GameMode) => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnToMenu: () => void;
   onToggleMute: () => void;
   onSelectMenuWeapon: (level: WeaponLevel) => void;
   onChangeSensitivity: (val: number) => void;
+  onCloseInventory: () => void;
+  onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
+  onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
 }
 
 function formatTime(totalSeconds: number): string {
@@ -57,7 +80,6 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
         className="relative w-full h-auto drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
         aria-label="ZarabatanaZ"
       >
-        {/* Horizontal matte brown PVC pipe with right upward elbow */}
         <rect
           x="12"
           y="64"
@@ -86,7 +108,6 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
           strokeWidth="3"
         />
 
-        {/* Left black electrical tape X strap */}
         <g transform="translate(58 73)">
           <rect
             x="-22"
@@ -110,7 +131,6 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
           />
         </g>
 
-        {/* Right black electrical tape X strap */}
         <g transform="translate(298 73)">
           <rect
             x="-22"
@@ -172,27 +192,397 @@ const BottomControlsBar: React.FC = () => (
   <div className="w-full bg-[rgba(10,12,14,0.88)] border-t border-white/15 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
     <div className="text-[11px] font-display tracking-[0.08em] text-white/80">
       <span className="text-white/55 mr-1.5">CONTROLES:</span>
-      <span>[WASD] MOVER</span>
-      <span className="mx-2 text-white/35">•</span>
+      <span>[WASD] ANDAR</span>
+      <span className="mx-1.5 text-white/35">•</span>
+      <span>[SHIFT] CORRER</span>
+      <span className="mx-1.5 text-white/35">•</span>
       <span>[ESPAÇO] PULAR</span>
-      <span className="mx-2 text-white/35">•</span>
-      <span>[BOTÃO DIREITO] MIRAR (LEVAR À BOCA)</span>
-      <span className="mx-2 text-white/35">•</span>
+      <span className="mx-1.5 text-white/35">•</span>
+      <span>[BOTÃO DIREITO] MIRAR</span>
+      <span className="mx-1.5 text-white/35">•</span>
       <span>[BOTÃO ESQUERDO] SOPRAR</span>
-      <span className="mx-2 text-white/35">•</span>
+      <span className="mx-1.5 text-white/35">•</span>
       <span>[R] RECARREGAR</span>
-      <span className="mx-2 text-white/35">•</span>
+      <span className="mx-1.5 text-white/35">•</span>
       <span>[E] INTERAGIR</span>
+      <span className="mx-1.5 text-white/35">•</span>
+      <span>[1/2] ARMAS</span>
+      <span className="mx-1.5 text-white/35">•</span>
+      <span>[I] INVENTÁRIO</span>
     </div>
 
     <div className="flex items-center gap-3 text-white/80">
       <DartTargetEmblem className="w-16 h-7 text-white/90" />
       <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-        PROTÓTIPO V1.0
+        ZARABATANAZ
       </span>
     </div>
   </div>
 );
+
+interface DragPayload {
+  fromSlot: 0 | 1;
+  kind: AttachmentKind;
+}
+
+/** Interactive I-key Loadout & Drag-and-Drop Attachments Overlay */
+const InventoryModal: React.FC<{
+  hud: GameHudState;
+  onClose: () => void;
+  onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
+  onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
+}> = ({ hud, onClose, onSelectWeaponSlot, onTransferAttachment }) => {
+  const [dragging, setDragging] = useState<DragPayload | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<{ slot: 0 | 1; kind: AttachmentKind } | null>(
+    null,
+  );
+
+  const hasBothWeapons = hud.weaponSlots[0] !== null && hud.weaponSlots[1] !== null;
+
+  const handleDragStart = (
+    e: React.DragEvent,
+    fromSlot: 0 | 1,
+    kind: AttachmentKind,
+  ) => {
+    const payload: DragPayload = { fromSlot, kind };
+    setDragging(payload);
+    e.dataTransfer.setData('application/json', JSON.stringify(payload));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOver = (
+    e: React.DragEvent,
+    toSlot: 0 | 1,
+    kind: AttachmentKind,
+  ) => {
+    if (!dragging || dragging.kind !== kind || dragging.fromSlot === toSlot) return;
+    if (!hud.weaponSlots[toSlot]) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setHoverTarget({ slot: toSlot, kind });
+  };
+
+  const handleDrop = (
+    e: React.DragEvent,
+    toSlot: 0 | 1,
+    kind: AttachmentKind,
+  ) => {
+    e.preventDefault();
+    let payload: DragPayload | null = dragging;
+    if (!payload) {
+      try {
+        payload = JSON.parse(e.dataTransfer.getData('application/json')) as DragPayload;
+      } catch {
+        payload = null;
+      }
+    }
+    setDragging(null);
+    setHoverTarget(null);
+    if (!payload || payload.kind !== kind || payload.fromSlot === toSlot) return;
+    if (!hud.weaponSlots[toSlot]) return;
+    onTransferAttachment(payload.fromSlot, toSlot, kind);
+  };
+
+  const renderWeaponCard = (slotIndex: 0 | 1, weapon: WeaponSlotItem | null) => {
+    const otherSlot: 0 | 1 = slotIndex === 0 ? 1 : 0;
+    const isActive = hud.activeSlotIndex === slotIndex;
+
+    if (!weapon) {
+      return (
+        <div
+          key={slotIndex}
+          className="border border-dashed border-white/20 bg-[rgba(12,15,18,0.58)] p-5 flex flex-col items-center justify-center text-center min-h-[330px]"
+        >
+          <div className="font-mono-num text-xs text-white/40 mb-1">ARMA [{slotIndex + 1}]</div>
+          <div className="font-display text-lg font-bold tracking-wider text-white/55">
+            SLOT VAZIO
+          </div>
+          <p className="mt-2 text-xs text-white/45 max-w-[230px] leading-relaxed">
+            Encontre outra zarabatana no chão ou dentro de baús e pressione{' '}
+            <strong className="text-white/75">E</strong> para carregar uma segunda arma.
+          </p>
+        </div>
+      );
+    }
+
+    const spec = WEAPON_SPECS[weapon.level];
+    const bocalSpec = MOUTHPIECE_SPECS[weapon.mouthpieceLevel];
+    const isDropBocal =
+      hoverTarget?.slot === slotIndex && hoverTarget.kind === 'mouthpiece';
+    const isDropQuiver =
+      hoverTarget?.slot === slotIndex && hoverTarget.kind === 'quiver';
+    const canAcceptBocal =
+      dragging !== null && dragging.kind === 'mouthpiece' && dragging.fromSlot !== slotIndex;
+    const canAcceptQuiver =
+      dragging !== null && dragging.kind === 'quiver' && dragging.fromSlot !== slotIndex;
+
+    return (
+      <div
+        key={slotIndex}
+        className={`relative border p-5 flex flex-col justify-between transition-colors ${
+          isActive
+            ? 'bg-[rgba(30,24,15,0.92)] border-amber-400/85'
+            : 'bg-[rgba(16,19,23,0.9)] border-white/22'
+        }`}
+      >
+        <TapeStrip
+          className={
+            slotIndex === 0
+              ? '-top-1.5 -left-2 -rotate-[24deg]'
+              : '-top-1.5 -right-2 rotate-[24deg]'
+          }
+        />
+
+        {/* Header: Slot Number + Active Badge / Equip Button */}
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 bg-white/10 border border-white/20 font-mono-num text-xs font-bold text-amber-300">
+                [{slotIndex + 1}]
+              </span>
+              <span className="font-display text-xs font-bold tracking-[0.14em] text-white/75">
+                ARMA {slotIndex + 1} · NV.{weapon.level}
+              </span>
+            </div>
+
+            {isActive ? (
+              <span className="px-2.5 py-0.5 bg-amber-400 text-[#12100c] font-display text-[10px] font-extrabold tracking-widest">
+                NA MÃO
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelectWeaponSlot(slotIndex)}
+                className="px-2.5 py-0.5 bg-white/10 hover:bg-amber-400/25 border border-white/25 hover:border-amber-300 text-white/85 hover:text-amber-200 font-display text-[10px] font-bold tracking-widest cursor-pointer transition-colors"
+              >
+                EQUIPAR
+              </button>
+            )}
+          </div>
+
+          {/* Silhouette + Name + Independent Chamber Ammo */}
+          <div className="p-3 bg-black/35 border border-white/10 flex items-center justify-between gap-3">
+            <WeaponSilhouette
+              level={weapon.level}
+              hasQuiver={weapon.hasQuiver}
+              className="w-40 h-11 text-white/90 shrink-0"
+            />
+            <div className="text-right">
+              <div className="text-[9px] font-display tracking-[0.14em] text-white/50">
+                MUNIÇÃO NO CANO
+              </div>
+              <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                <PaperDartIcon className="w-6 h-3 text-white" />
+                <span className="font-mono-num text-lg font-bold">
+                  <span className={weapon.loadedDarts === 0 ? 'text-red-400' : 'text-white'}>
+                    {weapon.loadedDarts}
+                  </span>
+                  <span className="text-white/40 mx-0.5">/</span>
+                  <span className="text-white/75">{spec.capacity}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-2.5 font-display text-sm font-bold tracking-wider text-white">
+            {spec.name}
+          </div>
+          <div className="mt-0.5 text-[11px] text-white/60 leading-snug">{spec.description}</div>
+        </div>
+
+        {/* ATTACHMENT SLOTS UNDERNEATH WEAPON (Drag & Drop between Weapon 1 and Weapon 2!) */}
+        <div className="mt-4 pt-3.5 border-t border-white/15">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-display text-[10px] font-bold tracking-[0.15em] text-amber-300/90">
+              SLOTS DE ACESSÓRIOS
+            </span>
+            {hasBothWeapons && (
+              <span className="text-[10px] text-white/45">Arraste para a outra arma</span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Slot A: BOCAL (Mouthpiece) */}
+            <div
+              draggable={weapon.mouthpieceLevel > 0 && hasBothWeapons}
+              onDragStart={(e) => handleDragStart(e, slotIndex, 'mouthpiece')}
+              onDragEnd={() => {
+                setDragging(null);
+                setHoverTarget(null);
+              }}
+              onDragOver={(e) => handleDragOver(e, slotIndex, 'mouthpiece')}
+              onDragLeave={() => setHoverTarget(null)}
+              onDrop={(e) => handleDrop(e, slotIndex, 'mouthpiece')}
+              className={`p-2.5 border transition-all ${
+                isDropBocal
+                  ? 'bg-amber-400/25 border-amber-300 ring-2 ring-amber-300/50'
+                  : canAcceptBocal
+                    ? 'bg-amber-400/10 border-amber-400/60 border-dashed'
+                    : weapon.mouthpieceLevel > 0
+                      ? 'bg-[rgba(251,191,36,0.12)] border-amber-400/55 cursor-grab active:cursor-grabbing'
+                      : 'bg-black/30 border-white/15'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/60">
+                <span>BOCAL</span>
+                {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
+                  <GripVertical className="w-3.5 h-3.5 text-amber-300/80" />
+                )}
+              </div>
+              <div
+                className={`mt-1 font-display text-xs font-bold tracking-wide ${
+                  weapon.mouthpieceLevel > 0 ? 'text-amber-300' : 'text-white/40'
+                }`}
+              >
+                {bocalSpec.shortName}
+              </div>
+              <div className="mt-0.5 text-[10px] text-white/55">
+                {weapon.mouthpieceLevel > 0
+                  ? `-${Math.round((1 - bocalSpec.gravityMult) * 100)}% queda`
+                  : 'Slot vazio'}
+              </div>
+
+              {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
+                <button
+                  type="button"
+                  onClick={() => onTransferAttachment(slotIndex, otherSlot, 'mouthpiece')}
+                  className="mt-2 w-full py-1 px-2 bg-white/10 hover:bg-amber-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  <span>MOVER P/ ARMA {otherSlot + 1}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Slot B: PORTA-DARDOS (+5 Ammo Holder) */}
+            <div
+              draggable={weapon.hasQuiver && hasBothWeapons}
+              onDragStart={(e) => handleDragStart(e, slotIndex, 'quiver')}
+              onDragEnd={() => {
+                setDragging(null);
+                setHoverTarget(null);
+              }}
+              onDragOver={(e) => handleDragOver(e, slotIndex, 'quiver')}
+              onDragLeave={() => setHoverTarget(null)}
+              onDrop={(e) => handleDrop(e, slotIndex, 'quiver')}
+              className={`p-2.5 border transition-all ${
+                isDropQuiver
+                  ? 'bg-emerald-400/25 border-emerald-300 ring-2 ring-emerald-300/50'
+                  : canAcceptQuiver
+                    ? 'bg-emerald-400/10 border-emerald-400/60 border-dashed'
+                    : weapon.hasQuiver
+                      ? 'bg-[rgba(16,185,129,0.14)] border-emerald-400/55 cursor-grab active:cursor-grabbing'
+                      : 'bg-black/30 border-white/15'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/60">
+                <span>MUNIÇÃO EXTRA</span>
+                {weapon.hasQuiver && hasBothWeapons && (
+                  <GripVertical className="w-3.5 h-3.5 text-emerald-300/80" />
+                )}
+              </div>
+              <div
+                className={`mt-1 font-display text-xs font-bold tracking-wide ${
+                  weapon.hasQuiver ? 'text-emerald-300' : 'text-white/40'
+                }`}
+              >
+                {weapon.hasQuiver ? 'PORTA-DARDOS (+5)' : 'VAZIO'}
+              </div>
+              <div className="mt-0.5 text-[10px] text-white/55">
+                {weapon.hasQuiver ? '+5 dardos no inventário' : 'Slot vazio'}
+              </div>
+
+              {weapon.hasQuiver && hasBothWeapons && (
+                <button
+                  type="button"
+                  onClick={() => onTransferAttachment(slotIndex, otherSlot, 'quiver')}
+                  className="mt-2 w-full py-1 px-2 bg-white/10 hover:bg-emerald-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  <span>MOVER P/ ARMA {otherSlot + 1}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[rgba(6,8,10,0.82)] p-4 md:p-6 select-none">
+      <div className="relative w-full max-w-4xl bg-[rgba(12,15,18,0.97)] border border-white/25 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto">
+        <TapeStrip className="-top-1.5 left-8 -rotate-[20deg]" />
+        <TapeStrip className="-bottom-1.5 right-8 rotate-[20deg]" />
+
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/15">
+          <div>
+            <div className="font-display text-[11px] font-bold tracking-[0.18em] text-amber-300">
+              INVENTÁRIO &amp; ACESSÓRIOS
+            </div>
+            <h2 className="font-display text-2xl md:text-3xl font-extrabold tracking-wider text-white">
+              SUAS ZARABATANAS
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.96)] border border-amber-400 text-amber-300 font-display text-xs font-extrabold tracking-[0.12em] flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <span>[ VOLTAR AO JOGO · I / ESC ]</span>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Personal Inventory Summary Strip (Clearly Separate from Chambered Weapon Ammo!) */}
+        <div className="my-4 px-4 py-3 bg-white/5 border border-white/12 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <PaperDartDiagonalIcon className="w-6 h-6 text-cyan-300 shrink-0" />
+            <div>
+              <div className="font-display text-[10px] font-bold tracking-[0.14em] text-cyan-200/80">
+                DARDOS NO INVENTÁRIO PESSOAL
+              </div>
+              <div className="font-mono-num text-lg font-bold text-white leading-tight">
+                {hud.reserveDarts}{' '}
+                <span className="text-sm text-white/50">/ {hud.reserveMax}</span>
+                <span className="ml-2 font-sans text-[11px] font-normal text-white/55">
+                  (Separado dos dardos já carregados dentro das armas)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {hud.craftingEnabled && (
+            <div className="flex items-center gap-4 text-xs font-mono-num">
+              <div className="flex items-center gap-1.5 text-white/85">
+                <PaperSheetIcon className="w-4 h-4 text-white" />
+                <span>FOLHAS: {hud.paperSheets}</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-amber-200">
+                <PaperStripIcon className="w-4 h-4 text-amber-200" />
+                <span>TIRAS: {hud.paperStrips}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Two-Weapon Loadout Cards Side by Side */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {renderWeaponCard(0, hud.weaponSlots[0])}
+          {renderWeaponCard(1, hud.weaponSlots[1])}
+        </div>
+
+        <div className="mt-4 text-center text-[11px] text-white/55">
+          Arraste o <strong className="text-amber-300">Bocal</strong> ou o{' '}
+          <strong className="text-emerald-300">Porta-Dardos (+5)</strong> entre os slots de uma
+          arma para a outra (ou clique em Mover).
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const GameOverlays: React.FC<GameOverlaysProps> = ({
   hud,
@@ -202,11 +592,26 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onReturnToMenu,
   onToggleMute,
   onChangeSensitivity,
+  onCloseInventory,
+  onSelectWeaponSlot,
+  onTransferAttachment,
 }) => {
+  const [modeSelectOpen, setModeSelectOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (hud.phase === 'playing' || hud.phase === 'crafting') return null;
+
+  if (hud.phase === 'inventory') {
+    return (
+      <InventoryModal
+        hud={hud}
+        onClose={onCloseInventory}
+        onSelectWeaponSlot={onSelectWeaponSlot}
+        onTransferAttachment={onTransferAttachment}
+      />
+    );
+  }
 
   const accuracy =
     hud.shotsFired > 0 ? Math.round((hud.shotsHit / hud.shotsFired) * 100) : 0;
@@ -215,6 +620,11 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const isPaused = hud.phase === 'paused';
 
   if (isMenu || isPaused) {
+    const pausedRibbon =
+      hud.gameMode === 'free_play'
+        ? `MODO LIVRE • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
+        : `MODO TEMPO • ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`;
+
     return (
       <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between select-none">
         {/* Left-side dark gradient scrim keeping the live 3D labyrinth visible on the right */}
@@ -223,11 +633,11 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           style={{
             background: isPaused
               ? 'linear-gradient(96deg, rgba(10,12,14,0.9) 0%, rgba(10,12,14,0.68) 42%, rgba(10,12,14,0.34) 76%, rgba(10,12,14,0.44) 100%)'
-              : 'linear-gradient(96deg, rgba(10,12,14,0.82) 0%, rgba(10,12,14,0.48) 38%, rgba(10,12,14,0.08) 70%, rgba(10,12,14,0.28) 100%)',
+              : 'linear-gradient(96deg, rgba(10,12,14,0.84) 0%, rgba(10,12,14,0.52) 42%, rgba(10,12,14,0.10) 72%, rgba(10,12,14,0.28) 100%)',
           }}
         />
 
-        {/* TOP-RIGHT ICON BUTTONS: Audio Toggle + Settings Gear (Single authoritative Settings access!) */}
+        {/* TOP-RIGHT ICON BUTTONS: Audio Toggle + Settings Gear */}
         <div className="absolute top-5 right-6 z-30 pointer-events-auto flex items-center gap-2.5">
           <button
             type="button"
@@ -257,7 +667,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </button>
         </div>
 
-        {/* SETTINGS POPOVER (Anchored cleanly under top-right gear icon) */}
+        {/* SETTINGS POPOVER */}
         {settingsOpen && (
           <div className="absolute top-20 right-6 z-30 pointer-events-auto w-[310px] bg-[rgba(14,17,20,0.95)] border border-white/25 p-5 text-white shadow-2xl">
             <div className="flex items-center justify-between mb-4">
@@ -308,92 +718,176 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        {/* MAIN LEFT COLUMN: Shared Handcrafted Logo + Stacked Taped Menu Buttons */}
+        {/* MAIN LEFT COLUMN: Shared Handcrafted Logo + Menu / Mode Picker / Pause Stack */}
         <div className="flex-1 flex items-center px-6 md:px-12 py-6">
-          <div className="w-full max-w-[395px] flex flex-col">
+          <div className="w-full max-w-[440px] flex flex-col">
             <BrandLogo
-              subtitle={isPaused ? 'JOGO PAUSADO' : 'LABIRINTO DE DARDOS'}
+              subtitle={
+                isPaused
+                  ? 'JOGO PAUSADO'
+                  : modeSelectOpen
+                    ? 'ESCOLHA O MODO'
+                    : 'LABIRINTO DE DARDOS'
+              }
               ribbon={
                 isPaused
-                  ? `ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • PONTOS ${hud.score} • ${formatTime(hud.elapsedSeconds)}`
-                  : 'DARDOS DE PAPEL • FPS DE ZARABATANA'
+                  ? pausedRibbon
+                  : modeSelectOpen
+                    ? 'SELECIONE COMO DESEJA JOGAR'
+                    : 'DARDOS DE PAPEL • FPS DE ZARABATANA'
               }
             />
 
             {isMenu ? (
-              /* MAIN MENU STACKED TAPED BUTTONS */
-              <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
-                <div className="relative flex items-center">
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
-                  >
-                    ▸
-                  </span>
+              modeSelectOpen ? (
+                /* MODE SELECTION LIST (Shown when clicking [ JOGAR ]) */
+                <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
+                  {/* MODE 1: MODO TEMPO */}
                   <button
                     type="button"
                     onClick={() => {
+                      setModeSelectOpen(false);
                       setHowToPlayOpen(false);
                       setSettingsOpen(false);
-                      onStart();
+                      onStart('time_attack');
                     }}
-                    className="group relative w-full text-left px-5 py-3.5 bg-[rgba(48,36,18,0.84)] hover:bg-[rgba(68,49,22,0.92)] border-2 border-amber-400/95 shadow-[0_0_24px_rgba(251,191,36,0.34)] rounded-sm transition-all cursor-pointer flex items-center justify-between gap-3"
+                    className="group relative w-full text-left px-5 py-4 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400/95 shadow-[0_0_22px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer"
                   >
-                    <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
-                    <div>
-                      <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
-                        [ JOGAR ]
+                    <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Clock className="w-5 h-5 text-amber-300 shrink-0" />
+                        <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
+                          [ MODO TEMPO ]
+                        </div>
                       </div>
-                      <div className="text-[11px] font-semibold tracking-[0.12em] text-amber-100/80 mt-0.5">
-                        INICIAR JOGO
-                      </div>
+                      <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/45 text-amber-200">
+                        15 ALVOS
+                      </span>
                     </div>
-                    <PaperDartDiagonalIcon className="w-7 h-7 text-white shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-amber-50/85">
+                      Destrua todos os alvos no menor tempo! Sem craft — encontre dardos no chão,
+                      recolha dos alvos (30%) e abra baús únicos com armas, munição e acessórios.
+                    </p>
+                  </button>
+
+                  {/* MODE 2: MODO LIVRE */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModeSelectOpen(false);
+                      setHowToPlayOpen(false);
+                      setSettingsOpen(false);
+                      onStart('free_play');
+                    }}
+                    className="group relative w-full text-left px-5 py-4 bg-[rgba(18,32,26,0.88)] hover:bg-[rgba(24,48,38,0.95)] border-2 border-emerald-400/85 shadow-[0_0_20px_rgba(16,185,129,0.22)] rounded-sm transition-all cursor-pointer"
+                  >
+                    <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Compass className="w-5 h-5 text-emerald-300 shrink-0" />
+                        <div className="font-display text-lg font-extrabold tracking-[0.08em] text-emerald-300 group-hover:text-emerald-200">
+                          [ MODO LIVRE ]
+                        </div>
+                      </div>
+                      <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-emerald-400/20 border border-emerald-300/45 text-emerald-200">
+                        INFINITO
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-emerald-50/85">
+                      Pátio de tijolos vermelhos e cimento com muros altos e baixos, alvos na parede
+                      e flutuantes (sem radar) que reaparecem, balões móveis com caretas, craft nos
+                      caixotes e baús que reaparecem.
+                    </p>
+                  </button>
+
+                  {/* BACK BUTTON */}
+                  <button
+                    type="button"
+                    onClick={() => setModeSelectOpen(false)}
+                    className="w-full text-left px-4 py-2.5 bg-[rgba(16,18,20,0.82)] hover:bg-[rgba(28,32,36,0.92)] border border-white/25 hover:border-white/50 rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/85"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span className="font-display text-sm font-bold tracking-[0.1em]">
+                      [ VOLTAR ]
+                    </span>
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  disabled
-                  aria-disabled="true"
-                  className="relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.74)] border border-white/22 rounded-sm opacity-60 cursor-not-allowed flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="font-display text-base font-bold tracking-[0.08em] text-white/80">
-                      [ ARSENAL &amp; OFICINA ]
-                    </div>
-                    <div className="text-[11px] tracking-[0.1em] text-white/55 mt-0.5">
-                      UPGRADES E EVOLUÇÃO DO CANO
-                    </div>
+              ) : (
+                /* MAIN MENU STACKED TAPED BUTTONS */
+                <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
+                  <div className="relative flex items-center">
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                    >
+                      ▸
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        setModeSelectOpen(true);
+                      }}
+                      className="group relative w-full text-left px-5 py-3.5 bg-[rgba(48,36,18,0.84)] hover:bg-[rgba(68,49,22,0.92)] border-2 border-amber-400/95 shadow-[0_0_24px_rgba(251,191,36,0.34)] rounded-sm transition-all cursor-pointer flex items-center justify-between gap-3"
+                    >
+                      <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
+                      <div>
+                        <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
+                          [ JOGAR ]
+                        </div>
+                        <div className="text-[11px] font-semibold tracking-[0.12em] text-amber-100/80 mt-0.5">
+                          ESCOLHER MODO DE JOGO
+                        </div>
+                      </div>
+                      <PaperDartDiagonalIcon className="w-7 h-7 text-white shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    </button>
                   </div>
-                  <span className="flex items-center gap-1 text-[10px] font-display font-bold tracking-widest text-white/55 border border-white/20 px-2 py-0.5 shrink-0">
-                    <Lock className="w-3 h-3" />
-                    <span>EM BREVE</span>
-                  </span>
-                </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHowToPlayOpen(true);
-                    setSettingsOpen(false);
-                  }}
-                  className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
-                >
-                  <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
-                  <div>
-                    <div className="font-display text-base font-bold tracking-[0.08em] text-white">
-                      [ COMO JOGAR ]
+                  <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    className="relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.74)] border border-white/22 rounded-sm opacity-60 cursor-not-allowed flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="font-display text-base font-bold tracking-[0.08em] text-white/80">
+                        [ ARSENAL &amp; OFICINA ]
+                      </div>
+                      <div className="text-[11px] tracking-[0.1em] text-white/55 mt-0.5">
+                        UPGRADES E EVOLUÇÃO DO CANO
+                      </div>
                     </div>
-                    <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
-                      REGRAS E CONTROLES DE SOPRO
+                    <span className="flex items-center gap-1 text-[10px] font-display font-bold tracking-widest text-white/55 border border-white/20 px-2 py-0.5 shrink-0">
+                      <Lock className="w-3 h-3" />
+                      <span>EM BREVE</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHowToPlayOpen(true);
+                      setSettingsOpen(false);
+                    }}
+                    className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
+                  >
+                    <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
+                    <div>
+                      <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                        [ COMO JOGAR ]
+                      </div>
+                      <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                        REGRAS, MODOS E INVENTÁRIO
+                      </div>
                     </div>
-                  </div>
-                  <BookOpen className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
-                </button>
-              </div>
+                    <BookOpen className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
+                  </button>
+                </div>
+              )
             ) : (
-              /* PAUSE MENU STACKED TAPED BUTTONS (Exact same handcrafted visual language as Main Menu!) */
+              /* PAUSE MENU STACKED TAPED BUTTONS */
               <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
                 <div className="relative flex items-center">
                   <span
@@ -417,7 +911,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         [ CONTINUAR ]
                       </div>
                       <div className="text-[11px] font-semibold tracking-[0.12em] text-amber-100/80 mt-0.5">
-                        VOLTAR AO LABIRINTO [ESC]
+                        VOLTAR À PARTIDA [ESC]
                       </div>
                     </div>
                     <PaperDartDiagonalIcon className="w-7 h-7 text-white shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
@@ -436,10 +930,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
                   <div>
                     <div className="font-display text-base font-bold tracking-[0.08em] text-white">
-                      [ REINICIAR LABIRINTO ]
+                      [ REINICIAR PARTIDA ]
                     </div>
                     <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
-                      COMEÇAR PARTIDA DO ZERO
+                      COMEÇAR MODO ATUAL DO ZERO
                     </div>
                   </div>
                   <RotateCcw className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
@@ -458,7 +952,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       [ COMO JOGAR ]
                     </div>
                     <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
-                      REGRAS E CONTROLES DE SOPRO
+                      REGRAS, MODOS E INVENTÁRIO
                     </div>
                   </div>
                   <BookOpen className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
@@ -469,6 +963,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   onClick={() => {
                     setHowToPlayOpen(false);
                     setSettingsOpen(false);
+                    setModeSelectOpen(false);
                     onReturnToMenu();
                   }}
                   className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
@@ -489,7 +984,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         </div>
 
-        {/* HOW TO PLAY MODAL (Shared by Main Menu & Pause Menu) */}
+        {/* HOW TO PLAY MODAL */}
         {howToPlayOpen && (
           <div className="fixed inset-0 z-40 pointer-events-auto flex items-center justify-center bg-[rgba(6,8,10,0.78)] p-6">
             <div className="relative w-full max-w-xl bg-[rgba(14,17,20,0.96)] border border-white/25 p-7 text-white shadow-2xl">
@@ -497,10 +992,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <div className="text-[11px] font-display font-bold tracking-[0.18em] text-amber-300">
-                    MANUAL DO LABIRINTO
+                    MANUAL DO JOGO
                   </div>
                   <h2 className="font-display text-2xl font-bold text-white mt-0.5">
-                    COMO JOGAR
+                    COMO JOGAR ZARABATANAZ
                   </h2>
                 </div>
                 <button
@@ -515,26 +1010,31 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
               <div className="space-y-3 text-xs md:text-sm text-white/80 leading-relaxed">
                 <p>
-                  <strong className="text-amber-300">Postura de Sopro:</strong> Segure o{' '}
-                  <strong className="text-white">Botão Direito</strong> (ou aperte{' '}
-                  <strong className="text-white">F</strong>) para levar o cano de PVC à boca e mirar.
-                  Clique com o <strong className="text-white">Botão Esquerdo</strong> para soprar o
-                  dardo branco. Pule obstáculos com <strong className="text-white">ESPAÇO</strong>.
+                  <strong className="text-amber-300">Movimento &amp; Sopro:</strong> Ande com{' '}
+                  <strong className="text-white">WASD</strong>, corra segurando{' '}
+                  <strong className="text-emerald-300">SHIFT</strong> (acompanhe a barra verde de
+                  estamina) e pule com <strong className="text-white">ESPAÇO</strong>. Segure o{' '}
+                  <strong className="text-white">Botão Direito</strong> (ou{' '}
+                  <strong className="text-white">F</strong>) para levar a zarabatana à boca e clique
+                  com o <strong className="text-white">Botão Esquerdo</strong> para soprar.
                 </p>
                 <p>
-                  <strong className="text-amber-300">Armas &amp; Mods Ocultos:</strong> Apenas os
-                  alvos aparecem no radar. Explore o labirinto para trocar armas com{' '}
-                  <strong className="text-white">E</strong> (seta verde = melhor, vermelha = pior),
-                  encaixar o <strong className="text-white">Porta-Dardos (+5 slots)</strong> e
-                  encontrar os 3 níveis de <strong className="text-white">Bocal</strong> que aumentam
-                  a força do sopro e diminuem a queda do dardo.
+                  <strong className="text-amber-300">Duas Armas &amp; Inventário [I]:</strong> Você
+                  pode carregar até <strong className="text-white">2 zarabatanas</strong> (troque com{' '}
+                  <strong className="text-white">1 / 2</strong> ou scroll). Cada arma tem sua própria
+                  munição carregada (separada dos dardos no seu inventário pessoal), seu próprio{' '}
+                  <strong className="text-white">Bocal</strong> e seu próprio{' '}
+                  <strong className="text-white">Porta-Dardos (+5)</strong>. Pressione{' '}
+                  <strong className="text-white">I</strong> para abrir o inventário e arrastar
+                  acessórios entre suas duas armas!
                 </p>
                 <p>
-                  <strong className="text-amber-300">Craft nos Caixotes:</strong> Você começa com
-                  apenas 1 dardo no cano e pode carregar até 5 na reserva (10 com Porta-Dardos).
-                  Recolha folhas de papel escondidas no chão, aproxime-se de um caixote e pressione{' '}
-                  <strong className="text-white">E</strong> para recortar a folha em 4 tiras e dobrar
-                  novos dardos brancos.
+                  <strong className="text-amber-300">Dois Modos:</strong> No{' '}
+                  <strong className="text-amber-200">Modo Tempo</strong>, destrua os 15 alvos no
+                  menor tempo abrindo baús únicos e recolhendo dardos (30% nos alvos, sem craft). No{' '}
+                  <strong className="text-emerald-300">Modo Livre</strong>, treine sem limite no
+                  pátio de tijolos vermelhos com alvos que reaparecem, balões móveis com caretas,
+                  craft nos caixotes e baús que reaparecem.
                 </p>
               </div>
 
@@ -576,7 +1076,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         </h2>
         <p className="mt-2 text-sm text-white/75">
           {isVictory
-            ? 'Excelente pontaria com a zarabatana de PVC! Você limpou toda a Área 1 do labirinto.'
+            ? 'Excelente pontaria com a zarabatana de PVC! Você completou o Modo Tempo.'
             : 'Todos os dardos de papel acabaram antes de destruir os alvos restantes.'}
         </p>
 
@@ -618,7 +1118,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </button>
           <button
             type="button"
-            onClick={onReturnToMenu}
+            onClick={() => {
+              setModeSelectOpen(false);
+              onReturnToMenu();
+            }}
             className="w-full py-3 px-5 bg-[rgba(20,24,28,0.84)] hover:bg-[rgba(32,36,42,0.94)] border border-white/25 text-white/90 font-display font-bold text-sm tracking-[0.08em] transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             <Home className="w-4 h-4" />

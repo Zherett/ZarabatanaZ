@@ -90,15 +90,26 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({ radar }) => {
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        if (radar.grid[r][c] !== 1) continue;
+        const cell = radar.grid[r][c];
+        if (cell !== 1 && cell !== 2) continue;
         const wx = c * cs - px;
         const wz = r * cs - pz;
         if (Math.abs(wx) > radarRangeWorld + cs || Math.abs(wz) > radarRangeWorld + cs) continue;
         const sx = wx * scale;
         const sy = wz * scale;
         const sw = cs * scale;
-        ctx.fillRect(sx, sy, sw, sw);
-        ctx.strokeRect(sx, sy, sw, sw);
+        if (cell === 2) {
+          // Half-height brick cover wall: lighter translucent teal-amber outline so players can distinguish low walls
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          ctx.fillRect(sx, sy, sw, sw);
+          ctx.strokeRect(sx, sy, sw, sw);
+        } else {
+          ctx.fillStyle = 'rgba(56, 217, 245, 0.34)';
+          ctx.strokeStyle = 'rgba(125, 240, 255, 0.52)';
+          ctx.fillRect(sx, sy, sw, sw);
+          ctx.strokeRect(sx, sy, sw, sw);
+        }
       }
     }
     ctx.restore();
@@ -114,7 +125,7 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({ radar }) => {
     ctx.closePath();
     ctx.fill();
 
-    // Draw blips (active floating targets + wooden crafting crates; weapons/mods/ammo/sheets stay hidden)
+    // Draw blips (active floating targets in Modo Tempo + wooden crafting crates in Modo Livre)
     for (const blip of radar.blips) {
       if (blip.type !== 'target' && blip.type !== 'crate') continue;
       const p = worldToRadar(blip.x, blip.z);
@@ -190,7 +201,7 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({ radar }) => {
         />
       </div>
       <div className="px-2.5 py-0.5 bg-[rgba(4,22,34,0.72)] border border-cyan-400/35 text-[11px] font-display font-semibold tracking-wider text-cyan-200/95">
-        LABIRINTO - ÁREA 1
+        {radar?.areaLabel ?? 'LABIRINTO'}
       </div>
     </div>
   );
