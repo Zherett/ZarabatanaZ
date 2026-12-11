@@ -51,33 +51,16 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
       />
 
       <svg
-        viewBox="0 0 380 116"
+        viewBox="0 0 380 104"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className="relative w-full h-auto drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
-        aria-label="Zarabatana de PVC"
+        aria-label="ZarabatanaZ"
       >
-        <text
-          x="186"
-          y="47"
-          textAnchor="middle"
-          fill="#f8f6f2"
-          stroke="#141414"
-          strokeWidth="6"
-          paintOrder="stroke"
-          fontFamily="var(--font-display, Impact, sans-serif)"
-          fontWeight="900"
-          fontSize="43"
-          letterSpacing="1.5"
-          transform="rotate(-2 186 47)"
-        >
-          ZARABATANA
-        </text>
-
         {/* Horizontal matte brown PVC pipe with right upward elbow */}
         <rect
           x="12"
-          y="72"
+          y="64"
           width="326"
           height="19"
           rx="4"
@@ -85,16 +68,16 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
           stroke="#1c1410"
           strokeWidth="3.5"
         />
-        <rect x="15" y="75" width="320" height="5" fill="#b4754f" opacity="0.55" />
+        <rect x="15" y="67" width="320" height="5" fill="#b4754f" opacity="0.55" />
         <path
-          d="M326 91 H342 C350 91 355 86 355 78 V48 H336 V72 H326 Z"
+          d="M326 83 H342 C350 83 355 78 355 70 V40 H336 V64 H326 Z"
           fill="#9b5f3d"
           stroke="#1c1410"
           strokeWidth="3.5"
         />
         <rect
           x="333"
-          y="44"
+          y="36"
           width="25"
           height="9"
           rx="2"
@@ -104,7 +87,7 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
         />
 
         {/* Left black electrical tape X strap */}
-        <g transform="translate(58 81)">
+        <g transform="translate(58 73)">
           <rect
             x="-22"
             y="-7"
@@ -128,7 +111,7 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
         </g>
 
         {/* Right black electrical tape X strap */}
-        <g transform="translate(298 81)">
+        <g transform="translate(298 73)">
           <rect
             x="-22"
             y="-7"
@@ -153,7 +136,7 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
 
         <text
           x="182"
-          y="98"
+          y="58"
           textAnchor="middle"
           fill="#f8f6f2"
           stroke="#141414"
@@ -161,11 +144,14 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
           paintOrder="stroke"
           fontFamily="var(--font-display, Impact, sans-serif)"
           fontWeight="900"
-          fontSize="45"
-          letterSpacing="2"
-          transform="rotate(-1.5 182 98)"
+          fontSize="42"
+          letterSpacing="1.2"
+          transform="rotate(-2 182 58)"
         >
-          DE PVC
+          Zarabatana
+          <tspan fill="#fbbf24" fontSize="50" dx="1">
+            Z
+          </tspan>
         </text>
       </svg>
     </div>
