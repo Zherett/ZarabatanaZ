@@ -1,0 +1,220 @@
+import React from 'react';
+import { WeaponLevel } from '../game/types';
+
+interface WeaponSilhouetteProps {
+  level: WeaponLevel;
+  hasQuiver?: boolean;
+  className?: string;
+}
+
+/**
+ * Flat white vector weapon silhouettes (80-85% white, no gradients or textures)
+ * representing all 6 PVC blowgun progression tiers + optional attached Porta-Dardos.
+ */
+export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
+  level,
+  hasQuiver = false,
+  className = 'w-44 h-12',
+}) => {
+  const isSniper = level === 6;
+  const isDouble = level === 5;
+  const hasRearGrip = level >= 2;
+  const hasFrontGrip = level >= 3;
+  const hasIronSight = level === 4 || level === 5;
+
+  return (
+    <svg
+      viewBox="0 0 220 62"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Main PVC Barrel(s) */}
+      {isDouble ? (
+        <>
+          <rect x="26" y="17" width="156" height="5.5" rx="1.2" fill="currentColor" />
+          <rect x="26" y="24.5" width="156" height="5.5" rx="1.2" fill="currentColor" />
+          {/* Tape binding notches */}
+          <rect x="46" y="15.5" width="10" height="16" rx="1" fill="currentColor" opacity="0.65" />
+          <rect x="104" y="15.5" width="10" height="16" rx="1" fill="currentColor" opacity="0.65" />
+          <rect x="158" y="15.5" width="10" height="16" rx="1" fill="currentColor" opacity="0.65" />
+        </>
+      ) : (
+        <rect
+          x={isSniper ? 12 : 28}
+          y="22"
+          width={isSniper ? 196 : 152}
+          height="6.5"
+          rx="1.2"
+          fill="currentColor"
+        />
+      )}
+
+      {/* Rear curved PVC handle (L2-L6) */}
+      {hasRearGrip && (
+        <path
+          d={
+            isSniper
+              ? 'M52 27 L46 49 C45.4 51.5 47 53 49.5 53 L55 53 C57 53 58.2 51.5 58.8 49.5 L64 27 Z'
+              : 'M60 27 L54 49 C53.4 51.5 55 53 57.5 53 L63 53 C65 53 66.2 51.5 66.8 49.5 L72 27 Z'
+          }
+          fill="currentColor"
+        />
+      )}
+
+      {/* Front curved PVC foregrip (L3-L6) */}
+      {hasFrontGrip && (
+        <path
+          d={
+            isSniper
+              ? 'M126 27 L131 48 C131.5 50.2 133 51.5 135 51.5 L140 51.5 C142 51.5 143 50 142.6 48 L137 27 Z'
+              : 'M124 27 L129 48 C129.5 50.2 131 51.5 133 51.5 L138 51.5 C140 51.5 141 50 140.6 48 L135 27 Z'
+          }
+          fill="currentColor"
+        />
+      )}
+
+      {/* Improvised iron sights (L4 & L5) */}
+      {hasIronSight && (
+        <>
+          <rect x="48" y="12" width="4" height="7" rx="0.8" fill="currentColor" />
+          <circle cx="170" cy="12" r="4.2" stroke="currentColor" strokeWidth="2.2" />
+          <line x1="170" y1="12" x2="170" y2="18" stroke="currentColor" strokeWidth="2" />
+        </>
+      )}
+
+      {/* Improvised optical scope (L6 Sniper 70cm) */}
+      {isSniper && (
+        <>
+          {/* Scope mounts */}
+          <rect x="76" y="14" width="6" height="8.5" fill="currentColor" />
+          <rect x="122" y="14" width="6" height="8.5" fill="currentColor" />
+          {/* Main tube + eyepiece + objective bell */}
+          <rect x="64" y="8" width="76" height="7.5" rx="1.5" fill="currentColor" />
+          <polygon points="52,6.5 64,8 64,15.5 52,17" fill="currentColor" />
+          <polygon points="140,8 156,5.5 156,18 140,15.5" fill="currentColor" />
+          <rect x="99" y="5" width="7" height="3.5" rx="0.8" fill="currentColor" />
+        </>
+      )}
+
+      {/* Side Porta-Dardos indicator attached mid-barrel */}
+      {hasQuiver && (
+        <g opacity="0.88">
+          <rect x="88" y="29.5" width="24" height="5" rx="1" fill="currentColor" />
+          <polygon points="90,34.5 92,43 94,34.5" fill="currentColor" />
+          <polygon points="96,34.5 98,43 100,34.5" fill="currentColor" />
+          <polygon points="102,34.5 104,43 106,34.5" fill="currentColor" />
+          <polygon points="108,34.5 110,43 112,34.5" fill="currentColor" />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+/**
+ * Flat white vector paper cone dart icon for the HUD ammo counter.
+ */
+export const PaperDartIcon: React.FC<{ className?: string }> = ({ className = 'w-9 h-5' }) => (
+  <svg
+    viewBox="0 0 48 20"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    {/* Elongated rolled paper cone pointing right */}
+    <polygon points="4,4 45,10 4,16 8,10" fill="currentColor" />
+    {/* Subtle rolled open-base cutout */}
+    <ellipse cx="5.5" cy="10" rx="2" ry="4.5" fill="#0b0f13" opacity="0.65" />
+    {/* Tiny tape band near base */}
+    <line x1="12" y1="5.4" x2="12" y2="14.6" stroke="#0b0f13" strokeWidth="1.8" opacity="0.55" />
+  </svg>
+);
+
+/** Flat white vector paper sheet icon matching the reference crafting HUD */
+export const PaperSheetIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M5 2.5H14.5L19.5 7.5V21.5H5V2.5Z" fill="currentColor" />
+    <path d="M14.5 2.5V7.5H19.5" fill="#0b0f13" opacity="0.32" />
+  </svg>
+);
+
+/** Flat white vector diagonal paper strip with cut perforations matching the reference crafting HUD */
+export const PaperStripIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <g transform="rotate(-45 12 12)">
+      <rect x="2" y="8.5" width="20" height="7" rx="0.8" fill="currentColor" />
+      <line
+        x1="4.5"
+        y1="10.2"
+        x2="19.5"
+        y2="10.2"
+        stroke="#0b0f13"
+        strokeWidth="1.3"
+        strokeDasharray="2 2"
+        opacity="0.5"
+      />
+      <line
+        x1="4.5"
+        y1="13.8"
+        x2="19.5"
+        y2="13.8"
+        stroke="#0b0f13"
+        strokeWidth="1.3"
+        strokeDasharray="2 2"
+        opacity="0.5"
+      />
+    </g>
+  </svg>
+);
+
+/** Flat white angled paper dart icon matching the reference [ JOGAR ] and [ FAZER DARDO ] buttons */
+export const PaperDartDiagonalIcon: React.FC<{ className?: string }> = ({
+  className = 'w-6 h-6',
+}) => (
+  <svg
+    viewBox="0 0 28 28"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <polygon points="3,13 25,4 15.5,25 12.5,16.2" fill="currentColor" />
+    <line x1="12.5" y1="16.2" x2="24.5" y2="4.5" stroke="#0b0f13" strokeWidth="1.5" opacity="0.55" />
+  </svg>
+);
+
+/** Bottom-right stylized vector emblem: white paper dart flying toward bullseye target */
+export const DartTargetEmblem: React.FC<{ className?: string }> = ({ className = 'w-20 h-9' }) => (
+  <svg
+    viewBox="0 0 84 36"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <polygon points="4,16 29,6 18,30 14,20" fill="currentColor" />
+    <line x1="14" y1="20" x2="28" y2="7" stroke="#0b0f13" strokeWidth="1.6" opacity="0.5" />
+    <line x1="33" y1="18" x2="43" y2="18" stroke="currentColor" strokeWidth="2.2" />
+    <polygon points="42,14.5 48,18 42,21.5" fill="currentColor" />
+    <circle cx="65" cy="18" r="13" stroke="currentColor" strokeWidth="2.4" />
+    <circle cx="65" cy="18" r="7.5" stroke="currentColor" strokeWidth="2.2" />
+    <circle cx="65" cy="18" r="2.8" fill="currentColor" />
+    <line x1="65" y1="18" x2="77" y2="6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    <polygon points="75,4 81,2 79,8" fill="currentColor" />
+  </svg>
+);
+

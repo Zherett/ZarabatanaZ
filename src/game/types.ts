@@ -1,0 +1,260 @@
+export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface WeaponSpec {
+  level: WeaponLevel;
+  name: string;
+  shortName: string;
+  lengthCm: number;
+  lengthMeters: number;
+  capacity: number; // 1 for standard, 2 for double barrel
+  aimFov: number;
+  swayAmount: number;
+  moveSwayMultiplier: number;
+  aimSpeed: number; // damping lambda (higher = faster ADS)
+  dartSpeed: number; // m/s (higher = stronger & longer range)
+  gravityScale: number; // multiplier on 9.81 (higher = stronger bullet drop)
+  airDrag: number; // aerodynamic slowdown factor
+  crosshairSpread: number; // px radius
+  hasFrontSight: boolean;
+  hasScope: boolean;
+  isDoubleBarrel: boolean;
+  description: string;
+}
+
+export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
+  1: {
+    level: 1,
+    name: 'CANO BÁSICO (50 CM)',
+    shortName: 'CANO BÁSICO',
+    lengthCm: 50,
+    lengthMeters: 0.50,
+    capacity: 1,
+    aimFov: 69,
+    swayAmount: 0.016,
+    moveSwayMultiplier: 1.65,
+    aimSpeed: 8.5,
+    dartSpeed: 24,
+    gravityScale: 1.38,
+    airDrag: 0.42,
+    crosshairSpread: 22,
+    hasFrontSight: false,
+    hasScope: false,
+    isDoubleBarrel: false,
+    description: 'Tubo marrom cru de PVC 20mm. Maior queda do dardo e mira lenta.',
+  },
+  2: {
+    level: 2,
+    name: 'CANO COM UM CABO',
+    shortName: 'UM CABO',
+    lengthCm: 50,
+    lengthMeters: 0.50,
+    capacity: 1,
+    aimFov: 65,
+    swayAmount: 0.010,
+    moveSwayMultiplier: 1.35,
+    aimSpeed: 11.5,
+    dartSpeed: 29,
+    gravityScale: 1.05,
+    airDrag: 0.32,
+    crosshairSpread: 17,
+    hasFrontSight: false,
+    hasScope: false,
+    isDoubleBarrel: false,
+    description: 'Cabo traseiro curvo. Mira mais rápida e menor decaimento do dardo.',
+  },
+  3: {
+    level: 3,
+    name: 'CANO COM DOIS CABOS',
+    shortName: 'DOIS CABOS',
+    lengthCm: 50,
+    lengthMeters: 0.50,
+    capacity: 1,
+    aimFov: 61,
+    swayAmount: 0.006,
+    moveSwayMultiplier: 0.85,
+    aimSpeed: 15.5,
+    dartSpeed: 34,
+    gravityScale: 0.82,
+    airDrag: 0.24,
+    crosshairSpread: 14,
+    hasFrontSight: false,
+    hasScope: false,
+    isDoubleBarrel: false,
+    description: 'Cabos traseiro e dianteiro. Puxa a mira bem rápido e dispara mais firme.',
+  },
+  4: {
+    level: 4,
+    name: 'CANO COM CABO E MIRA',
+    shortName: 'CABO E MIRA',
+    lengthCm: 50,
+    lengthMeters: 0.50,
+    capacity: 1,
+    aimFov: 54,
+    swayAmount: 0.004,
+    moveSwayMultiplier: 0.72,
+    aimSpeed: 17.5,
+    dartSpeed: 39,
+    gravityScale: 0.60,
+    airDrag: 0.16,
+    crosshairSpread: 9,
+    hasFrontSight: true,
+    hasScope: false,
+    isDoubleBarrel: false,
+    description: 'Alça de mira improvisada. Puxada ágil, alta precisão e queda reduzida.',
+  },
+  5: {
+    level: 5,
+    name: 'CANO DUPLO LADO A LADO',
+    shortName: 'CANO DUPLO',
+    lengthCm: 50,
+    lengthMeters: 0.50,
+    capacity: 2,
+    aimFov: 58,
+    swayAmount: 0.0048,
+    moveSwayMultiplier: 0.82,
+    aimSpeed: 16.0,
+    dartSpeed: 42,
+    gravityScale: 0.52,
+    airDrag: 0.14,
+    crosshairSpread: 13,
+    hasFrontSight: true,
+    hasScope: false,
+    isDoubleBarrel: true,
+    description: 'Dois canos paralelos. Dispara 2 dardos seguidos com boa velocidade e alcance.',
+  },
+  6: {
+    level: 6,
+    name: 'CANO SNIPER (70 CM)',
+    shortName: 'CANO SNIPER',
+    lengthCm: 70,
+    lengthMeters: 0.70,
+    capacity: 1,
+    aimFov: 28,
+    swayAmount: 0.0016,
+    moveSwayMultiplier: 0.65,
+    aimSpeed: 5.8,
+    dartSpeed: 88,
+    gravityScale: 0.055,
+    airDrag: 0.015,
+    crosshairSpread: 5,
+    hasFrontSight: false,
+    hasScope: true,
+    isDoubleBarrel: false,
+    description: 'Mira mais pesada e lenta, porém com o maior alcance e queda quase nula no labirinto.',
+  },
+};
+
+export type MouthpieceLevel = 0 | 1 | 2 | 3;
+
+export interface MouthpieceSpec {
+  level: MouthpieceLevel;
+  name: string;
+  shortName: string;
+  speedMult: number; // Extra blow pressure velocity multiplier
+  gravityMult: number; // Reduces bullet drop (< 1 = less drop)
+  dragMult: number; // Reduces aerodynamic deceleration
+  description: string;
+}
+
+export const MOUTHPIECE_SPECS: Record<MouthpieceLevel, MouthpieceSpec> = {
+  0: {
+    level: 0,
+    name: 'SEM BOCAL',
+    shortName: 'SEM BOCAL',
+    speedMult: 1.0,
+    gravityMult: 1.0,
+    dragMult: 1.0,
+    description: 'Sopro direto no cano de PVC.',
+  },
+  1: {
+    level: 1,
+    name: 'BOCAL SIMPLES (NV.1)',
+    shortName: 'BOCAL NV.1',
+    speedMult: 1.12,
+    gravityMult: 0.80,
+    dragMult: 0.86,
+    description: 'Bocal largo para vedação de boca. +12% força de sopro e -20% queda do dardo.',
+  },
+  2: {
+    level: 2,
+    name: 'BOCAL REFORÇADO (NV.2)',
+    shortName: 'BOCAL NV.2',
+    speedMult: 1.24,
+    gravityMult: 0.62,
+    dragMult: 0.72,
+    description: 'Câmara ergonômica selada com fita. +24% força de sopro e -38% queda do dardo.',
+  },
+  3: {
+    level: 3,
+    name: 'BOCAL ALTA PRESSÃO (NV.3)',
+    shortName: 'BOCAL NV.3',
+    speedMult: 1.38,
+    gravityMult: 0.44,
+    dragMult: 0.56,
+    description: 'Vedação máxima de pressão de sopro. +38% força e -56% queda em longas distâncias.',
+  },
+};
+
+export type GamePhase = 'menu' | 'playing' | 'crafting' | 'paused' | 'victory' | 'out_of_ammo';
+
+export type WeaponPosture = 'idle' | 'aiming' | 'reloading';
+
+export type CraftingStage = 'idle' | 'slicing' | 'folding' | 'flying_to_hud';
+
+export interface HudToast {
+  id: number;
+  text: string;
+  accent?: 'default' | 'gold' | 'cyan' | 'red';
+}
+
+export interface RadarBlip {
+  x: number;
+  z: number;
+  type: 'target' | 'crate' | 'weapon' | 'quiver' | 'ammo';
+}
+
+export interface RadarSnapshot {
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  cellSize: number;
+  grid: number[][];
+  blips: RadarBlip[];
+}
+
+export interface GameHudState {
+  phase: GamePhase;
+  weaponLevel: WeaponLevel;
+  unlockedWeapons: WeaponLevel[];
+  hasQuiver: boolean;
+  mouthpieceLevel: MouthpieceLevel;
+  loadedDarts: number;
+  chamberCapacity: number;
+  reserveDarts: number;
+  reserveMax: number;
+  paperSheets: number;
+  paperStrips: number;
+  craftingStage: CraftingStage;
+  craftingProgress: number; // 0..1
+  ammoPulseId: number;
+  posture: WeaponPosture;
+  aimProgress: number; // 0..1
+  reloadProgress: number; // 0..1
+  score: number;
+  targetsRemaining: number;
+  targetsTotal: number;
+  shotsFired: number;
+  shotsHit: number;
+  bullseyes: number;
+  elapsedSeconds: number;
+  recoverableDartsCount: number;
+  nearbyPrompt: string | null;
+  nearbyPromptTone: 'default' | 'better' | 'worse' | 'item' | 'crate';
+  hintText: string | null;
+  hitMarker: 'none' | 'hit' | 'bullseye';
+  toast: HudToast | null;
+  muted: boolean;
+  pointerLocked: boolean;
+  menuShowcaseWeapon: WeaponLevel;
+  mouseSensitivity: number;
+}

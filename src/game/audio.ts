@@ -1,0 +1,521 @@
+// Pure Web Audio API procedural sound effects synthesizer for PVC blowgun FPS
+
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private muted = false;
+
+  public setMuted(muted: boolean) {
+    this.muted = muted;
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public unlock() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const length = ctx.sampleRate * 1.2;
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  private ensureReady(): AudioContext | null {
+    if (this.muted) return null;
+    this.unlock();
+    return this.ctx;
+  }
+
+  /** Dry pneumatic blowgun puff ("PHWOOOT!") tuned to PVC pipe length */
+  public playBlow(isSniper: boolean, isDouble: boolean) {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Primary air burst through resonant PVC tube bandpass
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    const baseFreq = isSniper ? 980 : isDouble ? 1320 : 1450;
+    bandpass.frequency.setValueAtTime(baseFreq * 1.35, now);
+    bandpass.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, now + 0.14);
+    bandpass.Q.value = isSniper ? 3.2 : 2.4;
+
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 420;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(isSniper ? 0.62 : 0.52, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.065);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isSniper ? 0.2 : 0.15));
+
+    noise.connect(bandpass);
+    bandpass.connect(highpass);
+    highpass.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.24);
+
+    // 2. Crisp PVC muzzle "pop" transient as paper cone exits the 20mm bore
+    const popOsc = ctx.createOscillator();
+    popOsc.type = 'triangle';
+    popOsc.frequency.setValueAtTime(isSniper ? 310 : 390, now);
+    popOsc.frequency.exponentialRampToValueAtTime(115, now + 0.055);
+
+    const popGain = ctx.createGain();
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.32, now + 0.006);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+
+    popOsc.connect(popGain);
+    popGain.connect(ctx.destination);
+    popOsc.start(now);
+    popOsc.stop(now + 0.07);
+  }
+
+  /** Hollow empty tube puff when blowing without a dart */
+  public playDryBlow() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(860, now);
+    filter.Q.value = 4.0;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.16);
+  }
+
+  /** Paper cone sliding into PVC breech + light seating click */
+  public playReloadInsert() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // Paper rustle slide
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.frequency.linearRampToValueAtTime(3400, now + 0.18);
+    filter.Q.value = 1.8;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.23);
+
+    // PVC tap seat at end of slide
+    const tap = ctx.createOscillator();
+    tap.type = 'sine';
+    tap.frequency.setValueAtTime(520, now + 0.18);
+    tap.frequency.exponentialRampToValueAtTime(240, now + 0.23);
+
+    const tapGain = ctx.createGain();
+    tapGain.gain.setValueAtTime(0.001, now + 0.18);
+    tapGain.gain.linearRampToValueAtTime(0.18, now + 0.185);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+    tap.connect(tapGain);
+    tapGain.connect(ctx.destination);
+    tap.start(now + 0.18);
+    tap.stop(now + 0.25);
+  }
+
+  /** Target impact: cardboard/wood thwack + crisp chime */
+  public playTargetHit(isBullseye: boolean) {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Paper/wood thwack
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isBullseye ? 230 : 185, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
+
+    const thwackGain = ctx.createGain();
+    thwackGain.gain.setValueAtTime(0.38, now);
+    thwackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+    osc.connect(thwackGain);
+    thwackGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
+
+    // 2. Paper puncture snap
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 1800;
+    hp.Q.value = 1.2;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.26, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+    noise.connect(hp);
+    hp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.07);
+
+    // 3. Score confirmation chime
+    const notes = isBullseye ? [659.25, 880, 1174.66] : [523.25, 659.25];
+    notes.forEach((freq, idx) => {
+      const bell = ctx.createOscillator();
+      bell.type = 'sine';
+      const t = now + idx * 0.045;
+      bell.frequency.setValueAtTime(freq, t);
+
+      const bGain = ctx.createGain();
+      bGain.gain.setValueAtTime(0.001, t);
+      bGain.gain.linearRampToValueAtTime(isBullseye ? 0.16 : 0.11, t + 0.01);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+      bell.connect(bGain);
+      bGain.connect(ctx.destination);
+      bell.start(t);
+      bell.stop(t + 0.26);
+    });
+  }
+
+  /** Soft paper cone tap on stone wall/floor */
+  public playWallThud() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1200;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+    noise.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.055);
+  }
+
+  /** Weapon, Porta-Dardos, or dart recovery sound */
+  public playPickup(kind: 'weapon' | 'quiver' | 'dart') {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const freqs =
+      kind === 'weapon'
+        ? [392, 523.25, 659.25, 783.99]
+        : kind === 'quiver'
+          ? [440, 587.33, 880]
+          : [587.33, 740];
+
+    freqs.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = kind === 'dart' ? 'sine' : 'triangle';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(f, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(kind === 'dart' ? 0.09 : 0.14, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
+  /** Subtle stone footstep */
+  public playFootstep() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 480 + Math.random() * 140;
+    bp.Q.value = 1.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.045, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.075);
+  }
+
+  /** Subtle PVC lift rustle when aiming */
+  public playAimShift() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1100, now);
+    bp.frequency.linearRampToValueAtTime(1750, now + 0.09);
+    bp.Q.value = 2.0;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.04, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.11);
+  }
+
+  /** Crisp paper sheet pickup / placement rustle */
+  public playPaperRustle() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, now);
+    bp.frequency.exponentialRampToValueAtTime(3800, now + 0.14);
+    bp.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.19);
+  }
+
+  /** Clean horizontal paper slice/tear sound */
+  public playPaperCut() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(3100, now);
+    hp.frequency.linearRampToValueAtTime(5200, now + 0.13);
+    hp.Q.value = 2.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+    noise.connect(hp);
+    hp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.16);
+  }
+
+  /** Hands rolling and folding a strip into a paper cone dart */
+  public playPaperFold() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.17;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1750 + i * 480, t);
+      bp.frequency.linearRampToValueAtTime(2900 + i * 350, t + 0.12);
+      bp.Q.value = 1.9;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.13, t + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+
+      noise.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.15);
+    }
+  }
+
+  /** Soft upward whoosh + chime when crafted dart flies to ammo HUD */
+  public playCraftComplete() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const notes = [587.33, 880];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const t = now + idx * 0.06;
+      osc.frequency.setValueAtTime(f, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  /** Subtle athletic jump push-off sound */
+  public playJump() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+    bp.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.08, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.11);
+  }
+
+  /** Tactile wet saliva-seal / lick-across-paper sound when sealing the rolled dart seam */
+  public playDartLickSeal() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Soft wet sweeping brush along the paper edge (saliva moistening texture)
+    const wetNoise = ctx.createBufferSource();
+    wetNoise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(780, now);
+    bp.frequency.exponentialRampToValueAtTime(2450, now + 0.14);
+    bp.frequency.exponentialRampToValueAtTime(1150, now + 0.28);
+    bp.Q.value = 3.2;
+
+    const wetGain = ctx.createGain();
+    wetGain.gain.setValueAtTime(0.001, now);
+    wetGain.gain.linearRampToValueAtTime(0.14, now + 0.045);
+    wetGain.gain.linearRampToValueAtTime(0.11, now + 0.19);
+    wetGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+
+    wetNoise.connect(bp);
+    bp.connect(wetGain);
+    wetGain.connect(ctx.destination);
+    wetNoise.start(now);
+    wetNoise.stop(now + 0.32);
+
+    // 2. Subtle wet saliva pop / lip-seal formants for unmistakable realism
+    const formants: [number, number, number, number][] = [
+      [0.02, 460, 1080, 0.055],
+      [0.14, 920, 480, 0.048],
+      [0.22, 620, 1180, 0.036],
+    ];
+    formants.forEach(([delay, fStart, fEnd, peak]) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const t = now + delay;
+      osc.frequency.setValueAtTime(fStart, t);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.065);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.072);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.08);
+    });
+  }
+}

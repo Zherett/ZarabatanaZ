@@ -1,0 +1,6 @@
+{
+  "name": "Zarabatana PVC 3D",
+  "description": "Jogo FPS 3D de tiro com zarabatana de cano PVC, 6 níveis de armas improvisadas, dardos de papel e labirinto com alvos flutuantes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
