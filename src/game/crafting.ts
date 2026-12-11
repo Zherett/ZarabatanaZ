@@ -213,14 +213,15 @@ export class CraftingBenchRig {
   }
 
   private setScissorsJawOpen(angleRad: number) {
-    this.scissorsJawA.rotation.z = angleRad;
-    this.scissorsJawB.rotation.z = -angleRad;
+    // jawA (side=+1) rotates clockwise (-angleRad) so both blade (+X) and finger loop (-X) open outward cleanly
+    this.scissorsJawA.rotation.z = -angleRad;
+    this.scissorsJawB.rotation.z = angleRad;
   }
 
   private setScissorsRestPose() {
-    this.scissorsProp.position.set(0.155, 0.015, 0.006);
+    this.scissorsProp.position.set(0.165, 0.015, 0.006);
     this.scissorsProp.rotation.set(0, 0, 0.44);
-    this.setScissorsJawOpen(0.14);
+    this.setScissorsJawOpen(0.11);
   }
 
   public getStackHitTargets(): THREE.Object3D[] {
@@ -293,10 +294,12 @@ export class CraftingBenchRig {
       // Sheet vertical center layout: 4 horizontal strips stacked vertically to form an upright A4 sheet
       const baseStripY = (idx: number) => (1.5 - idx) * STRIP_H + 0.02;
 
-      const scissorRestX = 0.155;
+      const scissorRestX = 0.165;
       const scissorRestY = 0.015;
       const scissorRestZ = 0.006;
       const scissorRestRotZ = 0.44;
+      const cutStartX = STRIP_W * 0.5 + 0.068;
+      const cutEndX = -STRIP_W * 0.5 + 0.015;
       const firstCutY = baseStripY(0) - STRIP_H * 0.5;
 
       if (progress < 0.16) {
@@ -317,101 +320,101 @@ export class CraftingBenchRig {
 
         // Left hand moves in to steady the left border of the vertical sheet
         this.leftHand.position.set(
-          THREE.MathUtils.lerp(restLeftX, -0.128, ease),
+          THREE.MathUtils.lerp(restLeftX, -0.132, ease),
           THREE.MathUtils.lerp(restLeftY, 0.025, ease),
           THREE.MathUtils.lerp(restLeftZ, 0.032, ease),
         );
         this.leftHand.rotation.set(0.35, 0.18, -0.22);
 
-        // Right hand grabs scissors off crate (t: 0..0.45) then lifts & aligns open blades to the right edge of Cut #1 (t: 0.45..1)
-        if (t < 0.45) {
-          const grabT = t / 0.45;
+        // Right hand grabs scissors off crate (t: 0..0.42) then lifts & aligns open blades to the right edge of Cut #1
+        if (t < 0.42) {
+          const grabT = t / 0.42;
           const grabEase = grabT * grabT * (3 - 2 * grabT);
           this.setScissorsRestPose();
           this.rightHand.position.set(
-            THREE.MathUtils.lerp(restRightX, scissorRestX + 0.03, grabEase),
-            THREE.MathUtils.lerp(restRightY, scissorRestY - 0.04, grabEase),
-            THREE.MathUtils.lerp(restRightZ, 0.034, grabEase),
+            THREE.MathUtils.lerp(restRightX, scissorRestX + 0.032, grabEase),
+            THREE.MathUtils.lerp(restRightY, scissorRestY - 0.038, grabEase),
+            THREE.MathUtils.lerp(restRightZ, 0.032, grabEase),
           );
-          this.rightHand.rotation.set(0.45, -0.3, 0.38);
+          this.rightHand.rotation.set(0.42, -0.28, 0.36);
         } else {
-          const liftT = (t - 0.45) / 0.55;
+          const liftT = (t - 0.42) / 0.58;
           const liftEase = liftT * liftT * (3 - 2 * liftT);
-          const scX = THREE.MathUtils.lerp(scissorRestX, STRIP_W * 0.5 + 0.024, liftEase);
+          const scX = THREE.MathUtils.lerp(scissorRestX, cutStartX, liftEase);
           const scY = THREE.MathUtils.lerp(scissorRestY, firstCutY, liftEase);
-          const scZ = THREE.MathUtils.lerp(scissorRestZ, 0.026, liftEase) + Math.sin(liftEase * Math.PI) * 0.028;
+          const scZ =
+            THREE.MathUtils.lerp(scissorRestZ, 0.018, liftEase) +
+            Math.sin(liftEase * Math.PI) * 0.024;
           this.scissorsProp.position.set(scX, scY, scZ);
           this.scissorsProp.rotation.set(
-            THREE.MathUtils.lerp(0, 0.16, liftEase),
-            THREE.MathUtils.lerp(0, -0.08, liftEase),
+            THREE.MathUtils.lerp(0, 0.06, liftEase),
+            0,
             THREE.MathUtils.lerp(scissorRestRotZ, Math.PI / 2, liftEase),
           );
-          this.setScissorsJawOpen(THREE.MathUtils.lerp(0.14, 0.34, liftEase));
+          this.setScissorsJawOpen(THREE.MathUtils.lerp(0.11, 0.30, liftEase));
 
-          // Right hand stays locked onto the scissor finger loops
-          this.rightHand.position.set(scX + 0.056, scY - 0.01, scZ + 0.02);
-          this.rightHand.rotation.set(0.42, -0.32, 0.52);
+          // Right hand stays smoothly locked onto the scissor finger loops
+          this.rightHand.position.set(scX + 0.056, scY - 0.008, scZ + 0.022);
+          this.rightHand.rotation.set(0.38, -0.26, 0.46);
         }
       } else if (progress < 0.72) {
-        // Phase 2: The scissors actively glide & snip horizontally right -> left across the paper for all 4 cuts!
+        // Phase 2: Strictly 3 smooth horizontal cuts dividing the vertical sheet into 4 strips!
+        // Cut 0: between strip 0 & 1 | Cut 1: between strip 1 & 2 | Cut 2: between strip 2 & 3
         const cutSpan = 0.72 - 0.16;
-        const cutNorm = (progress - 0.16) / cutSpan; // 0..1 across 4 cuts
-        const cutFloat = cutNorm * 4;
-        const cutIdx = Math.min(3, Math.floor(cutFloat));
-        const localT = cutFloat - cutIdx; // 0..1 within current horizontal cut
-
-        if (cutIdx !== this.lastCutSoundIndex) {
-          this.lastCutSoundIndex = cutIdx;
-          callbacks.onPlayCutSound();
-        }
+        const cutNorm = (progress - 0.16) / cutSpan; // 0..1 across 3 cuts
+        const cutFloat = cutNorm * 3;
+        const cutIdx = Math.min(2, Math.floor(cutFloat));
+        const localT = cutFloat - cutIdx; // 0..1 within current cut
 
         const cutYLevels = [
           baseStripY(0) - STRIP_H * 0.5,
           baseStripY(1) - STRIP_H * 0.5,
           baseStripY(2) - STRIP_H * 0.5,
-          baseStripY(3) - STRIP_H * 0.5,
         ];
         const activeCutY = cutYLevels[cutIdx];
         const prevCutY = cutIdx > 0 ? cutYLevels[cutIdx - 1] : activeCutY;
 
-        // Reposition scissors cleanly between cuts (0..0.16), then cut across the sheet (0.16..1.0)
-        const cutStartX = STRIP_W * 0.5 + 0.024;
-        const cutEndX = -STRIP_W * 0.5 + 0.008;
+        // Smooth, unhurried return arc between cuts (0..0.24), then crisp steady cut across the sheet (0.24..1.0)
         let scX = cutStartX;
         let scY = activeCutY;
-        let scZ = 0.024;
+        let scZ = 0.018;
         let cutFrac = 0;
-        let jawOpen = 0.34;
+        let jawOpen = 0.30;
         let snipSqueeze = 0;
 
-        if (cutIdx > 0 && localT < 0.16) {
-          const hopT = localT / 0.16;
+        if (cutIdx > 0 && localT < 0.24) {
+          const hopT = localT / 0.24;
           const hopEase = hopT * hopT * (3 - 2 * hopT);
           scX = THREE.MathUtils.lerp(cutEndX, cutStartX, hopEase);
           scY = THREE.MathUtils.lerp(prevCutY, activeCutY, hopEase);
-          scZ = 0.024 + Math.sin(hopEase * Math.PI) * 0.036;
-          jawOpen = THREE.MathUtils.lerp(0.1, 0.36, hopEase);
+          scZ = 0.018 + Math.sin(hopEase * Math.PI) * 0.032;
+          // Stay closed during lift, then open blades cleanly as approaching the right edge of the next cut
+          jawOpen = hopT < 0.55 ? 0.05 : THREE.MathUtils.lerp(0.05, 0.30, (hopT - 0.55) / 0.45);
           cutFrac = 0;
         } else {
-          const sliceT = cutIdx > 0 ? (localT - 0.16) / 0.84 : localT;
+          if (cutIdx !== this.lastCutSoundIndex) {
+            this.lastCutSoundIndex = cutIdx;
+            callbacks.onPlayCutSound();
+          }
+
+          const sliceT = cutIdx > 0 ? (localT - 0.24) / 0.76 : localT;
           cutFrac = THREE.MathUtils.clamp(sliceT, 0, 1);
           const sweepEase = cutFrac * cutFrac * (3 - 2 * cutFrac);
           scX = THREE.MathUtils.lerp(cutStartX, cutEndX, sweepEase);
           scY = activeCutY;
-          scZ = 0.021;
+          scZ = 0.015;
 
-          // Authentic 3-snip open/close scissor blade chomping as it advances across the paper!
-          const snipWave = Math.abs(Math.sin(cutFrac * Math.PI * 3));
-          jawOpen = THREE.MathUtils.lerp(0.04, 0.36, snipWave);
+          // Smooth open -> snip -> open -> final closing snip across the sheet (ends cleanly closed at 0.03)
+          const snipWave = Math.abs(Math.cos(cutFrac * Math.PI * 1.5));
+          jawOpen = THREE.MathUtils.lerp(0.03, 0.30, snipWave);
           snipSqueeze = 1 - snipWave;
         }
 
-        // Strict per-cut separation: a boundary ONLY separates AFTER the scissors actually pass through THAT cut!
+        // Strict per-cut separation: a boundary ONLY separates AFTER the scissors pass through THAT cut!
         const GAP_SIZE = 0.017;
         const cutGapProgress = (boundaryIdx: number): number => {
           if (cutIdx > boundaryIdx) return 1;
           if (cutIdx < boundaryIdx) return 0;
-          // Begin parting gently only after scissors finish 62% across this cut
           const partT = THREE.MathUtils.clamp((cutFrac - 0.62) / 0.38, 0, 1);
           return partT * partT * (3 - 2 * partT);
         };
@@ -420,7 +423,7 @@ export class CraftingBenchRig {
         const gap12 = cutGapProgress(1) * GAP_SIZE; // Between strip 1 and strip 2
         const gap23 = cutGapProgress(2) * GAP_SIZE; // Between strip 2 and strip 3
 
-        // Uncut strips below the current cut remain anchored & 100% seamlessly fused; cut strips shift upward cleanly
+        // Uncut strips below the active cut stay anchored & 100% seamlessly fused; cut strips above shift cleanly upward
         const stripYOffsets = [
           gap01 + gap12 + gap23,
           gap12 + gap23,
@@ -431,12 +434,12 @@ export class CraftingBenchRig {
           gap01 > 0.002,
           gap12 > 0.002,
           gap23 > 0.002,
-          cutIdx === 3 && cutFrac > 0.65,
+          gap23 > 0.002,
         ];
 
         for (let i = 0; i < 4; i++) {
           const subtlePaperFlex =
-            i === cutIdx && cutFrac > 0 ? Math.sin(cutFrac * Math.PI * 3) * 0.0024 : 0;
+            i === cutIdx && cutFrac > 0 ? Math.sin(cutFrac * Math.PI * 2) * 0.002 : 0;
 
           this.sliceStrips[i].visible = true;
           this.sliceStrips[i].position.set(
@@ -450,26 +453,26 @@ export class CraftingBenchRig {
           this.sliceBackings[i].visible = stripSeparated[i];
         }
 
-        // Position articulated scissors actively cutting along the exact uncut horizontal line
+        // Keep articulated scissors flat & aligned straight along the horizontal cut line
         this.scissorsProp.position.set(scX, scY, scZ);
-        this.scissorsProp.rotation.set(0.16 + snipSqueeze * 0.05, -0.08, Math.PI / 2);
+        this.scissorsProp.rotation.set(0.06, 0, Math.PI / 2);
         this.setScissorsJawOpen(jawOpen);
 
-        // Luminous slice seam tracing directly behind the cutting blades from right edge -> current scissor pivot
+        // Luminous slice seam tracing directly behind the cutting blades from right edge -> current cut tip
         const cutSeamCenterX = THREE.MathUtils.lerp(STRIP_W * 0.5, 0, cutFrac);
         this.cutLineMesh.position.set(cutSeamCenterX, activeCutY, 0.012);
         this.cutLineMesh.scale.set(Math.max(0.02, cutFrac), 1, 1);
         this.cutLineMat.opacity = cutFrac > 0.02 ? Math.sin(cutFrac * Math.PI) * 0.85 : 0;
 
         // Left hand steadies the left border of the vertical sheet near the active cut
-        this.leftHand.position.set(-0.132, activeCutY * 0.35 + 0.025, 0.032);
+        this.leftHand.position.set(-0.136, activeCutY * 0.35 + 0.025, 0.032);
         this.leftHand.rotation.set(0.35, 0.2, -0.25);
 
-        // Right hand grips the scissor handles & subtly squeezes in rhythm with every blade snip!
-        this.rightHand.position.set(scX + 0.056, scY - 0.01, scZ + 0.022);
-        this.rightHand.rotation.set(0.42 + snipSqueeze * 0.14, -0.32, 0.52 - snipSqueeze * 0.08);
+        // Right hand grips the scissor handles & gently squeezes in sync with the blades!
+        this.rightHand.position.set(scX + 0.056, scY - 0.008, scZ + 0.022);
+        this.rightHand.rotation.set(0.38 + snipSqueeze * 0.1, -0.26, 0.46 - snipSqueeze * 0.06);
       } else {
-        // Phase 3 (0.72 -> 1.00): Place scissors neatly back down on the crate, then sweep & stack the 4 strips vertically!
+        // Phase 3 (0.72 -> 1.00): Place scissors neatly back down from Cut #3 onto the crate, then stack the 4 strips!
         this.cutLineMat.opacity = 0;
         const phase3Norm = (progress - 0.72) / 0.28; // 0..1
         const finalStripOffsets = [0.051, 0.034, 0.017, 0];
@@ -478,18 +481,19 @@ export class CraftingBenchRig {
         if (phase3Norm < 0.34) {
           const putT = phase3Norm / 0.34;
           const putEase = putT * putT * (3 - 2 * putT);
-          const lastCutY = baseStripY(3) - STRIP_H * 0.5;
-          const scX = THREE.MathUtils.lerp(-STRIP_W * 0.5 + 0.008, scissorRestX, putEase);
+          const lastCutY = baseStripY(2) - STRIP_H * 0.5;
+          const scX = THREE.MathUtils.lerp(cutEndX, scissorRestX, putEase);
           const scY = THREE.MathUtils.lerp(lastCutY, scissorRestY, putEase);
           const scZ =
-            THREE.MathUtils.lerp(0.024, scissorRestZ, putEase) + Math.sin(putEase * Math.PI) * 0.035;
+            THREE.MathUtils.lerp(0.018, scissorRestZ, putEase) +
+            Math.sin(putEase * Math.PI) * 0.032;
           this.scissorsProp.position.set(scX, scY, scZ);
           this.scissorsProp.rotation.set(
-            THREE.MathUtils.lerp(0.16, 0, putEase),
-            THREE.MathUtils.lerp(-0.08, 0, putEase),
+            THREE.MathUtils.lerp(0.06, 0, putEase),
+            0,
             THREE.MathUtils.lerp(Math.PI / 2, scissorRestRotZ, putEase),
           );
-          this.setScissorsJawOpen(THREE.MathUtils.lerp(0.06, 0.14, putEase));
+          this.setScissorsJawOpen(THREE.MathUtils.lerp(0.04, 0.11, putEase));
 
           // Keep the 4 cleanly separated strips resting while scissors are set down
           for (let i = 0; i < 4; i++) {
