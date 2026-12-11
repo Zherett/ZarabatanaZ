@@ -1,19 +1,19 @@
 import React from 'react';
-import { WeaponLevel } from '../game/types';
+import { AmmoHolderKind, WeaponLevel } from '../game/types';
 
 interface WeaponSilhouetteProps {
   level: WeaponLevel;
-  hasQuiver?: boolean;
+  ammoHolder?: AmmoHolderKind;
   className?: string;
 }
 
 /**
  * Flat white vector weapon silhouettes (80-85% white, no gradients or textures)
- * representing all 6 PVC blowgun progression tiers + optional attached Porta-Dardos.
+ * representing all 6 PVC blowgun progression tiers + optional Porta-Dardos (+3) or Tambor (+6).
  */
 export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
   level,
-  hasQuiver = false,
+  ammoHolder = 'none',
   className = 'w-44 h-12',
 }) => {
   const isSniper = level === 6;
@@ -98,14 +98,26 @@ export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
         </>
       )}
 
-      {/* Side Porta-Dardos indicator attached mid-barrel */}
-      {hasQuiver && (
+      {/* Side Porta-Dardos (+3) or Improvised Revolver Drum (+6) attached mid-barrel */}
+      {ammoHolder === 'quiver' && (
         <g opacity="0.88">
-          <rect x="88" y="29.5" width="24" height="5" rx="1" fill="currentColor" />
-          <polygon points="90,34.5 92,43 94,34.5" fill="currentColor" />
-          <polygon points="96,34.5 98,43 100,34.5" fill="currentColor" />
-          <polygon points="102,34.5 104,43 106,34.5" fill="currentColor" />
-          <polygon points="108,34.5 110,43 112,34.5" fill="currentColor" />
+          <rect x="90" y="29.5" width="20" height="5" rx="1" fill="currentColor" />
+          <polygon points="92,34.5 94,43 96,34.5" fill="currentColor" />
+          <polygon points="98,34.5 100,43 102,34.5" fill="currentColor" />
+          <polygon points="104,34.5 106,43 108,34.5" fill="currentColor" />
+        </g>
+      )}
+      {ammoHolder === 'drum' && (
+        <g opacity="0.92">
+          <rect x="94" y="28.5" width="12" height="4" rx="0.8" fill="currentColor" />
+          <circle cx="100" cy="40.5" r="9.5" stroke="currentColor" strokeWidth="2.2" fill="none" />
+          <circle cx="100" cy="40.5" r="2.1" fill="currentColor" />
+          <circle cx="100" cy="34.5" r="1.7" fill="currentColor" />
+          <circle cx="105.2" cy="37.5" r="1.7" fill="currentColor" />
+          <circle cx="105.2" cy="43.5" r="1.7" fill="currentColor" />
+          <circle cx="100" cy="46.5" r="1.7" fill="currentColor" />
+          <circle cx="94.8" cy="43.5" r="1.7" fill="currentColor" />
+          <circle cx="94.8" cy="37.5" r="1.7" fill="currentColor" />
         </g>
       )}
     </svg>

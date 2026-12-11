@@ -5,7 +5,7 @@ import { buildSingleHand, createPaperDartMesh, WeaponMaterials } from './weapons
 const STACK_BASE_X = 0.21;
 const STACK_BASE_Y = -0.095;
 const STACK_BASE_Z = 0.008;
-const MAX_VISIBLE_STACK = 16;
+const MAX_VISIBLE_STACK = 28;
 
 const STRIP_W = 0.21;
 const STRIP_H = 0.064;
@@ -133,14 +133,14 @@ export class CraftingBenchRig {
       border.position.z = -0.0012;
       holder.add(sheet, border);
 
-      // Slight organic hand-stacked offset
-      const jitterX = Math.sin(i * 2.7) * 0.0032;
-      const jitterY = Math.cos(i * 1.9) * 0.0025;
+      // Slight organic hand-stacked offset (compressed slightly so even 28 strips fit neatly)
+      const jitterX = Math.sin(i * 2.7) * 0.0028;
+      const jitterY = Math.cos(i * 1.9) * 0.0022;
       const jitterRot = Math.sin(i * 3.1) * 0.032;
       holder.position.set(
-        STACK_BASE_X + jitterX + i * 0.0008,
-        STACK_BASE_Y + jitterY + i * 0.0014,
-        STACK_BASE_Z + i * 0.0034,
+        STACK_BASE_X + jitterX + i * 0.0005,
+        STACK_BASE_Y + jitterY + i * 0.0009,
+        STACK_BASE_Z + i * 0.0022,
       );
       holder.rotation.set(0, 0, jitterRot);
       holder.visible = false;
@@ -259,7 +259,7 @@ export class CraftingBenchRig {
       const topIdx = Math.min(MAX_VISIBLE_STACK, savedStripsCount) - 1;
       const topMesh = this.stackMeshes[topIdx];
       topMesh.position.z =
-        STACK_BASE_Z + topIdx * 0.0034 + 0.004 + Math.sin(this.idleTime * 3.8) * 0.0025;
+        STACK_BASE_Z + topIdx * 0.0022 + 0.004 + Math.sin(this.idleTime * 3.8) * 0.0025;
     }
 
     // Default resting hand positions flanking the wooden crate workspace
@@ -528,9 +528,9 @@ export class CraftingBenchRig {
             const startZ = 0.0072;
 
             const stackIndex = Math.min(MAX_VISIBLE_STACK - 1, savedStripsCount + i);
-            const endX = STACK_BASE_X + stackIndex * 0.0008;
-            const endY = STACK_BASE_Y + stackIndex * 0.0014;
-            const endZ = STACK_BASE_Z + stackIndex * 0.0034;
+            const endX = STACK_BASE_X + stackIndex * 0.0005;
+            const endY = STACK_BASE_Y + stackIndex * 0.0009;
+            const endZ = STACK_BASE_Z + stackIndex * 0.0022;
 
             const arcZ = Math.sin(ease * Math.PI) * 0.055;
             this.sliceStrips[i].visible = true;

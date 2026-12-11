@@ -297,7 +297,7 @@ function generateFloorTextures(maxAniso: number): { map: THREE.CanvasTexture; bu
   };
 }
 
-/** Clean seamless poured concrete floor texture + subtle troweled bump (ZERO ceramic tile lines — Modo Livre) */
+/** Weathered, aged & slightly cracked poured concrete floor texture + bump (seamless, ZERO tile lines — Modo Livre) */
 function generateConcreteFloorTextures(maxAniso: number): {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
@@ -307,52 +307,245 @@ function generateConcreteFloorTextures(maxAniso: number): {
   const [bc, bctx] = createCanvas(size, size);
   const rand = seededRand(6129);
 
-  // Clean smooth matte cement grey
-  ctx.fillStyle = '#aeb0ad';
-  ctx.fillRect(0, 0, size, size);
-  bctx.fillStyle = '#808080';
-  bctx.fillRect(0, 0, size, size);
-
-  // Soft seamless troweled cement cloud variations (wrapped cleanly across edges)
-  for (let i = 0; i < 75; i++) {
-    const cx = rand() * size;
-    const cy = rand() * size;
-    const r = 28 + rand() * 72;
-    const light = rand() > 0.5;
-    const col = light ? 'rgba(222, 224, 220, 0.11)' : 'rgba(116, 118, 114, 0.11)';
-
+  // Helper to draw across periodic 3x3 wrap offsets so texture tiles seamlessly with zero seams
+  const wrapDraw = (drawFn: (ox: number, oy: number) => void) => {
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
-        const px = cx + ox;
-        const py = cy + oy;
-        if (px + r < 0 || px - r > size || py + r < 0 || py - r > size) continue;
-        const grad = ctx.createRadialGradient(px, py, r * 0.1, px, py, r);
-        grad.addColorStop(0, col);
-        grad.addColorStop(1, 'rgba(174, 176, 173, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
+        drawFn(ox, oy);
       }
+    }
+  };
+
+  // Base aged matte concrete grey (slightly warmer weathered tone)
+  ctx.fillStyle = '#9c9e9a';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#9a9a9a';
+  bctx.fillRect(0, 0, size, size);
+
+  // 1. Large weathered tonal patches (damp/aged dark spots & dusty pale efflorescence)
+  for (let i = 0; i < 64; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const r = 34 + rand() * 88;
+    const kind = rand();
+    const col =
+      kind < 0.45
+        ? `rgba(74, 73, 68, ${0.14 + rand() * 0.14})` // aged grime / damp stain
+        : kind < 0.8
+          ? `rgba(214, 214, 208, ${0.13 + rand() * 0.14})` // dusty light cement wear
+          : `rgba(128, 118, 102, ${0.1 + rand() * 0.1})`; // subtle warm earthy age stain
+
+    wrapDraw((ox, oy) => {
+      const px = cx + ox;
+      const py = cy + oy;
+      if (px + r < 0 || px - r > size || py + r < 0 || py - r > size) return;
+      const grad = ctx.createRadialGradient(px, py, r * 0.08, px, py, r);
+      grad.addColorStop(0, col);
+      grad.addColorStop(1, 'rgba(156, 158, 154, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Matching subtle undulation in bump map
+    const bTone = kind < 0.45 ? 128 : 172;
+    wrapDraw((ox, oy) => {
+      const px = cx + ox;
+      const py = cy + oy;
+      if (px + r < 0 || px - r > size || py + r < 0 || py - r > size) return;
+      const bGrad = bctx.createRadialGradient(px, py, r * 0.1, px, py, r);
+      bGrad.addColorStop(0, `rgba(${bTone},${bTone},${bTone}, 0.25)`);
+      bGrad.addColorStop(1, 'rgba(154,154,154, 0)');
+      bctx.fillStyle = bGrad;
+      bctx.beginPath();
+      bctx.arc(px, py, r, 0, Math.PI * 2);
+      bctx.fill();
+    });
+  }
+
+  // 2. Subtle trowel streaks & surface scuff marks
+  for (let i = 0; i < 42; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const ang = rand() * Math.PI * 2;
+    const len = 36 + rand() * 95;
+    const ex = sx + Math.cos(ang) * len;
+    const ey = sy + Math.sin(ang) * len;
+    const light = rand() > 0.5;
+
+    wrapDraw((ox, oy) => {
+      ctx.strokeStyle = light ? 'rgba(225, 226, 220, 0.12)' : 'rgba(62, 63, 60, 0.13)';
+      ctx.lineWidth = 3 + rand() * 8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx + ox, sy + oy);
+      ctx.lineTo(ex + ox, ey + oy);
+      ctx.stroke();
+    });
+  }
+
+  // 3. Chipped / spalled broken concrete patches exposing darker rough gravel aggregate underneath
+  for (let p = 0; p < 11; p++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const baseR = 9 + rand() * 19;
+    const verts = 7 + Math.floor(rand() * 5);
+    const pts: { x: number; y: number }[] = [];
+    for (let v = 0; v < verts; v++) {
+      const a = (v / verts) * Math.PI * 2;
+      const rad = baseR * (0.58 + rand() * 0.58);
+      pts.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad });
+    }
+
+    const drawPoly = (targetCtx: CanvasRenderingContext2D, ox: number, oy: number) => {
+      targetCtx.beginPath();
+      pts.forEach((pt, idx) => {
+        if (idx === 0) targetCtx.moveTo(pt.x + ox, pt.y + oy);
+        else targetCtx.lineTo(pt.x + ox, pt.y + oy);
+      });
+      targetCtx.closePath();
+    };
+
+    wrapDraw((ox, oy) => {
+      // Pale worn rim edge around chipped concrete
+      drawPoly(ctx, ox, oy);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(218, 218, 212, 0.45)';
+      ctx.stroke();
+
+      // Darker recessed aggregate core
+      ctx.fillStyle = 'rgba(84, 83, 79, 0.72)';
+      ctx.fill();
+
+      // Recessed depression in bump map
+      drawPoly(bctx, ox, oy);
+      bctx.fillStyle = '#484848';
+      bctx.fill();
+    });
+
+    // Tiny exposed gravel pebbles inside the broken patch
+    for (let g = 0; g < 16; g++) {
+      const gx = cx + (rand() - 0.5) * baseR * 1.1;
+      const gy = cy + (rand() - 0.5) * baseR * 1.1;
+      const gr = 1.2 + rand() * 2.4;
+      const shade = 65 + Math.floor(rand() * 75);
+      wrapDraw((ox, oy) => {
+        ctx.fillStyle = `rgba(${shade},${shade - 2},${shade - 5}, 0.75)`;
+        ctx.beginPath();
+        ctx.arc(gx + ox, gy + oy, gr, 0, Math.PI * 2);
+        ctx.fill();
+
+        bctx.fillStyle = `rgb(${115 + Math.floor(rand() * 55)},${115 + Math.floor(rand() * 55)},${115 + Math.floor(rand() * 55)})`;
+        bctx.beginPath();
+        bctx.arc(gx + ox, gy + oy, gr, 0, Math.PI * 2);
+        bctx.fill();
+      });
     }
   }
 
-  // Fine mineral sand micro-speckle for authentic clean poured concrete
-  for (let i = 0; i < 4200; i++) {
+  // 4. Branching weathered stress cracks across the poured concrete slab
+  const drawCrack = (
+    startX: number,
+    startY: number,
+    angle: number,
+    segments: number,
+    width: number,
+    depth: number,
+  ) => {
+    let x = startX;
+    let y = startY;
+    let a = angle;
+    const poly: { x: number; y: number }[] = [{ x, y }];
+
+    for (let s = 0; s < segments; s++) {
+      a += (rand() - 0.5) * 0.85;
+      const step = 9 + rand() * 16;
+      x += Math.cos(a) * step;
+      y += Math.sin(a) * step;
+      poly.push({ x, y });
+
+      if (depth === 0 && s > 1 && s < segments - 1 && rand() < 0.34) {
+        const branchSign = rand() > 0.5 ? 1 : -1;
+        drawCrack(x, y, a + branchSign * (0.45 + rand() * 0.55), 3 + Math.floor(rand() * 4), width * 0.62, 1);
+      }
+    }
+
+    wrapDraw((ox, oy) => {
+      // Subtle pale chipped highlight along one side of the crack
+      ctx.strokeStyle = 'rgba(212, 212, 206, 0.28)';
+      ctx.lineWidth = width + 1.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      poly.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x + ox + 1, pt.y + oy + 1);
+        else ctx.lineTo(pt.x + ox + 1, pt.y + oy + 1);
+      });
+      ctx.stroke();
+
+      // Dark fissure core
+      ctx.strokeStyle = `rgba(38, 39, 36, ${depth === 0 ? 0.68 : 0.48})`;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      poly.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x + ox, pt.y + oy);
+        else ctx.lineTo(pt.x + ox, pt.y + oy);
+      });
+      ctx.stroke();
+
+      // Deep dark groove on bump map
+      bctx.strokeStyle = depth === 0 ? '#181818' : '#323232';
+      bctx.lineWidth = width + 0.8;
+      bctx.lineCap = 'round';
+      bctx.lineJoin = 'round';
+      bctx.beginPath();
+      poly.forEach((pt, idx) => {
+        if (idx === 0) bctx.moveTo(pt.x + ox, pt.y + oy);
+        else bctx.lineTo(pt.x + ox, pt.y + oy);
+      });
+      bctx.stroke();
+    });
+  };
+
+  for (let k = 0; k < 10; k++) {
+    drawCrack(rand() * size, rand() * size, rand() * Math.PI * 2, 7 + Math.floor(rand() * 7), 1.4 + rand() * 1.3, 0);
+  }
+
+  // 5. Coarse sand grain, aggregate mineral flecks & tiny surface pitting
+  for (let i = 0; i < 8500; i++) {
     const nx = rand() * size;
     const ny = rand() * size;
-    const a = 0.03 + rand() * 0.045;
-    ctx.fillStyle = rand() > 0.5 ? `rgba(60, 62, 58, ${a})` : `rgba(242, 244, 240, ${a})`;
-    ctx.fillRect(nx, ny, 2, 2);
+    const sz = rand() < 0.82 ? 2 : 3;
+    const dark = rand() > 0.45;
+    const a = 0.06 + rand() * 0.13;
+    ctx.fillStyle = dark ? `rgba(42, 43, 40, ${a})` : `rgba(236, 238, 232, ${a * 0.9})`;
+    ctx.fillRect(nx, ny, sz, sz);
 
-    const bVal = 114 + Math.floor(rand() * 28);
+    const bVal = dark ? 92 + Math.floor(rand() * 44) : 162 + Math.floor(rand() * 52);
     bctx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
-    bctx.fillRect(nx, ny, 2, 2);
+    bctx.fillRect(nx, ny, sz, sz);
+  }
+
+  // 6. Occasional dark micro-pits (air bubbles in poured concrete)
+  for (let i = 0; i < 160; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const pr = 0.9 + rand() * 1.8;
+    ctx.fillStyle = 'rgba(34, 35, 33, 0.42)';
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+
+    bctx.fillStyle = '#2c2c2c';
+    bctx.beginPath();
+    bctx.arc(px, py, pr, 0, Math.PI * 2);
+    bctx.fill();
   }
 
   return {
-    map: configureTexture(c, true, maxAniso, 12, 12),
-    bump: configureTexture(bc, false, maxAniso, 12, 12),
+    map: configureTexture(c, true, maxAniso, 11, 11),
+    bump: configureTexture(bc, false, maxAniso, 11, 11),
   };
 }
 
@@ -507,23 +700,31 @@ function generateCrateTexture(maxAniso: number): THREE.CanvasTexture {
   return configureTexture(c, true, maxAniso, 1, 1);
 }
 
-/** Darker rich walnut/oak plank texture for loot supply chests ("Baús") */
+/** Clean horizontal walnut/oak wood plank texture for hollow loot supply chests ("Baús") */
 function generateChestTexture(maxAniso: number): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(256, 256);
-  ctx.fillStyle = '#5e3b1f';
+  const rand = seededRand(3391);
+  ctx.fillStyle = '#7c4d2b';
   ctx.fillRect(0, 0, 256, 256);
 
-  for (let y = 0; y < 256; y += 32) {
-    ctx.fillStyle = y % 64 === 0 ? '#694324' : '#57361c';
-    ctx.fillRect(0, y, 256, 30);
-    ctx.fillStyle = '#2d1a0c';
-    ctx.fillRect(0, y + 30, 256, 2);
-  }
+  const plankShades = ['#8b5630', '#794926', '#975f37', '#6f4222', '#87532e', '#754625'];
+  const plankH = 42;
+  for (let i = 0; i < 7; i++) {
+    const y = i * plankH;
+    ctx.fillStyle = plankShades[i % plankShades.length];
+    ctx.fillRect(0, y, 256, plankH - 3);
 
-  // Dark iron reinforcement edges
-  ctx.strokeStyle = '#2c2f34';
-  ctx.lineWidth = 16;
-  ctx.strokeRect(8, 8, 240, 240);
+    // Subtle horizontal wood grain streaks
+    for (let g = 0; g < 8; g++) {
+      const gy = y + 3 + rand() * (plankH - 9);
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 224, 185, 0.07)' : 'rgba(38, 18, 6, 0.11)';
+      ctx.fillRect(0, gy, 256, 1.5 + rand() * 2);
+    }
+
+    // Crisp dark plank groove seam
+    ctx.fillStyle = '#331c0d';
+    ctx.fillRect(0, y + plankH - 3, 256, 3);
+  }
 
   return configureTexture(c, true, maxAniso, 1, 1);
 }

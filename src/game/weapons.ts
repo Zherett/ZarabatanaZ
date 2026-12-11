@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './textures';
-import { MouthpieceLevel, WEAPON_SPECS, WeaponLevel } from './types';
+import { AmmoHolderKind, MouthpieceLevel, WEAPON_SPECS, WeaponLevel } from './types';
 
 export interface WeaponMaterials {
   pvc: THREE.MeshStandardMaterial;
@@ -17,6 +17,9 @@ export interface WeaponMaterials {
   mouthpieceTrim1: THREE.MeshStandardMaterial;
   mouthpieceTrim2: THREE.MeshStandardMaterial;
   mouthpieceTrim3: THREE.MeshStandardMaterial;
+  bagFabric: THREE.MeshStandardMaterial;
+  bagPocket: THREE.MeshStandardMaterial;
+  bagBuckle: THREE.MeshStandardMaterial;
   dispose: () => void;
 }
 
@@ -130,6 +133,24 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     metalness: 0.65,
   });
 
+  const bagFabric = new THREE.MeshStandardMaterial({
+    color: 0x4b5c3e,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+
+  const bagPocket = new THREE.MeshStandardMaterial({
+    color: 0x3b4831,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+
+  const bagBuckle = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.35,
+    metalness: 0.72,
+  });
+
   const all = [
     pvc,
     pvcInner,
@@ -145,6 +166,9 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     mouthpieceTrim1,
     mouthpieceTrim2,
     mouthpieceTrim3,
+    bagFabric,
+    bagPocket,
+    bagBuckle,
   ];
 
   return {
@@ -162,6 +186,9 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     mouthpieceTrim1,
     mouthpieceTrim2,
     mouthpieceTrim3,
+    bagFabric,
+    bagPocket,
+    bagBuckle,
     dispose: () => {
       all.forEach((m) => m.dispose());
     },
@@ -341,38 +368,187 @@ export function createCrumpledDartMesh(mats: WeaponMaterials, scale = 1.25): THR
 }
 
 /**
- * Side-mounted Porta-Dardos (PVC + black tape dart holder with 5 visible miniature paper darts)
- * oriented for mounting on the LEFT side (-X) of the weapon for clear first-person visibility.
+ * Compact Side-mounted Porta-Dardos (PVC + black tape dart holder with 3 visible paper darts)
+ * oriented for mounting on the LEFT side (-X) of the weapon. Gives +3 darts & faster reload.
  */
-export function createQuiverMesh(mats: WeaponMaterials): THREE.Group {
+export function createQuiverMesh(mats: WeaponMaterials, visibleDarts = 3): THREE.Group {
   const group = new THREE.Group();
 
-  // Base mounting block wrapped in black tape
-  const blockGeo = new THREE.BoxGeometry(0.02, 0.024, 0.092);
+  // Compact base mounting block wrapped in black tape
+  const blockGeo = new THREE.BoxGeometry(0.018, 0.022, 0.072);
   const block = new THREE.Mesh(blockGeo, mats.tape);
   group.add(block);
 
-  // 5 small side-by-side dart loops holding visible rolled white paper darts on the outer left face
-  for (let i = 0; i < 5; i++) {
-    const row = i < 3 ? 0 : 1;
-    const col = i < 3 ? i - 1 : i - 3.5;
-    const yOff = row === 0 ? 0.008 : -0.009;
-    const zOff = col * 0.022;
+  // 3 brown PVC rings arranged cleanly in a single row holding up to 3 white paper darts
+  for (let i = 0; i < 3; i++) {
+    const zOff = (i - 1) * 0.022;
 
-    // Small brown PVC holder ring
-    const ringGeo = new THREE.CylinderGeometry(0.0084, 0.0084, 0.025, 12, 1, true);
+    const ringGeo = new THREE.CylinderGeometry(0.0086, 0.0086, 0.024, 14, 1, true);
     ringGeo.rotateX(Math.PI / 2);
     const ring = new THREE.Mesh(ringGeo, mats.pvc);
-    ring.position.set(-0.009, yOff, zOff * 0.5);
+    ring.position.set(-0.011, 0.002, zOff * 0.55);
     group.add(ring);
 
-    // Paper dart tucked inside holder, angled slightly outward left for unmistakable readability
-    const dart = createPaperDartMesh(mats, 0.88);
-    dart.position.set(-0.01 - row * 0.006, yOff, zOff * 0.5 - 0.014);
-    dart.rotation.y = 0.06;
-    group.add(dart);
+    const innerGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.024, 12, 1, true);
+    innerGeo.rotateX(Math.PI / 2);
+    const inner = new THREE.Mesh(innerGeo, mats.pvcInner);
+    inner.position.copy(ring.position);
+    group.add(inner);
+
+    if (i < visibleDarts) {
+      const dart = createPaperDartMesh(mats, 0.88);
+      dart.position.set(-0.012, 0.002, zOff * 0.55 - 0.016);
+      dart.rotation.y = 0.05;
+      group.add(dart);
+    }
   }
 
+  return group;
+}
+
+/**
+ * Improvised 6-Dart Revolver-Style Drum ("Tambor Improvisado"):
+ * 6 short brown PVC pipe rings arranged in a circular pistol-cylinder pattern around a taped core,
+ * lashed together with black electrical tape and loaded with 6 rolled white paper cone darts.
+ */
+export function createDrumHolderMesh(mats: WeaponMaterials, visibleDarts = 6): THREE.Group {
+  const group = new THREE.Group();
+
+  // Central black-taped hub axle
+  const coreGeo = new THREE.CylinderGeometry(0.0078, 0.0078, 0.044, 14);
+  coreGeo.rotateX(Math.PI / 2);
+  const core = new THREE.Mesh(coreGeo, mats.tape);
+  group.add(core);
+
+  // 6 brown PVC pipe chambers in a revolver drum ring
+  const chamberOrbit = 0.0172;
+  const chamberOuterR = 0.0086;
+  const chamberInnerR = 0.0068;
+  const chamberLen = 0.036;
+
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    const cx = Math.cos(angle) * chamberOrbit;
+    const cy = Math.sin(angle) * chamberOrbit;
+
+    // Short brown PVC pipe ring (same texture/material as the main barrel!)
+    const ringOuterGeo = new THREE.CylinderGeometry(chamberOuterR, chamberOuterR, chamberLen, 16, 1, true);
+    ringOuterGeo.rotateX(Math.PI / 2);
+    const ringOuter = new THREE.Mesh(ringOuterGeo, mats.pvc);
+    ringOuter.position.set(cx, cy, 0);
+    ringOuter.castShadow = true;
+    group.add(ringOuter);
+
+    const ringInnerGeo = new THREE.CylinderGeometry(chamberInnerR, chamberInnerR, chamberLen, 12, 1, true);
+    ringInnerGeo.rotateX(Math.PI / 2);
+    const ringInner = new THREE.Mesh(ringInnerGeo, mats.pvcInner);
+    ringInner.position.set(cx, cy, 0);
+    group.add(ringInner);
+
+    // Front & rear PVC ring rims so the hollow pipes look authentic up close
+    const rimGeo = new THREE.RingGeometry(chamberInnerR, chamberOuterR, 14);
+    const rearRim = new THREE.Mesh(rimGeo, mats.pvc);
+    rearRim.position.set(cx, cy, chamberLen * 0.5);
+    group.add(rearRim);
+
+    const frontRim = new THREE.Mesh(rimGeo, mats.pvc);
+    frontRim.position.set(cx, cy, -chamberLen * 0.5);
+    frontRim.rotation.y = Math.PI;
+    group.add(frontRim);
+
+    // Pure white paper cone dart tucked into this drum chamber
+    if (i < visibleDarts) {
+      const dart = createPaperDartMesh(mats, 0.82);
+      dart.position.set(cx, cy, -0.018);
+      group.add(dart);
+    }
+  }
+
+  // Improvised black electrical tape wrap ("gambiarra") binding all 6 PVC rings around the outside
+  const outerWrapGeo = new THREE.CylinderGeometry(0.0268, 0.0268, 0.015, 20, 1, true);
+  outerWrapGeo.rotateX(Math.PI / 2);
+  const outerWrap = new THREE.Mesh(outerWrapGeo, mats.tape);
+  group.add(outerWrap);
+
+  // Two secondary angled tape bands holding the drum tight
+  for (const zOff of [-0.011, 0.011]) {
+    const bandGeo = new THREE.TorusGeometry(0.0258, 0.0022, 8, 22);
+    const band = new THREE.Mesh(bandGeo, mats.tape);
+    band.position.z = zOff;
+    group.add(band);
+  }
+
+  // Rear metal/tape stopper disc capping the back axle
+  const capGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.006, 14);
+  capGeo.rotateX(Math.PI / 2);
+  const cap = new THREE.Mesh(capGeo, mats.tape);
+  cap.position.z = 0.022;
+  group.add(cap);
+
+  return group;
+}
+
+/**
+ * Handcrafted Tactical Bag / Backpack ("Bolsa") pickup mesh (expands dart, sheet & strip limits).
+ */
+export function createBagPickupMesh(mats: WeaponMaterials): THREE.Group {
+  const group = new THREE.Group();
+
+  // Main olive canvas body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.14), mats.bagFabric);
+  body.castShadow = true;
+  group.add(body);
+
+  // Rounded top flap
+  const topFlap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.258, 12), mats.bagPocket);
+  topFlap.rotation.z = Math.PI / 2;
+  topFlap.position.set(0, 0.145, 0);
+  group.add(topFlap);
+
+  // Front utility pouch pocket
+  const frontPocket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.055), mats.bagPocket);
+  frontPocket.position.set(0, -0.05, 0.09);
+  group.add(frontPocket);
+
+  // Side pockets
+  for (const sx of [-0.145, 0.145]) {
+    const sidePocket = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.13, 0.09), mats.bagPocket);
+    sidePocket.position.set(sx, -0.055, 0);
+    group.add(sidePocket);
+  }
+
+  // Two vertical black straps + brass buckles on front
+  for (const sx of [-0.068, 0.068]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.24, 0.018), mats.tape);
+    strap.position.set(sx, 0.02, 0.088);
+    group.add(strap);
+
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.034, 0.026), mats.bagBuckle);
+    buckle.position.set(sx, 0.015, 0.094);
+    group.add(buckle);
+  }
+
+  // Top carry loop handle
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.01, 8, 14, Math.PI), mats.tape);
+  handle.position.set(0, 0.205, 0);
+  group.add(handle);
+
+  return group;
+}
+
+/**
+ * Small bundle of 2 cut white paper strips (dropped by balloons or revealed from chests).
+ */
+export function createPaperStripBundleMesh(mats: WeaponMaterials): THREE.Group {
+  const group = new THREE.Group();
+  for (let i = 0; i < 2; i++) {
+    const geo = new THREE.BoxGeometry(0.11, 0.004, 0.28);
+    const strip = new THREE.Mesh(geo, mats.paper);
+    strip.position.set((i - 0.5) * 0.035, i * 0.012, (i - 0.5) * 0.02);
+    strip.rotation.y = (i === 0 ? 0.22 : -0.18);
+    strip.castShadow = true;
+    group.add(strip);
+  }
   return group;
 }
 
@@ -439,13 +615,14 @@ export function createMouthpieceMesh(
 }
 
 /**
- * Builds one of the 6 authentic PVC blowgun weapon models + optional Porta-Dardos + optional Bocal mod.
+ * Builds one of the 6 authentic PVC blowgun weapon models + optional Porta-Dardos (+3) / Tambor (+6) + optional Bocal mod.
  */
 export function createWeaponModel(
   level: WeaponLevel,
-  hasQuiver: boolean,
+  ammoHolder: AmmoHolderKind,
   mats: WeaponMaterials,
   mouthpieceLevel: MouthpieceLevel = 0,
+  holderDarts?: number,
 ): THREE.Group {
   const spec = WEAPON_SPECS[level];
   const root = new THREE.Group();
@@ -600,20 +777,35 @@ export function createWeaponModel(
     root.add(tipTape);
   }
 
-  // Optional side-mounted Porta-Dardos accessory on the LEFT side (-X) for clear visibility
-  if (hasQuiver) {
-    const quiver = createQuiverMesh(mats);
+  // Optional side-mounted Porta-Dardos (+3) or Tambor Improvisado (+6) on the LEFT side (-X)
+  if (ammoHolder === 'quiver') {
+    const quiver = createQuiverMesh(mats, holderDarts ?? 3);
     const xPos = spec.isDoubleBarrel ? -0.036 : -0.024;
     quiver.position.set(xPos, 0.002, -0.235);
     root.add(quiver);
 
     // Black electrical tape straps binding quiver onto left side of barrel
-    for (const tz of [-0.205, -0.265]) {
+    for (const tz of [-0.212, -0.258]) {
       const strap = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.isDoubleBarrel ? 0.078 : 0.05, 0.027, 0.017),
+        new THREE.BoxGeometry(spec.isDoubleBarrel ? 0.076 : 0.048, 0.026, 0.016),
         mats.tape,
       );
-      strap.position.set(-0.011, 0.001, tz);
+      strap.position.set(-0.01, 0.001, tz);
+      root.add(strap);
+    }
+  } else if (ammoHolder === 'drum') {
+    const drum = createDrumHolderMesh(mats, holderDarts ?? 6);
+    const xPos = spec.isDoubleBarrel ? -0.049 : -0.037;
+    drum.position.set(xPos, -0.006, -0.235);
+    root.add(drum);
+
+    // Heavy improvised tape straps lashing the 6-pipe revolver drum onto the main barrel
+    for (const tz of [-0.222, -0.248]) {
+      const strap = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.isDoubleBarrel ? 0.095 : 0.068, 0.028, 0.014),
+        mats.tape,
+      );
+      strap.position.set(-0.018, -0.003, tz);
       root.add(strap);
     }
   }
@@ -629,102 +821,282 @@ export function createWeaponModel(
 }
 
 /**
- * Small composite wooden supply chest ("Baú") grounded flush at y = 0 with hinged lid & brass clasp.
- * Contains randomized ammo, weapons, or attachments when opened with E.
+ * Truly hollow composite wooden supply chest ("Baú") grounded flush at y = 0:
+ * - Hollow wooden base built from 4 walls + recessed plank floor with darker shaded depth
+ * - Dark slate-iron structural corner posts, top rim frame, and vertical reinforcement straps
+ * - Hollow curved arched lid with visible inner planks, internal iron ribs, rear hinges & yellow brass clasp
  */
 export function createLootChestMesh(
   chestTexture: THREE.CanvasTexture,
-  mats: WeaponMaterials,
+  _mats: WeaponMaterials,
 ): { group: THREE.Group; lidPivot: THREE.Group; glowRing: THREE.Mesh; dispose: () => void } {
   const root = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
 
-  const woodMat = new THREE.MeshStandardMaterial({
+  const woodOuterMat = new THREE.MeshStandardMaterial({
     map: chestTexture,
-    roughness: 0.82,
-    metalness: 0.04,
+    roughness: 0.8,
+    metalness: 0.03,
+  });
+  // Darker shaded plank material for the recessed interior walls, floor & inside of arched lid
+  const woodInnerMat = new THREE.MeshStandardMaterial({
+    map: chestTexture,
+    color: 0x8e796a,
+    roughness: 0.92,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  // Deep shadow floor liner at bottom of cavity for unmistakable hollow depth
+  const cavityShadowMat = new THREE.MeshStandardMaterial({
+    color: 0x0b0a09,
+    transparent: true,
+    opacity: 0.36,
+    roughness: 1.0,
+    metalness: 0.0,
+    depthWrite: false,
   });
   const ironMat = new THREE.MeshStandardMaterial({
-    color: 0x2c3138,
-    roughness: 0.48,
-    metalness: 0.72,
+    color: 0x353c45,
+    roughness: 0.52,
+    metalness: 0.58,
+    side: THREE.DoubleSide,
   });
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xeab308,
+    color: 0xfacc15,
     emissive: 0x854d0e,
-    emissiveIntensity: 0.28,
+    emissiveIntensity: 0.24,
     roughness: 0.3,
-    metalness: 0.82,
+    metalness: 0.72,
   });
-  disposables.push(woodMat, ironMat, brassMat);
+  disposables.push(woodOuterMat, woodInnerMat, cavityShadowMat, ironMat, brassMat);
 
-  // Base wooden box body (compact small chest: 0.78w x 0.38h x 0.52d)
-  const baseGeo = new THREE.BoxGeometry(0.78, 0.38, 0.52);
-  const baseMesh = new THREE.Mesh(baseGeo, woodMat);
-  baseMesh.position.y = 0.19;
-  baseMesh.castShadow = true;
-  baseMesh.receiveShadow = true;
-  root.add(baseMesh);
-  disposables.push(baseGeo);
+  const W = 0.82;
+  const H = 0.4;
+  const D = 0.54;
+  const wallT = 0.044;
 
-  // Dark interior cavity visible when lid opens
-  const interiorGeo = new THREE.BoxGeometry(0.68, 0.04, 0.42);
-  const interior = new THREE.Mesh(interiorGeo, mats.pvcInner);
-  interior.position.y = 0.37;
-  root.add(interior);
-  disposables.push(interiorGeo);
+  // --- 1. TRULY HOLLOW BASE (4 wooden plank walls + recessed bottom plank floor) ---
+  const frontBackGeo = new THREE.BoxGeometry(W - wallT * 2, H, wallT);
+  const leftRightGeo = new THREE.BoxGeometry(wallT, H, D);
+  const floorGeo = new THREE.BoxGeometry(W - wallT * 1.8, 0.036, D - wallT * 1.8);
+  disposables.push(frontBackGeo, leftRightGeo, floorGeo);
 
-  // Vertical iron reinforcement bands on left & right of base
-  const strapGeo = new THREE.BoxGeometry(0.06, 0.39, 0.54);
-  for (const sx of [-0.27, 0.27]) {
-    const strap = new THREE.Mesh(strapGeo, ironMat);
-    strap.position.set(sx, 0.195, 0);
-    root.add(strap);
+  const frontWall = new THREE.Mesh(frontBackGeo, woodOuterMat);
+  frontWall.position.set(0, H / 2, D / 2 - wallT / 2);
+  frontWall.castShadow = true;
+  frontWall.receiveShadow = true;
+  root.add(frontWall);
+
+  const backWall = new THREE.Mesh(frontBackGeo, woodOuterMat);
+  backWall.position.set(0, H / 2, -D / 2 + wallT / 2);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  root.add(backWall);
+
+  const leftWall = new THREE.Mesh(leftRightGeo, woodOuterMat);
+  leftWall.position.set(-W / 2 + wallT / 2, H / 2, 0);
+  leftWall.castShadow = true;
+  leftWall.receiveShadow = true;
+  root.add(leftWall);
+
+  const rightWall = new THREE.Mesh(leftRightGeo, woodOuterMat);
+  rightWall.position.set(W / 2 - wallT / 2, H / 2, 0);
+  rightWall.castShadow = true;
+  rightWall.receiveShadow = true;
+  root.add(rightWall);
+
+  // Recessed interior bottom floor planks (sunk down at y = 0.045!)
+  const innerFloor = new THREE.Mesh(floorGeo, woodInnerMat);
+  innerFloor.position.set(0, 0.042, 0);
+  innerFloor.receiveShadow = true;
+  root.add(innerFloor);
+
+  // Shaded inner plank linings on the 4 interior walls + subtle dark ambient depth shadow on floor
+  const innerFrontBackGeo = new THREE.PlaneGeometry(W - wallT * 2.02, H - 0.055);
+  const innerLeftRightGeo = new THREE.PlaneGeometry(D - wallT * 2.02, H - 0.055);
+  const shadowPlaneGeo = new THREE.PlaneGeometry(W - wallT * 2.1, D - wallT * 2.1);
+  shadowPlaneGeo.rotateX(-Math.PI / 2);
+  disposables.push(innerFrontBackGeo, innerLeftRightGeo, shadowPlaneGeo);
+
+  const inFront = new THREE.Mesh(innerFrontBackGeo, woodInnerMat);
+  inFront.position.set(0, H / 2 + 0.015, D / 2 - wallT - 0.002);
+  inFront.rotation.y = Math.PI;
+  root.add(inFront);
+
+  const inBack = new THREE.Mesh(innerFrontBackGeo, woodInnerMat);
+  inBack.position.set(0, H / 2 + 0.015, -D / 2 + wallT + 0.002);
+  root.add(inBack);
+
+  const inLeft = new THREE.Mesh(innerLeftRightGeo, woodInnerMat);
+  inLeft.position.set(-W / 2 + wallT + 0.002, H / 2 + 0.015, 0);
+  inLeft.rotation.y = Math.PI / 2;
+  root.add(inLeft);
+
+  const inRight = new THREE.Mesh(innerLeftRightGeo, woodInnerMat);
+  inRight.position.set(W / 2 - wallT - 0.002, H / 2 + 0.015, 0);
+  inRight.rotation.y = -Math.PI / 2;
+  root.add(inRight);
+
+  const cavityShadow = new THREE.Mesh(shadowPlaneGeo, cavityShadowMat);
+  cavityShadow.position.set(0, 0.062, 0);
+  root.add(cavityShadow);
+
+  // --- 2. DARK IRON STRUCTURAL FRAME ON BASE (corners, top hollow rim, bottom trim & straps) ---
+  const cornerPostGeo = new THREE.BoxGeometry(0.054, H + 0.01, 0.054);
+  const rimFBGeo = new THREE.BoxGeometry(W + 0.016, 0.036, 0.052);
+  const rimLRGeo = new THREE.BoxGeometry(0.052, 0.036, D + 0.016);
+  const frontStrapGeo = new THREE.BoxGeometry(0.052, H - 0.02, 0.018);
+  disposables.push(cornerPostGeo, rimFBGeo, rimLRGeo, frontStrapGeo);
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const post = new THREE.Mesh(cornerPostGeo, ironMat);
+      post.position.set(sx * (W / 2 - 0.016), H / 2, sz * (D / 2 - 0.016));
+      root.add(post);
+    }
   }
-  disposables.push(strapGeo);
 
-  // Hinged lid pivoting cleanly along the back top edge (z = -0.26, y = 0.38)
+  // Top & bottom iron frame rails around the hollow base opening
+  for (const ry of [0.018, H - 0.012]) {
+    for (const sz of [-1, 1]) {
+      const barFB = new THREE.Mesh(rimFBGeo, ironMat);
+      barFB.position.set(0, ry, sz * (D / 2 - 0.016));
+      root.add(barFB);
+    }
+    for (const sx of [-1, 1]) {
+      const barLR = new THREE.Mesh(rimLRGeo, ironMat);
+      barLR.position.set(sx * (W / 2 - 0.016), ry, 0);
+      root.add(barLR);
+    }
+  }
+
+  // Vertical iron reinforcement bands on front & back faces
+  for (const sx of [-0.23, 0.23]) {
+    const fStrap = new THREE.Mesh(frontStrapGeo, ironMat);
+    fStrap.position.set(sx, H / 2, D / 2 + 0.002);
+    root.add(fStrap);
+
+    const bStrap = new THREE.Mesh(frontStrapGeo, ironMat);
+    bStrap.position.set(sx, H / 2, -D / 2 - 0.002);
+    root.add(bStrap);
+  }
+
+  // --- 3. TRULY HOLLOW ARCHED CURVED LID (hinged along back top edge z = -D/2, y = H) ---
   const lidPivot = new THREE.Group();
   lidPivot.name = 'chestLid';
-  lidPivot.position.set(0, 0.38, -0.26);
+  lidPivot.position.set(0, H, -D / 2);
 
-  const lidBoxGeo = new THREE.BoxGeometry(0.8, 0.14, 0.54);
-  const lidBox = new THREE.Mesh(lidBoxGeo, woodMat);
-  lidBox.position.set(0, 0.07, 0.26);
-  lidBox.castShadow = true;
-  lidPivot.add(lidBox);
-  disposables.push(lidBoxGeo);
+  const archR = D / 2; // 0.27m radius spanning from z = 0 (back hinge) to z = +D (front lip)
+  const archScaleY = 0.82;
+  const lidRimH = 0.036;
 
-  // Slightly arched top cap ridge on lid
-  const archGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.78, 12, 1, false, 0, Math.PI);
-  archGeo.rotateZ(Math.PI / 2);
-  archGeo.scale(1, 0.45, 1);
-  const arch = new THREE.Mesh(archGeo, woodMat);
-  arch.position.set(0, 0.13, 0.26);
-  arch.castShadow = true;
-  lidPivot.add(arch);
-  disposables.push(archGeo);
+  // Lid bottom iron rim frame (4 bars resting flush on base top rim)
+  const lidRimFBGeo = new THREE.BoxGeometry(W + 0.018, lidRimH, 0.052);
+  const lidRimLRGeo = new THREE.BoxGeometry(0.052, lidRimH, D + 0.018);
+  disposables.push(lidRimFBGeo, lidRimLRGeo);
 
-  // Lid iron bands
-  const lidStrapGeo = new THREE.BoxGeometry(0.065, 0.19, 0.56);
-  for (const sx of [-0.27, 0.27]) {
-    const ls = new THREE.Mesh(lidStrapGeo, ironMat);
-    ls.position.set(sx, 0.1, 0.26);
-    lidPivot.add(ls);
+  for (const lz of [0.016, D - 0.016]) {
+    const bar = new THREE.Mesh(lidRimFBGeo, ironMat);
+    bar.position.set(0, lidRimH / 2, lz);
+    lidPivot.add(bar);
   }
-  disposables.push(lidStrapGeo);
+  for (const sx of [-1, 1]) {
+    const bar = new THREE.Mesh(lidRimLRGeo, ironMat);
+    bar.position.set(sx * (W / 2 - 0.016), lidRimH / 2, D / 2);
+    lidPivot.add(bar);
+  }
 
-  // Front brass lock clasp
-  const lockGeo = new THREE.BoxGeometry(0.11, 0.13, 0.045);
-  const lockMesh = new THREE.Mesh(lockGeo, brassMat);
-  lockMesh.position.set(0, 0.02, 0.53);
-  lidPivot.add(lockMesh);
-  disposables.push(lockGeo);
+  // Hollow curved plank vault: outer shell + inner darker shell so interior of open lid is genuinely hollow!
+  const outerArchGeo = new THREE.CylinderGeometry(archR, archR, W - 0.02, 16, 1, true, 0, Math.PI);
+  outerArchGeo.rotateZ(Math.PI / 2);
+  outerArchGeo.scale(1, archScaleY, 1);
+  const outerArch = new THREE.Mesh(outerArchGeo, woodOuterMat);
+  outerArch.position.set(0, lidRimH * 0.7, D / 2);
+  outerArch.castShadow = true;
+  lidPivot.add(outerArch);
+
+  const innerArchGeo = new THREE.CylinderGeometry(
+    archR - 0.032,
+    archR - 0.032,
+    W - 0.05,
+    16,
+    1,
+    true,
+    0,
+    Math.PI,
+  );
+  innerArchGeo.rotateZ(Math.PI / 2);
+  innerArchGeo.scale(1, archScaleY, 1);
+  const innerArch = new THREE.Mesh(innerArchGeo, woodInnerMat);
+  innerArch.position.set(0, lidRimH * 0.7, D / 2);
+  lidPivot.add(innerArch);
+
+  // Semicircular wooden end-caps closing the left & right sides of the hollow vaulted lid
+  const endCapGeo = new THREE.CircleGeometry(archR - 0.004, 16, 0, Math.PI);
+  endCapGeo.scale(1, archScaleY, 1);
+  endCapGeo.rotateY(Math.PI / 2);
+  disposables.push(outerArchGeo, innerArchGeo, endCapGeo);
+
+  for (const sx of [-1, 1]) {
+    const outerCap = new THREE.Mesh(endCapGeo, woodOuterMat);
+    outerCap.position.set(sx * (W / 2 - 0.014), lidRimH * 0.7, D / 2);
+    outerCap.rotation.y = sx > 0 ? 0 : Math.PI;
+    lidPivot.add(outerCap);
+
+    const innerCap = new THREE.Mesh(endCapGeo, woodInnerMat);
+    innerCap.position.set(sx * (W / 2 - 0.044), lidRimH * 0.7, D / 2);
+    innerCap.rotation.y = sx > 0 ? Math.PI : 0;
+    lidPivot.add(innerCap);
+  }
+
+  // Curved iron arch ribs (outer + inner structural bands matching the reference chest!)
+  const outerRibGeo = new THREE.TorusGeometry(archR + 0.002, 0.022, 8, 18, Math.PI);
+  outerRibGeo.rotateY(Math.PI / 2);
+  outerRibGeo.scale(1, archScaleY, 1);
+
+  const innerRibGeo = new THREE.TorusGeometry(archR - 0.034, 0.015, 8, 18, Math.PI);
+  innerRibGeo.rotateY(Math.PI / 2);
+  innerRibGeo.scale(1, archScaleY, 1);
+  disposables.push(outerRibGeo, innerRibGeo);
+
+  for (const rx of [-W / 2 + 0.018, -0.23, 0.23, W / 2 - 0.018]) {
+    const rib = new THREE.Mesh(outerRibGeo, ironMat);
+    rib.position.set(rx, lidRimH * 0.7, D / 2);
+    lidPivot.add(rib);
+  }
+  for (const rx of [-0.23, 0.23]) {
+    const inRib = new THREE.Mesh(innerRibGeo, ironMat);
+    inRib.position.set(rx, lidRimH * 0.7, D / 2);
+    lidPivot.add(inRib);
+  }
+
+  // Rear metal hinge knuckles
+  const hingeGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.09, 10);
+  hingeGeo.rotateZ(Math.PI / 2);
+  disposables.push(hingeGeo);
+  for (const hx of [-0.23, 0.23]) {
+    const hinge = new THREE.Mesh(hingeGeo, ironMat);
+    hinge.position.set(hx, 0.005, 0);
+    lidPivot.add(hinge);
+  }
+
+  // Front golden/yellow lock clasp on lip of lid
+  const claspTopGeo = new THREE.BoxGeometry(0.11, 0.042, 0.05);
+  const claspTabGeo = new THREE.BoxGeometry(0.085, 0.11, 0.035);
+  disposables.push(claspTopGeo, claspTabGeo);
+
+  const claspTop = new THREE.Mesh(claspTopGeo, brassMat);
+  claspTop.position.set(0, 0.032, D + 0.008);
+  lidPivot.add(claspTop);
+
+  const claspTab = new THREE.Mesh(claspTabGeo, brassMat);
+  claspTab.position.set(0, -0.018, D + 0.022);
+  lidPivot.add(claspTab);
 
   root.add(lidPivot);
 
   // Grounded golden halo ring indicating an unopened loot chest
-  const ringGeo = new THREE.RingGeometry(0.46, 0.56, 28);
+  const ringGeo = new THREE.RingGeometry(0.48, 0.58, 28);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xfbbf24,
@@ -999,17 +1371,99 @@ export function updatePickupComparisonArrow(
   }
 }
 
+export type PickupVisualKind =
+  | 'weapon'
+  | 'quiver'
+  | 'drum'
+  | 'ammo'
+  | 'mouthpiece'
+  | 'bag'
+  | 'paper_sheet'
+  | 'paper_strip';
+
 /**
- * Builds a grounded floor pickup display (weapon upgrade, Porta-Dardos, Bocal mod, or scarce dart refill).
+ * Builds just the floating 3D showcase prop for a given item kind (used both in floor pickups and chest reveals!).
+ */
+export function createItemShowcaseMesh(
+  kind: PickupVisualKind,
+  mats: WeaponMaterials,
+  opts?: {
+    weaponLevel?: WeaponLevel;
+    mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+    weaponAmmoHolder?: AmmoHolderKind;
+    weaponMouthpieceLevel?: MouthpieceLevel;
+    weaponHolderDarts?: number;
+  },
+): THREE.Group {
+  const holder = new THREE.Group();
+
+  if (kind === 'weapon' && opts?.weaponLevel) {
+    const model = createWeaponModel(
+      opts.weaponLevel,
+      opts.weaponAmmoHolder ?? 'none',
+      mats,
+      opts.weaponMouthpieceLevel ?? 0,
+      opts.weaponHolderDarts,
+    );
+    const spec = WEAPON_SPECS[opts.weaponLevel];
+    model.scale.setScalar(1.25);
+    model.position.z = (spec.lengthMeters * 1.25) / 2;
+    model.rotation.set(0.18, 0, 0.14);
+    holder.add(model);
+  } else if (kind === 'quiver') {
+    const quiver = createQuiverMesh(mats, 3);
+    quiver.scale.setScalar(2.9);
+    quiver.rotation.set(0.25, 0.4, 0.2);
+    holder.add(quiver);
+  } else if (kind === 'drum') {
+    const drum = createDrumHolderMesh(mats, 6);
+    drum.scale.setScalar(3.3);
+    drum.rotation.set(0.32, 0.55, 0.22);
+    holder.add(drum);
+  } else if (kind === 'mouthpiece' && opts?.mouthpieceLevel) {
+    const bocal = createMouthpieceMesh(opts.mouthpieceLevel, false, mats);
+    bocal.scale.setScalar(5.2);
+    bocal.rotation.set(0.45, 0.6, 0.22);
+    holder.add(bocal);
+  } else if (kind === 'bag') {
+    const bag = createBagPickupMesh(mats);
+    bag.scale.setScalar(1.35);
+    bag.rotation.set(0.12, 0.35, 0);
+    holder.add(bag);
+  } else if (kind === 'paper_sheet') {
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.006, 0.36), mats.paper);
+    sheet.rotation.set(0.38, 0.25, 0.15);
+    holder.add(sheet);
+  } else if (kind === 'paper_strip') {
+    const bundle = createPaperStripBundleMesh(mats);
+    bundle.scale.setScalar(1.35);
+    bundle.rotation.set(0.35, 0.2, 0.18);
+    holder.add(bundle);
+  } else {
+    // Pure white rolled paper cone darts bundle
+    for (let i = 0; i < 3; i++) {
+      const dart = createPaperDartMesh(mats, 1.9);
+      dart.position.set((i - 1) * 0.032, i === 1 ? 0.014 : 0, 0);
+      holder.add(dart);
+    }
+    holder.rotation.set(0.3, 0, 0.2);
+  }
+
+  return holder;
+}
+
+/**
+ * Builds a grounded floor pickup display (weapon upgrade, Porta-Dardos +3, Tambor +6, Bolsa, Bocal, paper, or ammo).
  */
 export function createPickupDisplay(
-  kind: 'weapon' | 'quiver' | 'ammo' | 'mouthpiece',
+  kind: PickupVisualKind,
   weaponLevel: WeaponLevel | undefined,
   mats: WeaponMaterials,
   currentEquippedLevel: WeaponLevel = 1,
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>,
-  weaponHasQuiver = false,
+  weaponAmmoHolder: AmmoHolderKind = 'none',
   weaponMouthpieceLevel: MouthpieceLevel = 0,
+  weaponHolderDarts?: number,
 ): THREE.Group {
   const root = new THREE.Group();
 
@@ -1020,14 +1474,20 @@ export function createPickupDisplay(
         ? 0x22c55e
         : 0xef4444
       : kind === 'quiver'
-        ? 0xf59e0b
-        : kind === 'mouthpiece'
-          ? mouthpieceLevel === 3
-            ? 0x38bdf8
-            : mouthpieceLevel === 2
-              ? 0xf59e0b
-              : 0xcbd5e1
-          : 0xe2e8f0;
+        ? 0x10b981
+        : kind === 'drum'
+          ? 0xf59e0b
+          : kind === 'bag'
+            ? 0xa3e635
+            : kind === 'mouthpiece'
+              ? mouthpieceLevel === 3
+                ? 0x38bdf8
+                : mouthpieceLevel === 2
+                  ? 0xf59e0b
+                  : 0xcbd5e1
+              : kind === 'paper_strip'
+                ? 0xfde68a
+                : 0xe2e8f0;
   const ringGeo = new THREE.RingGeometry(0.3, 0.39, 28);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({
@@ -1043,41 +1503,22 @@ export function createPickupDisplay(
   root.add(ring);
 
   // Floating inner item container (animated in loop)
-  const itemHolder = new THREE.Group();
+  const itemHolder = createItemShowcaseMesh(kind, mats, {
+    weaponLevel,
+    mouthpieceLevel,
+    weaponAmmoHolder,
+    weaponMouthpieceLevel,
+    weaponHolderDarts,
+  });
   itemHolder.name = 'pickupFloat';
   itemHolder.position.y = 0.58;
 
   if (kind === 'weapon' && weaponLevel) {
-    const model = createWeaponModel(weaponLevel, weaponHasQuiver, mats, weaponMouthpieceLevel);
-    const spec = WEAPON_SPECS[weaponLevel];
-    model.scale.setScalar(1.25);
-    model.position.z = (spec.lengthMeters * 1.25) / 2;
-    model.rotation.set(0.18, 0, 0.14);
-    itemHolder.add(model);
-
     // Floating 3D green/red comparison arrow above floor weapon
     const arrow = createArrowIndicatorMesh(mats);
     arrow.position.y = 1.24;
     root.add(arrow);
     updatePickupComparisonArrow(root, weaponLevel, currentEquippedLevel, mats);
-  } else if (kind === 'quiver') {
-    const quiver = createQuiverMesh(mats);
-    quiver.scale.setScalar(2.6);
-    quiver.rotation.set(0.25, 0.4, 0.2);
-    itemHolder.add(quiver);
-  } else if (kind === 'mouthpiece' && mouthpieceLevel) {
-    const bocal = createMouthpieceMesh(mouthpieceLevel, false, mats);
-    bocal.scale.setScalar(5.2);
-    bocal.rotation.set(0.45, 0.6, 0.22);
-    itemHolder.add(bocal);
-  } else {
-    // Scarce pair of 2 pure white rolled paper cone darts
-    for (let i = 0; i < 2; i++) {
-      const dart = createPaperDartMesh(mats, 1.95);
-      dart.position.set(i === 0 ? -0.028 : 0.028, 0, 0);
-      itemHolder.add(dart);
-    }
-    itemHolder.rotation.set(0.3, 0, 0.2);
   }
 
   root.add(itemHolder);
@@ -1186,7 +1627,7 @@ export function createMenuCrateDiorama(
   root.add(sheet);
 
   // Matte brown PVC blowgun (Level 2 with rear grip + Bocal Nv.2) resting diagonally across crate
-  const blowgun = createWeaponModel(2, false, mats, 2);
+  const blowgun = createWeaponModel(2, 'none', mats, 2);
   blowgun.scale.setScalar(1.32);
   blowgun.position.set(0.32, topY + 0.035, -0.08);
   blowgun.rotation.set(0, 1.15, 0.14);

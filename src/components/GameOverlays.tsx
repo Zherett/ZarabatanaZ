@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeftRight,
+  Backpack,
   BookOpen,
   ChevronLeft,
   Clock,
@@ -15,7 +16,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AMMO_HOLDER_SPECS,
   AttachmentKind,
+  BAG_SPECS,
   GameHudState,
   GameMode,
   MOUTHPIECE_SPECS,
@@ -307,14 +310,16 @@ const InventoryModal: React.FC<{
 
     const spec = WEAPON_SPECS[weapon.level];
     const bocalSpec = MOUTHPIECE_SPECS[weapon.mouthpieceLevel];
+    const holderSpec = AMMO_HOLDER_SPECS[weapon.ammoHolder];
+    const effectiveReload = (spec.reloadTime * holderSpec.reloadTimeMult).toFixed(2);
     const isDropBocal =
       hoverTarget?.slot === slotIndex && hoverTarget.kind === 'mouthpiece';
-    const isDropQuiver =
-      hoverTarget?.slot === slotIndex && hoverTarget.kind === 'quiver';
+    const isDropHolder =
+      hoverTarget?.slot === slotIndex && hoverTarget.kind === 'ammoHolder';
     const canAcceptBocal =
       dragging !== null && dragging.kind === 'mouthpiece' && dragging.fromSlot !== slotIndex;
-    const canAcceptQuiver =
-      dragging !== null && dragging.kind === 'quiver' && dragging.fromSlot !== slotIndex;
+    const canAcceptHolder =
+      dragging !== null && dragging.kind === 'ammoHolder' && dragging.fromSlot !== slotIndex;
 
     return (
       <div
@@ -364,7 +369,7 @@ const InventoryModal: React.FC<{
           <div className="p-3 bg-black/35 border border-white/10 flex items-center justify-between gap-3">
             <WeaponSilhouette
               level={weapon.level}
-              hasQuiver={weapon.hasQuiver}
+              ammoHolder={weapon.ammoHolder}
               className="w-40 h-11 text-white/90 shrink-0"
             />
             <div className="text-right">
@@ -384,8 +389,13 @@ const InventoryModal: React.FC<{
             </div>
           </div>
 
-          <div className="mt-2.5 font-display text-sm font-bold tracking-wider text-white">
-            {spec.name}
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <div className="font-display text-sm font-bold tracking-wider text-white">
+              {spec.name}
+            </div>
+            <div className="font-mono-num text-[10px] text-white/65 shrink-0">
+              RECARGA <strong className="text-white/90">{effectiveReload}s</strong>
+            </div>
           </div>
           <div className="mt-0.5 text-[11px] text-white/60 leading-snug">{spec.description}</div>
         </div>
@@ -454,48 +464,67 @@ const InventoryModal: React.FC<{
               )}
             </div>
 
-            {/* Slot B: PORTA-DARDOS (+5 Ammo Holder) */}
+            {/* Slot B: MUNIÇÃO EXTRA (Porta-Dardos +3 ou Tambor Improvisado +6) */}
             <div
-              draggable={weapon.hasQuiver && hasBothWeapons}
-              onDragStart={(e) => handleDragStart(e, slotIndex, 'quiver')}
+              draggable={weapon.ammoHolder !== 'none' && hasBothWeapons}
+              onDragStart={(e) => handleDragStart(e, slotIndex, 'ammoHolder')}
               onDragEnd={() => {
                 setDragging(null);
                 setHoverTarget(null);
               }}
-              onDragOver={(e) => handleDragOver(e, slotIndex, 'quiver')}
+              onDragOver={(e) => handleDragOver(e, slotIndex, 'ammoHolder')}
               onDragLeave={() => setHoverTarget(null)}
-              onDrop={(e) => handleDrop(e, slotIndex, 'quiver')}
+              onDrop={(e) => handleDrop(e, slotIndex, 'ammoHolder')}
               className={`p-2.5 border transition-all ${
-                isDropQuiver
+                isDropHolder
                   ? 'bg-emerald-400/25 border-emerald-300 ring-2 ring-emerald-300/50'
-                  : canAcceptQuiver
+                  : canAcceptHolder
                     ? 'bg-emerald-400/10 border-emerald-400/60 border-dashed'
-                    : weapon.hasQuiver
-                      ? 'bg-[rgba(16,185,129,0.14)] border-emerald-400/55 cursor-grab active:cursor-grabbing'
-                      : 'bg-black/30 border-white/15'
+                    : weapon.ammoHolder === 'drum'
+                      ? 'bg-[rgba(245,158,11,0.14)] border-amber-400/60 cursor-grab active:cursor-grabbing'
+                      : weapon.ammoHolder === 'quiver'
+                        ? 'bg-[rgba(16,185,129,0.14)] border-emerald-400/55 cursor-grab active:cursor-grabbing'
+                        : 'bg-black/30 border-white/15'
               }`}
             >
               <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/60">
                 <span>MUNIÇÃO EXTRA</span>
-                {weapon.hasQuiver && hasBothWeapons && (
-                  <GripVertical className="w-3.5 h-3.5 text-emerald-300/80" />
+                {weapon.ammoHolder !== 'none' && hasBothWeapons && (
+                  <GripVertical
+                    className={`w-3.5 h-3.5 ${
+                      weapon.ammoHolder === 'drum' ? 'text-amber-300/80' : 'text-emerald-300/80'
+                    }`}
+                  />
                 )}
               </div>
               <div
-                className={`mt-1 font-display text-xs font-bold tracking-wide ${
-                  weapon.hasQuiver ? 'text-emerald-300' : 'text-white/40'
+                className={`mt-1 font-display text-xs font-bold tracking-wide flex items-center justify-between gap-1 ${
+                  weapon.ammoHolder === 'drum'
+                    ? 'text-amber-300'
+                    : weapon.ammoHolder === 'quiver'
+                      ? 'text-emerald-300'
+                      : 'text-white/40'
                 }`}
               >
-                {weapon.hasQuiver ? 'PORTA-DARDOS (+5)' : 'VAZIO'}
+                <span>{weapon.ammoHolder !== 'none' ? holderSpec.shortName : 'VAZIO'}</span>
+                {weapon.ammoHolder !== 'none' && (
+                  <span className="font-mono-num text-[11px] text-white/90">
+                    {weapon.holderDarts}/{holderSpec.capacity}
+                  </span>
+                )}
               </div>
-              <div className="mt-0.5 text-[10px] text-white/55">
-                {weapon.hasQuiver ? '+5 dardos no inventário' : 'Slot vazio'}
+              <div className="mt-0.5 text-[10px] text-white/60">
+                {weapon.ammoHolder === 'quiver'
+                  ? '+20% vel. recarga'
+                  : weapon.ammoHolder === 'drum'
+                    ? '+6 dardos · -25% vel. mira'
+                    : 'Slot vazio'}
               </div>
 
-              {weapon.hasQuiver && hasBothWeapons && (
+              {weapon.ammoHolder !== 'none' && hasBothWeapons && (
                 <button
                   type="button"
-                  onClick={() => onTransferAttachment(slotIndex, otherSlot, 'quiver')}
+                  onClick={() => onTransferAttachment(slotIndex, otherSlot, 'ammoHolder')}
                   className="mt-2 w-full py-1 px-2 bg-white/10 hover:bg-emerald-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
                 >
                   <ArrowLeftRight className="w-3 h-3" />
@@ -536,36 +565,79 @@ const InventoryModal: React.FC<{
           </button>
         </div>
 
-        {/* Personal Inventory Summary Strip (Clearly Separate from Chambered Weapon Ammo!) */}
-        <div className="my-4 px-4 py-3 bg-white/5 border border-white/12 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <PaperDartDiagonalIcon className="w-6 h-6 text-cyan-300 shrink-0" />
-            <div>
-              <div className="font-display text-[10px] font-bold tracking-[0.14em] text-cyan-200/80">
-                DARDOS NO INVENTÁRIO PESSOAL
+        {/* Personal Bag & Supplies Summary Strip (Always visible with limits!) */}
+        <div className="my-4 p-4 bg-white/5 border border-white/12 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Backpack
+                className={`w-5 h-5 shrink-0 ${
+                  hud.bagLevel > 0 ? 'text-lime-300' : 'text-white/45'
+                }`}
+              />
+              <div>
+                <div className="font-display text-[10px] font-bold tracking-[0.14em] text-white/55">
+                  CAPACIDADE DE CARGA
+                </div>
+                <div
+                  className={`font-display text-sm font-extrabold tracking-wider ${
+                    hud.bagLevel > 0 ? 'text-lime-300' : 'text-white/85'
+                  }`}
+                >
+                  {BAG_SPECS[hud.bagLevel].name}
+                </div>
               </div>
-              <div className="font-mono-num text-lg font-bold text-white leading-tight">
-                {hud.reserveDarts}{' '}
-                <span className="text-sm text-white/50">/ {hud.reserveMax}</span>
-                <span className="ml-2 font-sans text-[11px] font-normal text-white/55">
-                  (Separado dos dardos já carregados dentro das armas)
-                </span>
-              </div>
+            </div>
+
+            <div className="text-[11px] text-white/55">
+              {hud.bagLevel < 3
+                ? 'Encontre Bolsas no mapa ou em baús para evoluir os limites.'
+                : 'Bolsa no nível máximo (Nv.3)!'}
             </div>
           </div>
 
-          {hud.craftingEnabled && (
-            <div className="flex items-center gap-4 text-xs font-mono-num">
-              <div className="flex items-center gap-1.5 text-white/85">
-                <PaperSheetIcon className="w-4 h-4 text-white" />
-                <span>FOLHAS: {hud.paperSheets}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {/* Personal Bag Darts */}
+            <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PaperDartDiagonalIcon className="w-4 h-4 text-cyan-300 shrink-0" />
+                <span className="font-display text-[11px] font-bold tracking-wider text-cyan-200/85">
+                  DARDOS
+                </span>
               </div>
-              <div className="flex items-center gap-1.5 text-amber-200">
-                <PaperStripIcon className="w-4 h-4 text-amber-200" />
-                <span>TIRAS: {hud.paperStrips}</span>
-              </div>
+              <span className="font-mono-num text-sm font-bold text-white">
+                {hud.reserveDarts}
+                <span className="text-white/45">/{hud.reserveMax}</span>
+              </span>
             </div>
-          )}
+
+            {/* Whole Paper Sheets */}
+            <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PaperSheetIcon className="w-4 h-4 text-white shrink-0" />
+                <span className="font-display text-[11px] font-bold tracking-wider text-white/80">
+                  FOLHAS
+                </span>
+              </div>
+              <span className="font-mono-num text-sm font-bold text-white">
+                {hud.paperSheets}
+                <span className="text-white/45">/{hud.paperSheetsMax}</span>
+              </span>
+            </div>
+
+            {/* Cut Paper Strips */}
+            <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PaperStripIcon className="w-4 h-4 text-amber-200 shrink-0" />
+                <span className="font-display text-[11px] font-bold tracking-wider text-amber-200/90">
+                  TIRAS
+                </span>
+              </div>
+              <span className="font-mono-num text-sm font-bold text-amber-200">
+                {hud.paperStrips}
+                <span className="text-white/45">/{hud.paperStripsMax}</span>
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Two-Weapon Loadout Cards Side by Side */}
@@ -575,9 +647,10 @@ const InventoryModal: React.FC<{
         </div>
 
         <div className="mt-4 text-center text-[11px] text-white/55">
-          Arraste o <strong className="text-amber-300">Bocal</strong> ou o{' '}
-          <strong className="text-emerald-300">Porta-Dardos (+5)</strong> entre os slots de uma
-          arma para a outra (ou clique em Mover).
+          Arraste o <strong className="text-amber-300">Bocal</strong>, o{' '}
+          <strong className="text-emerald-300">Porta-Dardos (+3)</strong> ou o{' '}
+          <strong className="text-amber-300">Tambor (+6)</strong> entre suas duas armas (cada arma
+          mantém seus próprios acessórios e dardos).
         </div>
       </div>
     </div>
@@ -1019,14 +1092,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   com o <strong className="text-white">Botão Esquerdo</strong> para soprar.
                 </p>
                 <p>
-                  <strong className="text-amber-300">Duas Armas &amp; Inventário [I]:</strong> Você
-                  pode carregar até <strong className="text-white">2 zarabatanas</strong> (troque com{' '}
-                  <strong className="text-white">1 / 2</strong> ou scroll). Cada arma tem sua própria
-                  munição carregada (separada dos dardos no seu inventário pessoal), seu próprio{' '}
-                  <strong className="text-white">Bocal</strong> e seu próprio{' '}
-                  <strong className="text-white">Porta-Dardos (+5)</strong>. Pressione{' '}
-                  <strong className="text-white">I</strong> para abrir o inventário e arrastar
-                  acessórios entre suas duas armas!
+                  <strong className="text-amber-300">Duas Armas, Bolsa &amp; Inventário [I]:</strong>{' '}
+                  Você pode carregar até <strong className="text-white">2 zarabatanas</strong>{' '}
+                  (troque com <strong className="text-white">1 / 2</strong> ou scroll). Cada arma
+                  funciona individualmente com seu <strong className="text-white">Bocal</strong> e
+                  seu suporte lateral:{' '}
+                  <strong className="text-emerald-300">Porta-Dardos (+3 e recarga rápida)</strong>{' '}
+                  ou{' '}
+                  <strong className="text-amber-300">Tambor Improvisado (+6, mira mais pesada)</strong>.
+                  Colete <strong className="text-lime-300">Bolsas (Nv.1–3)</strong> para expandir o
+                  limite de dardos, folhas e tiras, e pressione{' '}
+                  <strong className="text-white">I</strong> para ver seus itens e mover acessórios!
                 </p>
                 <p>
                   <strong className="text-amber-300">Dois Modos:</strong> No{' '}

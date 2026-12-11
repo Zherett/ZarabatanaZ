@@ -13,6 +13,7 @@ export interface WeaponSpec {
   swayAmount: number;
   moveSwayMultiplier: number;
   aimSpeed: number; // damping lambda (higher = faster ADS)
+  reloadTime: number; // base seconds to load 1 dart (lower = faster reload)
   dartSpeed: number; // m/s (higher = stronger & longer range)
   gravityScale: number; // multiplier on 9.81 (higher = stronger bullet drop)
   airDrag: number; // aerodynamic slowdown factor
@@ -35,6 +36,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     swayAmount: 0.016,
     moveSwayMultiplier: 1.65,
     aimSpeed: 8.5,
+    reloadTime: 0.85,
     dartSpeed: 24,
     gravityScale: 1.38,
     airDrag: 0.42,
@@ -55,6 +57,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     swayAmount: 0.010,
     moveSwayMultiplier: 1.35,
     aimSpeed: 11.5,
+    reloadTime: 0.95,
     dartSpeed: 29,
     gravityScale: 1.05,
     airDrag: 0.32,
@@ -75,6 +78,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     swayAmount: 0.006,
     moveSwayMultiplier: 0.85,
     aimSpeed: 15.5,
+    reloadTime: 1.05,
     dartSpeed: 34,
     gravityScale: 0.82,
     airDrag: 0.24,
@@ -95,6 +99,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     swayAmount: 0.004,
     moveSwayMultiplier: 0.72,
     aimSpeed: 17.5,
+    reloadTime: 1.12,
     dartSpeed: 39,
     gravityScale: 0.60,
     airDrag: 0.16,
@@ -115,6 +120,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     swayAmount: 0.0048,
     moveSwayMultiplier: 0.82,
     aimSpeed: 16.0,
+    reloadTime: 1.05,
     dartSpeed: 42,
     gravityScale: 0.52,
     airDrag: 0.14,
@@ -135,6 +141,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     swayAmount: 0.0016,
     moveSwayMultiplier: 0.65,
     aimSpeed: 5.8,
+    reloadTime: 1.45,
     dartSpeed: 88,
     gravityScale: 0.055,
     airDrag: 0.015,
@@ -197,14 +204,108 @@ export const MOUTHPIECE_SPECS: Record<MouthpieceLevel, MouthpieceSpec> = {
   },
 };
 
-export type AttachmentKind = 'mouthpiece' | 'quiver';
+export type AmmoHolderKind = 'none' | 'quiver' | 'drum';
+
+export interface AmmoHolderSpec {
+  kind: AmmoHolderKind;
+  name: string;
+  shortName: string;
+  capacity: number; // Individual extra darts held on THIS weapon (0, 3, or 6)
+  reloadTimeMult: number; // < 1 = faster reload
+  aimSpeedMult: number; // < 1 = slower ADS
+  description: string;
+}
+
+export const AMMO_HOLDER_SPECS: Record<AmmoHolderKind, AmmoHolderSpec> = {
+  none: {
+    kind: 'none',
+    name: 'SEM ACESSÓRIO',
+    shortName: 'SEM PORTA',
+    capacity: 0,
+    reloadTimeMult: 1.0,
+    aimSpeedMult: 1.0,
+    description: 'Sem suporte lateral de dardos na arma.',
+  },
+  quiver: {
+    kind: 'quiver',
+    name: 'PORTA-DARDOS (+3)',
+    shortName: 'PORTA +3',
+    capacity: 3,
+    reloadTimeMult: 0.8,
+    aimSpeedMult: 1.0,
+    description: 'Suporte lateral p/ 3 dardos. +20% velocidade de recarga sem afetar a mira.',
+  },
+  drum: {
+    kind: 'drum',
+    name: 'TAMBOR IMPROVISADO (+6)',
+    shortName: 'TAMBOR +6',
+    capacity: 6,
+    reloadTimeMult: 0.95,
+    aimSpeedMult: 0.75,
+    description: 'Tambor de 6 canos de PVC com fita. +6 dardos na arma, mas -25% velocidade de mira.',
+  },
+};
+
+export type BagLevel = 0 | 1 | 2 | 3;
+
+export interface BagSpec {
+  level: BagLevel;
+  name: string;
+  shortName: string;
+  maxDarts: number;
+  maxSheets: number;
+  maxStrips: number;
+  description: string;
+}
+
+export const BAG_SPECS: Record<BagLevel, BagSpec> = {
+  0: {
+    level: 0,
+    name: 'SEM BOLSA',
+    shortName: 'SEM BOLSA',
+    maxDarts: 5,
+    maxSheets: 5,
+    maxStrips: 12,
+    description: 'Bolsos comuns: até 5 dardos, 5 folhas e 12 tiras.',
+  },
+  1: {
+    level: 1,
+    name: 'BOLSA TÁTICA (NV.1)',
+    shortName: 'BOLSA NV.1',
+    maxDarts: 15,
+    maxSheets: 10,
+    maxStrips: 20,
+    description: 'Expande o limite para 15 dardos, 10 folhas e 20 tiras.',
+  },
+  2: {
+    level: 2,
+    name: 'BOLSA REFORÇADA (NV.2)',
+    shortName: 'BOLSA NV.2',
+    maxDarts: 18,
+    maxSheets: 12,
+    maxStrips: 24,
+    description: 'Expande o limite para 18 dardos, 12 folhas e 24 tiras.',
+  },
+  3: {
+    level: 3,
+    name: 'BOLSA EXPEDICIONÁRIA (NV.3)',
+    shortName: 'BOLSA NV.3',
+    maxDarts: 21,
+    maxSheets: 14,
+    maxStrips: 28,
+    description: 'Capacidade máxima: 21 dardos, 14 folhas e 28 tiras.',
+  },
+};
+
+export type AttachmentKind = 'mouthpiece' | 'ammoHolder';
 
 /** Individual weapon instance carried in one of the player's 2 weapon slots (or dropped on the ground) */
 export interface WeaponSlotItem {
   id: string;
   level: WeaponLevel;
   loadedDarts: number; // Independent ammo chambered inside THIS weapon
-  hasQuiver: boolean; // Independent +5 Porta-Dardos mounted on THIS weapon
+  ammoHolder: AmmoHolderKind; // Independent Porta-Dardos (+3) or Tambor (+6) mounted on THIS weapon
+  holderDarts: number; // Independent darts tucked inside THIS weapon's ammo holder (0..3 or 0..6)
   mouthpieceLevel: MouthpieceLevel; // Independent Bocal mounted on THIS weapon
 }
 
@@ -250,17 +351,22 @@ export interface GameHudState {
   weaponSlots: [WeaponSlotItem, WeaponSlotItem | null];
   activeSlotIndex: 0 | 1;
   weaponLevel: WeaponLevel;
-  hasQuiver: boolean;
+  ammoHolder: AmmoHolderKind;
+  holderDarts: number;
+  holderCapacity: number;
   mouthpieceLevel: MouthpieceLevel;
   loadedDarts: number;
   chamberCapacity: number;
-  reserveDarts: number; // Personal inventory loose darts (EXCLUDING chambered weapon ammo)
-  reserveMax: number;
+  reserveDarts: number; // Personal bag loose darts (EXCLUDING chambered & weapon-holder darts)
+  reserveMax: number; // Personal bag dart limit (5 / 15 / 18 / 21)
+  bagLevel: BagLevel;
   stamina: number; // 0..100
   staminaExhausted: boolean;
   isSprinting: boolean;
   paperSheets: number;
+  paperSheetsMax: number;
   paperStrips: number;
+  paperStripsMax: number;
   craftingStage: CraftingStage;
   craftingProgress: number; // 0..1
   ammoPulseId: number;

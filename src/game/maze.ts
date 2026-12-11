@@ -84,7 +84,7 @@ export interface PickupSpawnDef {
   id: string;
   col: number;
   row: number;
-  kind: 'weapon' | 'quiver' | 'ammo' | 'mouthpiece';
+  kind: 'weapon' | 'quiver' | 'drum' | 'ammo' | 'mouthpiece' | 'bag';
   weaponLevel?: WeaponLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
   ammoAmount?: number;
@@ -176,7 +176,11 @@ export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
   { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
-  { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+5 CAPACIDADE)' },
+  { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
+  { id: 'drum-1', col: 9, row: 5, kind: 'drum', label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)' },
+  { id: 'bag-1', col: 5, row: 7, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-2', col: 13, row: 9, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-3', col: 3, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -20% QUEDA)' },
   { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -38% QUEDA)' },
   { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -56% QUEDA)' },
@@ -196,8 +200,12 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
   { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
-  { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+5 CAPACIDADE)' },
-  { id: 'quiver-2', col: 13, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+5 CAPACIDADE)' },
+  { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
+  { id: 'drum-1', col: 9, row: 5, kind: 'drum', label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)' },
+  { id: 'quiver-2', col: 13, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
+  { id: 'bag-1', col: 5, row: 7, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-2', col: 13, row: 9, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-3', col: 3, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -20% QUEDA)' },
   { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -38% QUEDA)' },
   { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -56% QUEDA)' },
@@ -313,8 +321,8 @@ export function buildMazeGeometry(
   const floorMat = new THREE.MeshStandardMaterial({
     map: isFreePlay ? textures.concreteFloorMap : textures.floorMap,
     bumpMap: isFreePlay ? textures.concreteFloorBump : textures.floorBump,
-    bumpScale: isFreePlay ? 0.025 : 0.08,
-    roughness: isFreePlay ? 0.92 : 0.88,
+    bumpScale: isFreePlay ? 0.085 : 0.08,
+    roughness: isFreePlay ? 0.94 : 0.88,
     metalness: 0.01,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);

@@ -24,7 +24,11 @@ import {
 } from './maze';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
+  AMMO_HOLDER_SPECS,
+  AmmoHolderKind,
   AttachmentKind,
+  BAG_SPECS,
+  BagLevel,
   CraftingStage,
   GameHudState,
   GameMode,
@@ -45,6 +49,7 @@ import {
   createCrumpledDartMesh,
   createFirstPersonHands,
   createFloorPaperSheetMesh,
+  createItemShowcaseMesh,
   createLootChestMesh,
   createMenuCrateDiorama,
   createPaperDartMesh,
@@ -52,6 +57,7 @@ import {
   createWeaponMaterials,
   createWeaponModel,
   FirstPersonHands,
+  PickupVisualKind,
   updatePickupComparisonArrow,
   WeaponMaterials,
 } from './weapons';
@@ -123,20 +129,29 @@ interface ActiveChest {
   opened: boolean;
   lidAngle: number;
   respawnTimer: number;
+  revealMesh: THREE.Group | null;
+  revealTimer: number;
+  revealDuration: number;
 }
 
 interface ActivePickup {
   id: string;
-  kind: 'weapon' | 'quiver' | 'ammo' | 'mouthpiece';
+  kind: PickupVisualKind;
   weaponLevel?: WeaponLevel;
   weaponLoadedDarts?: number;
-  weaponHasQuiver?: boolean;
+  weaponAmmoHolder?: AmmoHolderKind;
+  weaponHolderDarts?: number;
   weaponMouthpieceLevel?: MouthpieceLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+  holderDarts?: number;
   ammoAmount?: number;
+  stripAmount?: number;
   label: string;
   x: number;
   z: number;
+  popFromX?: number;
+  popFromZ?: number;
+  popProgress?: number;
   group: THREE.Group;
   collected: boolean;
 }
@@ -261,13 +276,21 @@ export class GameEngine {
   private rightMouseDown = false;
   private aimToggle = false;
 
-  // Two-slot independent weapon loadout & personal dart inventory
+  // Two-slot independent weapon loadout & personal bag inventory
   private weaponSlots: [WeaponSlotItem, WeaponSlotItem | null] = [
-    { id: 'wpn-slot-init', level: 1, loadedDarts: 1, hasQuiver: false, mouthpieceLevel: 0 },
+    {
+      id: 'wpn-slot-init',
+      level: 1,
+      loadedDarts: 1,
+      ammoHolder: 'none',
+      holderDarts: 0,
+      mouthpieceLevel: 0,
+    },
     null,
   ];
   private activeSlotIndex: 0 | 1 = 0;
-  private reserveDarts = 0; // Personal inventory loose darts (separate from chambered weapon ammo!)
+  private bagLevel: BagLevel = 0;
+  private reserveDarts = 0; // Personal bag loose darts (separate from chambered & weapon-holder ammo!)
   private doubleBarrelIndex = 0;
   private posture: WeaponPosture = 'idle';
   private aimProgress = 0;
@@ -446,10 +469,67 @@ export class GameEngine {
   }
 
   private getReserveMax(): number {
-    // Base personal dart inventory is 5; each carried weapon equipped with Porta-Dardos adds +5 extra slots
-    const q0 = this.weaponSlots[0].hasQuiver ? 5 : 0;
-    const q1 = this.weaponSlots[1]?.hasQuiver ? 5 : 0;
-    return 5 + q0 + q1;
+    // Personal bag loose dart capacity (5 without bag, 15 Lv.1, 18 Lv.2, 21 Lv.3)
+    return BAG_SPECS[this.bagLevel].maxDarts;
+  }
+
+  private getPaperSheetsMax(): number {
+    return BAG_SPECS[this.bagLevel].maxSheets;
+  }
+
+  private getPaperStripsMax(): number {
+    return BAG_SPECS[this.bagLevel].maxStrips;
+  }
+
+  private getActiveAvailableReloadDarts(): number {
+    const active = this.getActiveWeapon();
+    return active.holderDarts + this.reserveDarts;
+  }
+
+  private getActiveTotalDartSpace(): number {
+    const active = this.getActiveWeapon();
+    const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
+    return (
+      Math.max(0, holderCap - active.holderDarts) +
+      Math.max(0, this.getReserveMax() - this.reserveDarts)
+    );
+  }
+
+  /**
+   * Stores collected/crafted darts into the active weapon's own ammo holder first (if equipped),
+   * then into the personal bag up to its limit. Keeps each weapon's holder independent!
+   */
+  private addDartsToPlayer(amount: number): { added: number; toHolder: number; toBag: number } {
+    if (amount <= 0) return { added: 0, toHolder: 0, toBag: 0 };
+    const active = this.getActiveWeapon();
+    const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
+    const toHolder = Math.min(amount, Math.max(0, holderCap - active.holderDarts));
+    active.holderDarts += toHolder;
+
+    const rem = amount - toHolder;
+    const toBag = Math.min(rem, Math.max(0, this.getReserveMax() - this.reserveDarts));
+    this.reserveDarts += toBag;
+
+    if (toHolder > 0) {
+      this.rebuildEquippedWeaponMesh();
+    }
+    return { added: toHolder + toBag, toHolder, toBag };
+  }
+
+  /** Pulls darts for reloading: uses active weapon's own holder first, then personal bag. */
+  private consumeDartsForReload(count: number): number {
+    const active = this.getActiveWeapon();
+    const fromHolder = Math.min(count, active.holderDarts);
+    active.holderDarts -= fromHolder;
+
+    const rem = count - fromHolder;
+    const fromBag = Math.min(rem, this.reserveDarts);
+    this.reserveDarts -= fromBag;
+
+    if (fromHolder > 0) {
+      this.rebuildEquippedWeaponMesh();
+    }
+    return fromHolder + fromBag;
   }
 
   private getCurrentGrid(): number[][] {
@@ -484,9 +564,10 @@ export class GameEngine {
     const active = this.getActiveWeapon();
     const model = createWeaponModel(
       active.level,
-      active.hasQuiver,
+      active.ammoHolder,
       this.weaponMats,
       active.mouthpieceLevel,
+      active.holderDarts,
     );
     this.currentWeaponGroup = model;
     this.weaponPivot.add(model);
@@ -545,12 +626,20 @@ export class GameEngine {
     this.lastCursorX = null;
     this.lastCursorY = null;
 
-    // Fresh 2-slot loadout: starts with Cano Básico loaded with 1 dart, Slot 2 empty, 0 loose darts in pocket
+    // Fresh 2-slot loadout: starts with Cano Básico loaded with 1 dart, Slot 2 empty, Sem Bolsa (Nv.0)
     this.weaponSlots = [
-      { id: `wpn-${this.dynamicIdCounter++}`, level: 1, loadedDarts: 1, hasQuiver: false, mouthpieceLevel: 0 },
+      {
+        id: `wpn-${this.dynamicIdCounter++}`,
+        level: 1,
+        loadedDarts: 1,
+        ammoHolder: 'none',
+        holderDarts: 0,
+        mouthpieceLevel: 0,
+      },
       null,
     ];
     this.activeSlotIndex = 0;
+    this.bagLevel = 0;
     this.reserveDarts = 0;
     this.paperSheets = 0;
     this.paperStrips = 0;
@@ -743,6 +832,9 @@ export class GameEngine {
         opened: false,
         lidAngle: 0,
         respawnTimer: 0,
+        revealMesh: null,
+        revealTimer: 0,
+        revealDuration: 2.9,
       });
     });
 
@@ -757,7 +849,7 @@ export class GameEngine {
         this.weaponMats,
         activeLevel,
         def.mouthpieceLevel,
-        false,
+        'none',
         0,
       );
       mesh.position.set(pos.x, 0, pos.z);
@@ -768,7 +860,8 @@ export class GameEngine {
         kind: def.kind,
         weaponLevel: def.weaponLevel,
         weaponLoadedDarts: 0,
-        weaponHasQuiver: false,
+        weaponAmmoHolder: 'none',
+        weaponHolderDarts: 0,
         weaponMouthpieceLevel: 0,
         mouthpieceLevel: def.mouthpieceLevel,
         ammoAmount: def.ammoAmount,
@@ -911,7 +1004,7 @@ export class GameEngine {
     this.emitHud();
   }
 
-  /** Transfers (or swaps) a Bocal or Porta-Dardos attachment between Slot 1 and Slot 2 via Drag-and-Drop or Click */
+  /** Transfers (or swaps) a Bocal or Ammo Holder (Porta-Dardos +3 / Tambor +6 + its stored darts) between Slot 1 and Slot 2 */
   public transferAttachment(fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) {
     if (fromSlot === toSlot) return;
     const src = this.weaponSlots[fromSlot];
@@ -931,15 +1024,21 @@ export class GameEngine {
           : `Bocais trocados entre as armas`,
         'gold',
       );
-    } else if (kind === 'quiver') {
-      if (!src.hasQuiver && !dst.hasQuiver) return;
-      if (src.hasQuiver === dst.hasQuiver) return;
-      const tmp = src.hasQuiver;
-      src.hasQuiver = dst.hasQuiver;
-      dst.hasQuiver = tmp;
+    } else if (kind === 'ammoHolder') {
+      if (src.ammoHolder === 'none' && dst.ammoHolder === 'none') return;
+      if (src.ammoHolder === dst.ammoHolder && src.holderDarts === dst.holderDarts) return;
+      const tmpHolder = src.ammoHolder;
+      const tmpDarts = src.holderDarts;
+      src.ammoHolder = dst.ammoHolder;
+      src.holderDarts = dst.holderDarts;
+      dst.ammoHolder = tmpHolder;
+      dst.holderDarts = tmpDarts;
       this.sound.playPickup('quiver');
+      const movedSpec = AMMO_HOLDER_SPECS[dst.ammoHolder];
       this.showToast(
-        `Porta-Dardos (+5) movido para ${WEAPON_SPECS[dst.hasQuiver ? dst.level : src.level].shortName}`,
+        dst.ammoHolder !== 'none'
+          ? `${movedSpec.shortName} (${dst.holderDarts}/${movedSpec.capacity}) movido para ${WEAPON_SPECS[dst.level].shortName}`
+          : `Acessórios de munição trocados entre as armas`,
         'gold',
       );
     }
@@ -975,6 +1074,15 @@ export class GameEngine {
       this.emitHud();
       return;
     }
+    const maxStrips = this.getPaperStripsMax();
+    if (this.paperStrips + 4 > maxStrips) {
+      this.showToast(
+        `Espaço insuficiente de tiras (${this.paperStrips}/${maxStrips})! Precisa de 4 vagas livres ou uma Bolsa.`,
+        'red',
+      );
+      this.emitHud();
+      return;
+    }
 
     this.sound.unlock();
     this.paperSheets -= 1;
@@ -995,9 +1103,11 @@ export class GameEngine {
       this.emitHud();
       return;
     }
-    const maxR = this.getReserveMax();
-    if (this.reserveDarts >= maxR) {
-      this.showToast(`Inventário cheio (${maxR} dardos)! Carregue sua arma ou equipe o Porta-Dardos.`, 'red');
+    if (this.getActiveTotalDartSpace() <= 0) {
+      this.showToast(
+        `Sem espaço para dardos (Bolsa ${this.reserveDarts}/${this.getReserveMax()})! Encontre uma Bolsa ou Porta-Dardos/Tambor.`,
+        'red',
+      );
       this.emitHud();
       return;
     }
@@ -1018,11 +1128,11 @@ export class GameEngine {
     if (this.phase !== 'crafting') return;
 
     if (this.craftingStage === 'slicing') {
-      this.paperStrips += 4;
+      this.paperStrips = Math.min(this.getPaperStripsMax(), this.paperStrips + 4);
     } else if (this.craftingStage === 'folding') {
-      this.paperStrips += 1;
+      this.paperStrips = Math.min(this.getPaperStripsMax(), this.paperStrips + 1);
     } else if (this.craftingStage === 'flying_to_hud') {
-      this.reserveDarts = Math.min(this.getReserveMax(), this.reserveDarts + 1);
+      this.addDartsToPlayer(1);
     }
 
     this.craftingStage = 'idle';
@@ -1352,15 +1462,21 @@ export class GameEngine {
       this.showHint('Cano já está carregado!', 1.2);
       return;
     }
-    if (this.reserveDarts <= 0) {
-      this.showHint('Sem dardos no inventário! Colete dardos, abra baús ou crie no caixote.', 2.1);
+    const available = this.getActiveAvailableReloadDarts();
+    if (available <= 0) {
+      this.showHint('Sem dardos disponíveis! Colete dardos, abra baús ou crie no caixote.', 2.1);
       return;
     }
 
-    const needed = Math.min(spec.capacity - active.loadedDarts, this.reserveDarts);
+    const needed = Math.min(spec.capacity - active.loadedDarts, available);
+    const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
+    // Reload duration is a per-weapon attribute modified individually by THIS weapon's ammo holder!
+    const baseDur = needed === 2 ? spec.reloadTime * 1.6 : spec.reloadTime;
+    const reloadMult = active.ammoHolder !== 'none' ? holderSpec.reloadTimeMult : 1.0;
+
     this.posture = 'reloading';
     this.reloadDartsTarget = needed;
-    this.reloadDuration = needed === 2 ? 1.55 : 1.05;
+    this.reloadDuration = Math.max(0.45, baseDur * reloadMult);
     this.reloadTimer = 0;
     this.reloadSoundStep = 0;
     this.reloadDartMesh.visible = false;
@@ -1383,7 +1499,7 @@ export class GameEngine {
     if (active.loadedDarts <= 0) {
       this.sound.playDryBlow();
       this.recoilKick = 0.25;
-      if (this.reserveDarts > 0) {
+      if (this.getActiveAvailableReloadDarts() > 0) {
         this.showHint('Cano vazio! Pressione R para inserir um dardo de papel.', 1.9);
       } else {
         this.showHint('Sem dardos! Colete dardos no mapa ou abra baús.', 2.2);
@@ -1618,9 +1734,31 @@ export class GameEngine {
     }
   }
 
+  /** Spawns a temporary floating 3D preview emerging from inside the hollow chest for ~2.9s */
+  private spawnChestReveal(
+    chest: ActiveChest,
+    kind: PickupVisualKind,
+    opts?: {
+      weaponLevel?: WeaponLevel;
+      mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+    },
+  ) {
+    if (chest.revealMesh) {
+      this.worldDynamicGroup.remove(chest.revealMesh);
+      chest.revealMesh = null;
+    }
+    const showcase = createItemShowcaseMesh(kind, this.weaponMats, opts);
+    showcase.position.set(chest.x, 0.28, chest.z);
+    showcase.scale.setScalar(0.35);
+    this.worldDynamicGroup.add(showcase);
+    chest.revealMesh = showcase;
+    chest.revealTimer = 0;
+    chest.revealDuration = 2.9;
+  }
+
   /**
-   * Opens a small loot chest: animates lid, spawns randomized reward (Ammo, Weapon, or Attachment).
-   * Single-use in Modo Tempo; respawns after CHEST_RESPAWN_SECONDS (2x target respawn) in Modo Livre.
+   * Opens a hollow supply chest: animates lid, reveals the 3D loot rising out of the cavity,
+   * and grants or drops randomized rewards (Bag upgrade, Ammo, Paper/Strips, Weapon, or Attachments).
    */
   private openSupplyChest(chest: ActiveChest) {
     if (chest.opened) return;
@@ -1631,59 +1769,138 @@ export class GameEngine {
     this.sound.playChestOpen();
     this.spawnImpactBurst(new THREE.Vector3(chest.x, 0.55, chest.z), true, 0xfbbf24);
 
-    // Spawn loot just slightly in front of the chest toward the player so it's immediately visible & grabbable
+    // Compute clean drop spot slightly in front of the chest toward the player
     let dx = this.playerPos.x - chest.x;
     let dz = this.playerPos.z - chest.z;
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
-    const dropX = chest.x + dx * 0.72;
-    const dropZ = chest.z + dz * 0.72;
+    const resolvedDrop = resolveMazeCollision(
+      chest.x + dx * 0.78,
+      chest.z + dz * 0.78,
+      0.32,
+      this.getCurrentGrid(),
+    );
+    const dropX = resolvedDrop.x;
+    const dropZ = resolvedDrop.z;
 
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
-    if (roll < 0.44) {
-      // Loot Type A: Ammo bundle (+3 or +4 darts)
+    if (this.bagLevel < 3 && roll < 0.16) {
+      // Loot Type A: Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
+      this.bagLevel = (this.bagLevel + 1) as BagLevel;
+      const bSpec = BAG_SPECS[this.bagLevel];
+      this.spawnChestReveal(chest, 'bag');
+      this.showToast(
+        `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
+        'gold',
+      );
+    } else if (roll < 0.50) {
+      // Loot Type B: Ammo bundle (+3 or +4 darts)
       const amount = 3 + Math.floor(Math.random() * 2);
-      const maxR = this.getReserveMax();
-      if (this.reserveDarts < maxR) {
-        const added = Math.min(amount, maxR - this.reserveDarts);
-        this.reserveDarts += added;
-        this.showToast(`Baú aberto! +${added} Dardos de Papel no inventário`, 'gold');
+      const res = this.addDartsToPlayer(amount);
+      if (res.added > 0) {
+        this.spawnChestReveal(chest, 'ammo');
+        const leftover = amount - res.added;
+        if (leftover > 0) {
+          this.spawnDynamicPickup('ammo', dropX, dropZ, {
+            ammoAmount: leftover,
+            label: `DARDOS DO BAÚ (+${leftover})`,
+            popFromX: chest.x,
+            popFromZ: chest.z,
+          });
+          this.showToast(
+            `Baú aberto! +${res.added} Dardos coletados (+${leftover} no chão)`,
+            'gold',
+          );
+        } else {
+          this.showToast(`Baú aberto! +${res.added} Dardos de Papel`, 'gold');
+        }
       } else {
-        // Inventory full: drop ammo pickup right in front of the chest!
         this.spawnDynamicPickup('ammo', dropX, dropZ, {
           ammoAmount: amount,
           label: `DARDOS DO BAÚ (+${amount})`,
+          popFromX: chest.x,
+          popFromZ: chest.z,
         });
-        this.showToast(`Baú aberto! +${amount} Dardos deixados no chão (inventário cheio)`, 'gold');
+        this.showToast(`Baú aberto! +${amount} Dardos deixados à frente (bolsa cheia)`, 'gold');
       }
-    } else if (roll < 0.74) {
-      // Loot Type B: Weapon (Levels 2..6 weighted toward mid/high tiers)
+    } else if (this.isCraftingEnabled() && roll < 0.63) {
+      // Loot Type C (Modo Livre): Paper sheet or cut paper strips
+      const giveSheet = Math.random() < 0.5;
+      if (giveSheet) {
+        if (this.paperSheets < this.getPaperSheetsMax()) {
+          this.paperSheets += 1;
+          this.spawnChestReveal(chest, 'paper_sheet');
+          this.showToast(
+            `Baú aberto! +1 Folha de Papel (${this.paperSheets}/${this.getPaperSheetsMax()})`,
+            'gold',
+          );
+        } else {
+          this.spawnDynamicPickup('paper_sheet', dropX, dropZ, {
+            label: 'FOLHA DE PAPEL (+1)',
+            popFromX: chest.x,
+            popFromZ: chest.z,
+          });
+          this.showToast('Baú aberto! Folha de Papel (limite de folhas cheio)', 'gold');
+        }
+      } else {
+        const stripAmt = 3;
+        const maxS = this.getPaperStripsMax();
+        if (this.paperStrips < maxS) {
+          const added = Math.min(stripAmt, maxS - this.paperStrips);
+          this.paperStrips += added;
+          this.spawnChestReveal(chest, 'paper_strip');
+          this.showToast(`Baú aberto! +${added} Tiras de Papel (${this.paperStrips}/${maxS})`, 'gold');
+        } else {
+          this.spawnDynamicPickup('paper_strip', dropX, dropZ, {
+            stripAmount: stripAmt,
+            label: `TIRAS DE PAPEL (+${stripAmt})`,
+            popFromX: chest.x,
+            popFromZ: chest.z,
+          });
+          this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
+        }
+      }
+    } else if (roll < 0.82) {
+      // Loot Type D: Weapon (Levels 2..6) popping right out of the hollow chest
       const candidates: WeaponLevel[] = [2, 3, 4, 5, 6];
       const lvl = candidates[Math.floor(Math.random() * candidates.length)];
       this.spawnDynamicPickup('weapon', dropX, dropZ, {
         weaponLevel: lvl,
         label: WEAPON_SPECS[lvl].name,
+        popFromX: chest.x,
+        popFromZ: chest.z,
       });
       this.showToast(`Baú aberto! Arma encontrada: ${WEAPON_SPECS[lvl].shortName}`, 'cyan');
     } else {
-      // Loot Type C: Attachment (Bocal Nv.1-3 OR Porta-Dardos +5)
-      const pickQuiver = Math.random() < 0.45 && !active.hasQuiver;
-      if (pickQuiver) {
+      // Loot Type E: Attachment (Porta-Dardos +3, Tambor +6, or Bocal Nv.1-3)
+      const attRoll = Math.random();
+      if (attRoll < 0.30 && active.ammoHolder !== 'quiver') {
         this.spawnDynamicPickup('quiver', dropX, dropZ, {
-          label: 'PORTA-DARDOS (+5 CAPACIDADE)',
+          label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)',
+          popFromX: chest.x,
+          popFromZ: chest.z,
         });
-        this.showToast('Baú aberto! Acessório encontrado: Porta-Dardos (+5)', 'gold');
+        this.showToast('Baú aberto! Acessório: Porta-Dardos (+3)', 'gold');
+      } else if (attRoll < 0.60 && active.ammoHolder !== 'drum') {
+        this.spawnDynamicPickup('drum', dropX, dropZ, {
+          label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
+          popFromX: chest.x,
+          popFromZ: chest.z,
+        });
+        this.showToast('Baú aberto! Acessório: Tambor Improvisado (+6)', 'gold');
       } else {
         const tiers: Exclude<MouthpieceLevel, 0>[] = [1, 2, 3];
         const tier = tiers[Math.floor(Math.random() * tiers.length)];
         this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
           mouthpieceLevel: tier,
           label: MOUTHPIECE_SPECS[tier].name,
+          popFromX: chest.x,
+          popFromZ: chest.z,
         });
-        this.showToast(`Baú aberto! Acessório encontrado: ${MOUTHPIECE_SPECS[tier].shortName}`, 'gold');
+        this.showToast(`Baú aberto! Acessório: ${MOUTHPIECE_SPECS[tier].shortName}`, 'gold');
       }
     }
 
@@ -1691,16 +1908,21 @@ export class GameEngine {
   }
 
   private spawnDynamicPickup(
-    kind: 'weapon' | 'quiver' | 'ammo' | 'mouthpiece',
+    kind: PickupVisualKind,
     x: number,
     z: number,
     opts: {
       weaponLevel?: WeaponLevel;
       weaponLoadedDarts?: number;
-      weaponHasQuiver?: boolean;
+      weaponAmmoHolder?: AmmoHolderKind;
+      weaponHolderDarts?: number;
       weaponMouthpieceLevel?: MouthpieceLevel;
       mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+      holderDarts?: number;
       ammoAmount?: number;
+      stripAmount?: number;
+      popFromX?: number;
+      popFromZ?: number;
       label: string;
     },
   ) {
@@ -1711,10 +1933,12 @@ export class GameEngine {
       this.weaponMats,
       activeLevel,
       opts.mouthpieceLevel,
-      opts.weaponHasQuiver ?? false,
+      opts.weaponAmmoHolder ?? 'none',
       opts.weaponMouthpieceLevel ?? 0,
+      opts.weaponHolderDarts,
     );
-    mesh.position.set(x, 0, z);
+    const hasPop = opts.popFromX !== undefined && opts.popFromZ !== undefined;
+    mesh.position.set(hasPop ? opts.popFromX! : x, 0, hasPop ? opts.popFromZ! : z);
     this.worldDynamicGroup.add(mesh);
 
     this.pickups.push({
@@ -1722,13 +1946,19 @@ export class GameEngine {
       kind,
       weaponLevel: opts.weaponLevel,
       weaponLoadedDarts: opts.weaponLoadedDarts ?? 0,
-      weaponHasQuiver: opts.weaponHasQuiver ?? false,
+      weaponAmmoHolder: opts.weaponAmmoHolder ?? 'none',
+      weaponHolderDarts: opts.weaponHolderDarts ?? 0,
       weaponMouthpieceLevel: opts.weaponMouthpieceLevel ?? 0,
       mouthpieceLevel: opts.mouthpieceLevel,
+      holderDarts: opts.holderDarts,
       ammoAmount: opts.ammoAmount,
+      stripAmount: opts.stripAmount,
       label: opts.label,
       x,
       z,
+      popFromX: opts.popFromX,
+      popFromZ: opts.popFromZ,
+      popProgress: hasPop ? 0 : 1,
       group: mesh,
       collected: false,
     });
@@ -1736,13 +1966,21 @@ export class GameEngine {
 
   private collectFloorPaperSheet(sheet: ActivePaperSheet) {
     if (sheet.collected) return;
+    const maxSheets = this.getPaperSheetsMax();
+    if (this.paperSheets >= maxSheets) {
+      this.showHint(
+        `Limite de folhas atingido (${this.paperSheets}/${maxSheets})! Recorte no caixote ou encontre uma Bolsa.`,
+        1.8,
+      );
+      return;
+    }
     sheet.collected = true;
     sheet.mesh.visible = false;
     sheet.respawnTimer = 40; // Respawns slowly in Modo Livre so infinite crafting stays viable
     this.paperSheets += 1;
     this.sound.playPaperRustle();
     this.showToast(
-      `Folha de papel coletada (${this.paperSheets})! Leve a um caixote para fazer dardos.`,
+      `Folha de papel coletada (${this.paperSheets}/${maxSheets})! Leve a um caixote para fazer dardos.`,
       'gold',
     );
     this.emitHud();
@@ -1752,7 +1990,7 @@ export class GameEngine {
    * 2-weapon carrying system:
    * - If Slot 2 is empty, picks up the floor weapon into Slot 2 and equips it!
    * - If both slots are full, swaps the CURRENTLY HELD weapon with the floor weapon,
-   *   dropping the held weapon on the ground with its own ammo, Bocal, and Porta-Dardos intact!
+   *   dropping the held weapon on the ground with its own ammo, Bocal, and Porta-Dardos/Tambor intact!
    */
   private pickupOrSwapFloorWeapon(p: ActivePickup) {
     if (!p.weaponLevel) return;
@@ -1767,7 +2005,8 @@ export class GameEngine {
       id: `wpn-${this.dynamicIdCounter++}`,
       level: p.weaponLevel,
       loadedDarts: p.weaponLoadedDarts ?? 0,
-      hasQuiver: p.weaponHasQuiver ?? false,
+      ammoHolder: p.weaponAmmoHolder ?? 'none',
+      holderDarts: p.weaponHolderDarts ?? 0,
       mouthpieceLevel: p.weaponMouthpieceLevel ?? 0,
     };
 
@@ -1802,7 +2041,8 @@ export class GameEngine {
     this.worldDynamicGroup.remove(p.group);
     p.weaponLevel = droppedWeapon.level;
     p.weaponLoadedDarts = droppedWeapon.loadedDarts;
-    p.weaponHasQuiver = droppedWeapon.hasQuiver;
+    p.weaponAmmoHolder = droppedWeapon.ammoHolder;
+    p.weaponHolderDarts = droppedWeapon.holderDarts;
     p.weaponMouthpieceLevel = droppedWeapon.mouthpieceLevel;
     p.label = WEAPON_SPECS[droppedWeapon.level].name;
     p.group = createPickupDisplay(
@@ -1811,8 +2051,9 @@ export class GameEngine {
       this.weaponMats,
       pickedWeapon.level,
       undefined,
-      droppedWeapon.hasQuiver,
+      droppedWeapon.ammoHolder,
       droppedWeapon.mouthpieceLevel,
+      droppedWeapon.holderDarts,
     );
     p.group.position.set(p.x, 0, p.z);
     this.worldDynamicGroup.add(p.group);
@@ -1832,35 +2073,107 @@ export class GameEngine {
     const active = this.getActiveWeapon();
 
     if (p.kind === 'ammo') {
-      const maxR = this.getReserveMax();
-      if (this.reserveDarts >= maxR) {
-        this.showHint(`Inventário cheio (${maxR} dardos)! Carregue a arma [R] para liberar espaço.`, 1.6);
+      const amount = p.ammoAmount ?? 3;
+      const res = this.addDartsToPlayer(amount);
+      if (res.added <= 0) {
+        this.showHint(
+          `Sem espaço para dardos (Bolsa ${this.reserveDarts}/${this.getReserveMax()})! Carregue [R] ou pegue uma Bolsa.`,
+          1.8,
+        );
         return;
       }
-      p.collected = true;
-      p.group.visible = false;
-      const added = Math.min(p.ammoAmount ?? 3, maxR - this.reserveDarts);
-      this.reserveDarts += added;
+      const leftover = amount - res.added;
+      if (leftover > 0) {
+        p.ammoAmount = leftover;
+        p.label = `DARDOS AVULSOS (+${leftover})`;
+      } else {
+        p.collected = true;
+        p.group.visible = false;
+      }
       this.sound.playPickup('dart');
-      this.showToast(`+${added} Dardos de Papel no inventário`, 'default');
-    } else if (p.kind === 'quiver') {
-      if (active.hasQuiver) {
+      this.showToast(`+${res.added} Dardos de Papel coletados`, 'default');
+    } else if (p.kind === 'quiver' || p.kind === 'drum') {
+      const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
+      const targetSpec = AMMO_HOLDER_SPECS[targetHolder];
+      if (active.ammoHolder === targetHolder) {
         this.showHint(
-          'A arma na mão já tem Porta-Dardos! Troque para a outra arma ou pressione [I].',
+          `Esta arma já tem ${targetSpec.shortName}! Troque para a outra arma [1/2] ou abra [I].`,
           2.0,
         );
         return;
       }
-      p.collected = true;
-      p.group.visible = false;
-      active.hasQuiver = true;
-      this.reserveDarts = Math.min(this.getReserveMax(), this.reserveDarts + 5);
+
+      const oldHolder = active.ammoHolder;
+      const oldDarts = active.holderDarts;
+      const incomingDarts = p.holderDarts ?? targetSpec.capacity;
+
+      active.ammoHolder = targetHolder;
+      active.holderDarts = Math.min(targetSpec.capacity, incomingDarts);
+
+      if (oldHolder !== 'none') {
+        // Swap old ammo holder (and its stored darts!) back onto the floor so nothing is ever lost
+        const oldSpec = AMMO_HOLDER_SPECS[oldHolder];
+        this.worldDynamicGroup.remove(p.group);
+        p.kind = oldHolder === 'drum' ? 'drum' : 'quiver';
+        p.holderDarts = oldDarts;
+        p.label = `${oldSpec.name} (${oldDarts}/${oldSpec.capacity})`;
+        p.group = createPickupDisplay(p.kind, undefined, this.weaponMats, active.level);
+        p.group.position.set(p.x, 0, p.z);
+        this.worldDynamicGroup.add(p.group);
+      } else {
+        p.collected = true;
+        p.group.visible = false;
+      }
+
       this.rebuildEquippedWeaponMesh();
       this.sound.playPickup('quiver');
       this.showToast(
-        `PORTA-DARDOS equipado em ${WEAPON_SPECS[active.level].shortName}! (+5 capacidade e +5 dardos)`,
+        `${targetSpec.name} equipado em ${WEAPON_SPECS[active.level].shortName}! (${active.holderDarts}/${targetSpec.capacity} dardos)`,
         'gold',
       );
+    } else if (p.kind === 'bag') {
+      if (this.bagLevel >= 3) {
+        this.showHint('Sua Bolsa já está no nível máximo (Nv.3)!', 1.7);
+        return;
+      }
+      p.collected = true;
+      p.group.visible = false;
+      this.bagLevel = (this.bagLevel + 1) as BagLevel;
+      const bSpec = BAG_SPECS[this.bagLevel];
+      this.sound.playPickup('quiver');
+      this.showToast(
+        `${bSpec.name}! Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
+        'gold',
+      );
+    } else if (p.kind === 'paper_sheet') {
+      const maxSheets = this.getPaperSheetsMax();
+      if (this.paperSheets >= maxSheets) {
+        this.showHint(`Limite de folhas atingido (${this.paperSheets}/${maxSheets})!`, 1.7);
+        return;
+      }
+      p.collected = true;
+      p.group.visible = false;
+      this.paperSheets += 1;
+      this.sound.playPaperRustle();
+      this.showToast(`+1 Folha de Papel (${this.paperSheets}/${maxSheets})`, 'gold');
+    } else if (p.kind === 'paper_strip') {
+      const maxStrips = this.getPaperStripsMax();
+      if (this.paperStrips >= maxStrips) {
+        this.showHint(`Limite de tiras atingido (${this.paperStrips}/${maxStrips})!`, 1.7);
+        return;
+      }
+      const amt = p.stripAmount ?? 2;
+      const added = Math.min(amt, maxStrips - this.paperStrips);
+      this.paperStrips += added;
+      if (added < amt) {
+        p.stripAmount = amt - added;
+        p.label = `TIRAS DE PAPEL (+${p.stripAmount})`;
+      } else {
+        p.collected = true;
+        p.group.visible = false;
+      }
+      this.sound.playPaperRustle();
+      this.showToast(`+${added} Tiras de Papel (${this.paperStrips}/${maxStrips})`, 'gold');
     } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
       if (p.mouthpieceLevel === active.mouthpieceLevel) {
         this.showHint(`Esta arma já está equipada com ${MOUTHPIECE_SPECS[p.mouthpieceLevel].shortName}.`, 1.5);
@@ -1895,13 +2208,12 @@ export class GameEngine {
 
   private collectDroppedDart(d: CollectibleDropDart) {
     if (d.collected) return;
-    const maxR = this.getReserveMax();
-    if (this.reserveDarts >= maxR) return;
+    if (this.getActiveTotalDartSpace() <= 0) return;
     d.collected = true;
     this.worldDynamicGroup.remove(d.mesh);
-    this.reserveDarts += 1;
+    this.addDartsToPlayer(1);
     this.sound.playPickup('dart');
-    this.showToast('Dardo do alvo coletado (+1)', 'cyan');
+    this.showToast('Dardo recuperado (+1)', 'cyan');
     this.emitHud();
   }
 
@@ -2087,10 +2399,9 @@ export class GameEngine {
       this.hands.applyReloadPose(reloadEase, reloadEase, _reloadHandPos, _reloadHandRot);
 
       if (progress >= 1) {
-        // Deduct from personal inventory and store inside THIS weapon's independent chamber!
-        const actuallyLoaded = Math.min(this.reloadDartsTarget, this.reserveDarts);
+        // Deduct from active weapon's own holder first, then personal bag!
+        const actuallyLoaded = this.consumeDartsForReload(this.reloadDartsTarget);
         active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + actuallyLoaded);
-        this.reserveDarts = Math.max(0, this.reserveDarts - actuallyLoaded);
         this.reloadDartMesh.visible = false;
         this.hands.resetToRestPose();
         const wantAim = this.rightMouseDown || this.aimToggle;
@@ -2104,8 +2415,10 @@ export class GameEngine {
       this.posture = wantAim ? 'aiming' : 'idle';
     }
 
+    const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
+    const effectiveAimSpeed = spec.aimSpeed * holderSpec.aimSpeedMult;
     const targetAim = this.posture === 'aiming' ? 1 : 0;
-    this.aimProgress = THREE.MathUtils.damp(this.aimProgress, targetAim, spec.aimSpeed, dt);
+    this.aimProgress = THREE.MathUtils.damp(this.aimProgress, targetAim, effectiveAimSpeed, dt);
 
     // Smooth FOV zoom transition (with slight dynamic sprint FOV boost!)
     const sprintFovBonus = this.isSprinting ? 4.5 : 0;
@@ -2314,6 +2627,29 @@ export class GameEngine {
       ch.lidAngle = THREE.MathUtils.damp(ch.lidAngle, targetAngle, 9, dt);
       ch.lidPivot.rotation.x = ch.lidAngle;
 
+      // Animate floating 3D item showcase rising out of the hollow chest cavity for ~2.9s
+      if (ch.revealMesh) {
+        ch.revealTimer += dt;
+        const t = ch.revealTimer / Math.max(0.01, ch.revealDuration);
+        if (t >= 1) {
+          this.worldDynamicGroup.remove(ch.revealMesh);
+          ch.revealMesh = null;
+        } else {
+          const riseT = Math.min(1, ch.revealTimer / 0.45);
+          const riseEase = 1 - Math.pow(1 - riseT, 3);
+          const fadeOut = t > 0.8 ? Math.max(0.01, 1 - (t - 0.8) / 0.2) : 1;
+          const bob = Math.sin(elapsed * 3.8 + ch.x) * 0.065;
+
+          ch.revealMesh.position.set(
+            ch.x,
+            THREE.MathUtils.lerp(0.26, 1.02, riseEase) + bob * riseEase,
+            ch.z,
+          );
+          ch.revealMesh.rotation.y = elapsed * 2.4;
+          ch.revealMesh.scale.setScalar(THREE.MathUtils.lerp(0.35, 1.05, riseEase) * fadeOut);
+        }
+      }
+
       if (!ch.opened) {
         const mat = ch.glowRing.material as THREE.MeshBasicMaterial;
         mat.opacity = 0.45 + Math.sin(elapsed * 3.2 + ch.x) * 0.2;
@@ -2323,6 +2659,10 @@ export class GameEngine {
         } else {
           const dist = Math.hypot(this.playerPos.x - ch.x, this.playerPos.z - ch.z);
           if (dist > 10.0) {
+            if (ch.revealMesh) {
+              this.worldDynamicGroup.remove(ch.revealMesh);
+              ch.revealMesh = null;
+            }
             ch.opened = false;
             ch.glowRing.visible = true;
           }
@@ -2504,11 +2844,77 @@ export class GameEngine {
     balloon.group.visible = false;
     balloon.respawnTimer = BALLOON_RESPAWN_SECONDS;
 
-    if (Math.random() < 0.25) {
-      this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
+    // 100% guaranteed dart recovery right where the balloon popped!
+    this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
+
+    // Additional chance to drop bonus loot (paper strips, paper sheet, or an accessory/bag)
+    const bonusRoll = Math.random();
+    const angle = Math.random() * Math.PI * 2;
+    const bonusSpot = resolveMazeCollision(
+      balloon.x + Math.cos(angle) * 0.62,
+      balloon.z + Math.sin(angle) * 0.62,
+      0.32,
+      this.getCurrentGrid(),
+    );
+
+    let bonusLabel: string | null = null;
+    if (bonusRoll < 0.22) {
+      this.spawnDynamicPickup('paper_strip', bonusSpot.x, bonusSpot.z, {
+        stripAmount: 2,
+        label: 'TIRAS DE PAPEL (+2)',
+        popFromX: balloon.x,
+        popFromZ: balloon.z,
+      });
+      bonusLabel = '+2 Tiras no chão';
+    } else if (bonusRoll < 0.40) {
+      this.spawnDynamicPickup('paper_sheet', bonusSpot.x, bonusSpot.z, {
+        label: 'FOLHA DE PAPEL (+1)',
+        popFromX: balloon.x,
+        popFromZ: balloon.z,
+      });
+      bonusLabel = '+1 Folha no chão';
+    } else if (bonusRoll < 0.52) {
+      const accRoll = Math.random();
+      if (this.bagLevel < 3 && accRoll < 0.22) {
+        this.spawnDynamicPickup('bag', bonusSpot.x, bonusSpot.z, {
+          label: 'BOLSA DE SUPRIMENTOS (MELHORIA)',
+          popFromX: balloon.x,
+          popFromZ: balloon.z,
+        });
+        bonusLabel = 'Bolsa no chão';
+      } else if (accRoll < 0.48) {
+        this.spawnDynamicPickup('quiver', bonusSpot.x, bonusSpot.z, {
+          label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)',
+          popFromX: balloon.x,
+          popFromZ: balloon.z,
+        });
+        bonusLabel = 'Porta-Dardos (+3) no chão';
+      } else if (accRoll < 0.74) {
+        this.spawnDynamicPickup('drum', bonusSpot.x, bonusSpot.z, {
+          label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
+          popFromX: balloon.x,
+          popFromZ: balloon.z,
+        });
+        bonusLabel = 'Tambor (+6) no chão';
+      } else {
+        const tiers: Exclude<MouthpieceLevel, 0>[] = [1, 2, 3];
+        const tier = tiers[Math.floor(Math.random() * tiers.length)];
+        this.spawnDynamicPickup('mouthpiece', bonusSpot.x, bonusSpot.z, {
+          mouthpieceLevel: tier,
+          label: MOUTHPIECE_SPECS[tier].name,
+          popFromX: balloon.x,
+          popFromZ: balloon.z,
+        });
+        bonusLabel = `${MOUTHPIECE_SPECS[tier].shortName} no chão`;
+      }
     }
 
-    this.showToast('BALÃO ESTOURADO! +75 pts', 'gold');
+    this.showToast(
+      bonusLabel
+        ? `BALÃO ESTOURADO! +75 pts · Dardo + ${bonusLabel}!`
+        : 'BALÃO ESTOURADO! +75 pts · Dardo recuperável caiu!',
+      'gold',
+    );
     this.emitHud();
   }
 
@@ -2579,25 +2985,42 @@ export class GameEngine {
       }
     }
 
-    // 2. Floor weapons, attachments & loose darts
+    // 2. Floor weapons, attachments, bags, paper drops & loose darts
     for (const p of this.pickups) {
       if (p.collected) continue;
+
+      // Smooth parabolic pop-out arc when emerging from an opened hollow chest or popped balloon
+      let popArcY = 0;
+      if (
+        p.popProgress !== undefined &&
+        p.popProgress < 1 &&
+        p.popFromX !== undefined &&
+        p.popFromZ !== undefined
+      ) {
+        p.popProgress = Math.min(1, p.popProgress + dt / 0.55);
+        const ease = 1 - Math.pow(1 - p.popProgress, 3);
+        const curX = THREE.MathUtils.lerp(p.popFromX, p.x, ease);
+        const curZ = THREE.MathUtils.lerp(p.popFromZ, p.z, ease);
+        popArcY = Math.sin(p.popProgress * Math.PI) * 0.62;
+        p.group.position.set(curX, 0, curZ);
+      }
 
       const floatChild = p.group.getObjectByName('pickupFloat');
       if (floatChild) {
         floatChild.rotation.y = elapsed * 1.25;
-        floatChild.position.y = 0.58 + Math.sin(elapsed * 2.4 + p.x) * 0.09;
+        floatChild.position.y = 0.58 + popArcY + Math.sin(elapsed * 2.4 + p.x) * 0.09;
       }
 
       if (p.kind === 'weapon') {
         const arrow = p.group.getObjectByName('comparisonArrow');
         if (arrow) {
-          arrow.position.y = 1.26 + Math.sin(elapsed * 3.8 + p.z) * 0.08;
+          arrow.position.y = 1.26 + popArcY + Math.sin(elapsed * 3.8 + p.z) * 0.08;
           arrow.rotation.y = elapsed * 2.2;
         }
       }
 
       const dist = Math.hypot(this.playerPos.x - p.x, this.playerPos.z - p.z);
+      const popSettled = p.popProgress === undefined || p.popProgress >= 0.85;
 
       if (p.kind === 'weapon' && p.weaponLevel) {
         if (dist <= 3.2 && !prompt) {
@@ -2612,7 +3035,7 @@ export class GameEngine {
         }
       } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
         const isUpgrade = p.mouthpieceLevel > active.mouthpieceLevel;
-        if (dist <= 1.25 && isUpgrade && active.mouthpieceLevel === 0) {
+        if (popSettled && dist <= 1.25 && isUpgrade && active.mouthpieceLevel === 0) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
           prompt =
@@ -2621,21 +3044,58 @@ export class GameEngine {
               : `[E] Trocar bocal da arma atual por ${p.label}`;
           promptTone = isUpgrade ? 'better' : 'item';
         }
-      } else if (p.kind === 'quiver') {
-        if (dist <= 1.25 && !active.hasQuiver) {
+      } else if (p.kind === 'quiver' || p.kind === 'drum') {
+        const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
+        const alreadySame = active.ammoHolder === targetHolder;
+        if (popSettled && dist <= 1.25 && active.ammoHolder === 'none') {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
-          prompt = active.hasQuiver
-            ? 'Arma atual já possui Porta-Dardos (troque de arma para equipar)'
-            : `[E] Equipar na arma atual: ${p.label}`;
-          promptTone = active.hasQuiver ? 'worse' : 'item';
+          prompt = alreadySame
+            ? `Arma atual já possui ${AMMO_HOLDER_SPECS[targetHolder].shortName} (troque de arma [1/2])`
+            : active.ammoHolder === 'none'
+              ? `[E] Equipar na arma atual: ${p.label}`
+              : `[E] Trocar acessório da arma atual por ${p.label}`;
+          promptTone = alreadySame ? 'worse' : 'item';
+        }
+      } else if (p.kind === 'bag') {
+        if (popSettled && dist <= 1.25 && this.bagLevel < 3) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt =
+            this.bagLevel < 3
+              ? `[E] Pegar ${BAG_SPECS[(this.bagLevel + 1) as BagLevel].name}`
+              : 'Bolsa já está no nível máximo (Nv.3)';
+          promptTone = this.bagLevel < 3 ? 'better' : 'worse';
+        }
+      } else if (p.kind === 'paper_sheet') {
+        if (popSettled && dist <= 1.25 && this.paperSheets < this.getPaperSheetsMax()) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt =
+            this.paperSheets < this.getPaperSheetsMax()
+              ? `[E] ou passe por cima: ${p.label}`
+              : `Limite de folhas atingido (${this.paperSheets}/${this.getPaperSheetsMax()})`;
+          promptTone = this.paperSheets < this.getPaperSheetsMax() ? 'item' : 'worse';
+        }
+      } else if (p.kind === 'paper_strip') {
+        if (popSettled && dist <= 1.25 && this.paperStrips < this.getPaperStripsMax()) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt =
+            this.paperStrips < this.getPaperStripsMax()
+              ? `[E] ou passe por cima: ${p.label}`
+              : `Limite de tiras atingido (${this.paperStrips}/${this.getPaperStripsMax()})`;
+          promptTone = this.paperStrips < this.getPaperStripsMax() ? 'item' : 'worse';
         }
       } else {
-        if (dist <= 1.25) {
+        if (popSettled && dist <= 1.25 && this.getActiveTotalDartSpace() > 0) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
-          prompt = `[E] ou passe por cima: ${p.label}`;
-          promptTone = 'item';
+          prompt =
+            this.getActiveTotalDartSpace() > 0
+              ? `[E] ou passe por cima: ${p.label}`
+              : 'Sem espaço para dardos (bolsa cheia)';
+          promptTone = this.getActiveTotalDartSpace() > 0 ? 'item' : 'worse';
         }
       }
     }
@@ -2656,11 +3116,14 @@ export class GameEngine {
           continue;
         }
         const dist = Math.hypot(this.playerPos.x - s.x, this.playerPos.z - s.z);
-        if (dist <= 1.25) {
+        if (dist <= 1.25 && this.paperSheets < this.getPaperSheetsMax()) {
           this.collectFloorPaperSheet(s);
         } else if (dist <= 2.6 && !prompt) {
-          prompt = '[E] ou passe por cima: Coletar Folha de Papel';
-          promptTone = 'item';
+          prompt =
+            this.paperSheets < this.getPaperSheetsMax()
+              ? '[E] ou passe por cima: Coletar Folha de Papel'
+              : `Limite de folhas atingido (${this.paperSheets}/${this.getPaperSheetsMax()})`;
+          promptTone = this.paperSheets < this.getPaperSheetsMax() ? 'item' : 'worse';
         }
       }
 
@@ -2706,14 +3169,14 @@ export class GameEngine {
       }
 
       const dist = Math.hypot(this.playerPos.x - d.x, this.playerPos.z - d.z);
-      if (dist <= 1.38 && this.reserveDarts < this.getReserveMax()) {
+      if (dist <= 1.38 && this.getActiveTotalDartSpace() > 0) {
         this.collectDroppedDart(d);
       } else if (dist <= 2.8 && !prompt) {
         prompt =
-          this.reserveDarts < this.getReserveMax()
-            ? '[E] ou passe por cima: Coletar Dardo do Alvo (+1)'
-            : 'Inventário de dardos cheio';
-        promptTone = 'item';
+          this.getActiveTotalDartSpace() > 0
+            ? '[E] ou passe por cima: Recuperar Dardo (+1)'
+            : 'Sem espaço para dardos (bolsa cheia)';
+        promptTone = this.getActiveTotalDartSpace() > 0 ? 'item' : 'worse';
       }
     }
 
@@ -2741,12 +3204,15 @@ export class GameEngine {
     });
 
     if (this.craftingStage === 'slicing' && progress >= 1) {
-      this.paperStrips += 4;
+      this.paperStrips = Math.min(this.getPaperStripsMax(), this.paperStrips + 4);
       this.craftingStage = 'idle';
       this.craftingTimer = 0;
       this.craftingRig.syncStackVisibility(this.paperStrips);
       this.sound.playPaperRustle();
-      this.showToast('Folha recortada em 4 tiras! Clique nas tiras para criar dardos.', 'gold');
+      this.showToast(
+        `Folha recortada em 4 tiras (${this.paperStrips}/${this.getPaperStripsMax()})! Clique nas tiras para criar dardos.`,
+        'gold',
+      );
       this.emitHud();
     } else if (this.craftingStage === 'folding' && progress >= 1) {
       this.craftingStage = 'flying_to_hud';
@@ -2755,7 +3221,7 @@ export class GameEngine {
       this.sound.playCraftComplete();
       this.emitHud();
     } else if (this.craftingStage === 'flying_to_hud' && progress >= 1) {
-      this.reserveDarts = Math.min(this.getReserveMax(), this.reserveDarts + 1);
+      this.addDartsToPlayer(1);
       this.ammoPulseId += 1;
       this.craftingStage = 'idle';
       this.craftingTimer = 0;
@@ -2803,10 +3269,13 @@ export class GameEngine {
     if (targetsLeft === 0) return;
 
     const loadedTotal =
-      this.weaponSlots[0].loadedDarts + (this.weaponSlots[1]?.loadedDarts ?? 0);
+      this.weaponSlots[0].loadedDarts +
+      this.weaponSlots[0].holderDarts +
+      (this.weaponSlots[1]?.loadedDarts ?? 0) +
+      (this.weaponSlots[1]?.holderDarts ?? 0);
     const dropsAvailable = this.collectibleDrops.filter((d) => !d.collected).length;
     const ammoPacksAvailable = this.pickups.filter(
-      (p) => !p.collected && (p.kind === 'ammo' || p.kind === 'quiver'),
+      (p) => !p.collected && (p.kind === 'ammo' || p.kind === 'quiver' || p.kind === 'drum'),
     ).length;
     const unopenedChests = this.chests.filter((c) => !c.opened).length;
 
@@ -2835,6 +3304,7 @@ export class GameEngine {
   private emitHud() {
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
+    const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
     const targetsRemaining = this.targets.filter((t) => t.state !== 'destroyed').length;
     const recoverableDartsCount = this.collectibleDrops.filter((d) => !d.collected).length;
 
@@ -2850,17 +3320,22 @@ export class GameEngine {
       weaponSlots: slotsCopy,
       activeSlotIndex: this.activeSlotIndex,
       weaponLevel: active.level,
-      hasQuiver: active.hasQuiver,
+      ammoHolder: active.ammoHolder,
+      holderDarts: active.holderDarts,
+      holderCapacity: holderSpec.capacity,
       mouthpieceLevel: active.mouthpieceLevel,
       loadedDarts: active.loadedDarts,
       chamberCapacity: spec.capacity,
       reserveDarts: this.reserveDarts,
       reserveMax: this.getReserveMax(),
+      bagLevel: this.bagLevel,
       stamina: this.stamina,
       staminaExhausted: this.staminaExhausted,
       isSprinting: this.isSprinting,
       paperSheets: this.paperSheets,
+      paperSheetsMax: this.getPaperSheetsMax(),
       paperStrips: this.paperStrips,
+      paperStripsMax: this.getPaperStripsMax(),
       craftingStage: this.craftingStage,
       craftingProgress:
         this.craftingStage === 'idle'

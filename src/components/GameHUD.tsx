@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Backpack, ChevronLeft, Home, Layers, Scissors, Volume2, VolumeX } from 'lucide-react';
 import {
+  AMMO_HOLDER_SPECS,
+  BAG_SPECS,
   GameHudState,
   MOUTHPIECE_SPECS,
   RadarSnapshot,
@@ -68,13 +70,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const isCrafting = hud.phase === 'crafting';
   const spec = WEAPON_SPECS[hud.weaponLevel];
   const bocalSpec = MOUTHPIECE_SPECS[hud.mouthpieceLevel];
+  const holderSpec = AMMO_HOLDER_SPECS[hud.ammoHolder];
+  const bagSpec = BAG_SPECS[hud.bagLevel];
   const isAiming = !isCrafting && hud.aimProgress > 0.35;
   const isSniperScoped = !isCrafting && spec.hasScope && hud.aimProgress > 0.82;
   const crosshairOpacity = Math.min(1, Math.max(0, (hud.aimProgress - 0.3) / 0.5));
-  const reserveFull = hud.reserveDarts >= hud.reserveMax;
+  const dartSpaceAvailable =
+    Math.max(0, hud.holderCapacity - hud.holderDarts) +
+    Math.max(0, hud.reserveMax - hud.reserveDarts);
+  const reserveFull = dartSpaceAvailable <= 0;
+  const stripsNeedSpace = hud.paperStrips + 4 > hud.paperStripsMax;
 
-  const canCutSheet = hud.paperSheets > 0 && hud.craftingStage === 'idle';
+  const canCutSheet = hud.paperSheets > 0 && !stripsNeedSpace && hud.craftingStage === 'idle';
   const canMakeDart = hud.paperStrips > 0 && hud.craftingStage === 'idle' && !reserveFull;
+  const totalReloadAvailable = hud.holderDarts + hud.reserveDarts;
   const staminaPct = Math.round(Math.max(0, Math.min(100, hud.stamina)));
 
   return (
@@ -275,22 +284,27 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <div className="flex items-center gap-3.5">
                     <PaperSheetIcon className="w-5 h-5 text-white shrink-0" />
                     <span>
-                      FOLHAS: <strong className="font-mono-num text-white">{hud.paperSheets}</strong>
+                      FOLHAS:{' '}
+                      <strong className="font-mono-num text-white">{hud.paperSheets}</strong>
+                      <span className="text-xs text-white/50 font-mono-num ml-0.5">
+                        /{hud.paperSheetsMax}
+                      </span>
                     </span>
                   </div>
                   <div className="flex items-center gap-3.5">
                     <PaperStripIcon className="w-5 h-5 text-white shrink-0" />
                     <span>
                       TIRAS:{' '}
-                      <strong className="font-mono-num text-amber-200">
-                        {hud.paperStrips <= 4 ? `${hud.paperStrips} / 4` : hud.paperStrips}
-                      </strong>
+                      <strong className="font-mono-num text-amber-200">{hud.paperStrips}</strong>
+                      <span className="text-xs text-white/50 font-mono-num ml-0.5">
+                        /{hud.paperStripsMax}
+                      </span>
                     </span>
                   </div>
                   <div className="flex items-center gap-3.5">
                     <PaperDartDiagonalIcon className="w-5 h-5 text-white shrink-0" />
                     <span>
-                      INVENTÁRIO:{' '}
+                      BOLSA:{' '}
                       <strong
                         className={`font-mono-num ${
                           hud.ammoPulseId > 0 ? 'text-emerald-300' : 'text-white'
@@ -344,7 +358,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <WeaponSilhouette
                   level={hud.weaponLevel}
-                  hasQuiver={hud.hasQuiver}
+                  ammoHolder={hud.ammoHolder}
                   className="w-44 h-11 text-white/90"
                 />
                 <div className="flex flex-col items-end">
@@ -364,51 +378,85 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
               <div className="my-2 h-[1px] bg-white/15" />
 
-              {/* DISTINCT AMMO DISPLAY: Weapon Chamber vs Personal Inventory */}
-              <div className="grid grid-cols-2 gap-2 items-center">
+              {/* DISTINCT AMMO DISPLAY: Weapon Chamber, Weapon Holder (if mounted) & Personal Bag */}
+              <div
+                className={`grid gap-2 items-center ${
+                  hud.holderCapacity > 0 ? 'grid-cols-3' : 'grid-cols-2'
+                }`}
+              >
                 {/* Chambered in THIS weapon */}
                 <div className="flex flex-col">
-                  <span className="text-[9px] font-display tracking-[0.14em] text-white/55">
-                    NA ARMA (CANO)
+                  <span className="text-[9px] font-display tracking-[0.12em] text-white/55">
+                    NO CANO
                   </span>
-                  <div className="mt-0.5 flex items-center gap-2">
-                    <PaperDartIcon className="w-7 h-3.5 text-white shrink-0" />
-                    <div className="font-mono-num text-xl font-bold tracking-tight leading-none">
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <PaperDartIcon className="w-6 h-3 text-white shrink-0" />
+                    <div className="font-mono-num text-lg font-bold tracking-tight leading-none">
                       <span className={hud.loadedDarts === 0 ? 'text-red-400' : 'text-white'}>
                         {hud.loadedDarts}
                       </span>
-                      <span className="mx-0.5 text-white/40 text-base">/</span>
-                      <span className="text-white/75 text-base">{hud.chamberCapacity}</span>
+                      <span className="mx-0.5 text-white/40 text-sm">/</span>
+                      <span className="text-white/75 text-sm">{hud.chamberCapacity}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Personal loose inventory darts (excludes chambered darts!) */}
+                {/* Individual weapon ammo holder (Porta-Dardos +3 or Tambor +6) */}
+                {hud.holderCapacity > 0 && (
+                  <div className="flex flex-col items-center border-l border-white/12 pl-2">
+                    <span
+                      className={`text-[9px] font-display tracking-[0.12em] ${
+                        hud.ammoHolder === 'drum' ? 'text-amber-300/85' : 'text-emerald-300/85'
+                      }`}
+                    >
+                      {hud.ammoHolder === 'drum' ? 'TAMBOR' : 'PORTA'}
+                    </span>
+                    <div className="mt-0.5 font-mono-num text-lg font-bold tracking-tight leading-none">
+                      <span
+                        className={
+                          hud.holderDarts === 0
+                            ? 'text-white/45'
+                            : hud.ammoHolder === 'drum'
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                        }
+                      >
+                        {hud.holderDarts}
+                      </span>
+                      <span className="mx-0.5 text-white/35 text-xs">/</span>
+                      <span className="text-white/60 text-xs">{hud.holderCapacity}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Personal bag loose darts */}
                 <div className="flex flex-col items-end border-l border-white/12 pl-2">
-                  <span className="text-[9px] font-display tracking-[0.14em] text-cyan-200/75">
-                    INVENTÁRIO
+                  <span className="text-[9px] font-display tracking-[0.12em] text-cyan-200/75">
+                    {hud.bagLevel > 0 ? `BOLSA NV.${hud.bagLevel}` : 'BOLSO'}
                   </span>
-                  <div className="mt-0.5 font-mono-num text-xl font-bold tracking-tight leading-none">
+                  <div className="mt-0.5 font-mono-num text-lg font-bold tracking-tight leading-none">
                     <span className={hud.reserveDarts === 0 ? 'text-white/50' : 'text-cyan-200'}>
                       {hud.reserveDarts}
                     </span>
-                    <span className="mx-0.5 text-white/35 text-sm">/</span>
-                    <span className="text-white/60 text-sm">{hud.reserveMax}</span>
+                    <span className="mx-0.5 text-white/35 text-xs">/</span>
+                    <span className="text-white/60 text-xs">{hud.reserveMax}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Active weapon's own Bocal + Porta-Dardos badges */}
+              {/* Active weapon's own Bocal + Porta-Dardos/Tambor badges */}
               <div className="mt-2 pt-1.5 border-t border-white/12 flex items-center justify-between gap-2 text-[10px] font-display tracking-wider">
-                <div className="flex items-center gap-2 truncate">
+                <div className="flex items-center gap-1.5 truncate">
                   {hud.mouthpieceLevel > 0 ? (
                     <span className="text-amber-300 font-bold">{bocalSpec.shortName}</span>
                   ) : (
                     <span className="text-white/45">SEM BOCAL</span>
                   )}
                   <span className="text-white/25">·</span>
-                  {hud.hasQuiver ? (
-                    <span className="text-emerald-300 font-bold">+5 PORTA-DARDOS</span>
+                  {hud.ammoHolder === 'quiver' ? (
+                    <span className="text-emerald-300 font-bold">{holderSpec.shortName}</span>
+                  ) : hud.ammoHolder === 'drum' ? (
+                    <span className="text-amber-300 font-bold">{holderSpec.shortName}</span>
                   ) : (
                     <span className="text-white/40">SEM PORTA</span>
                   )}
@@ -425,6 +473,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {hud.craftingEnabled && materialsOpen && (
               <div className="pointer-events-auto relative w-[284px] px-4 py-3 bg-[rgba(14,17,20,0.88)] border border-white/25 rounded-sm text-white">
                 <TapePatch className="-top-1.5 -right-2 rotate-[32deg]" />
+                <div className="mb-2 flex items-center justify-between text-[10px] font-display tracking-wider">
+                  <span className="text-white/60">SUPRIMENTOS</span>
+                  <span className={hud.bagLevel > 0 ? 'text-lime-300 font-bold' : 'text-white/50'}>
+                    {bagSpec.shortName}
+                  </span>
+                </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
                     <PaperSheetIcon className="w-4 h-4 text-white" />
@@ -432,7 +486,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       FOLHAS
                     </span>
                     <span className="font-mono-num text-sm font-bold text-white">
-                      {hud.paperSheets}
+                      {hud.paperSheets}/{hud.paperSheetsMax}
                     </span>
                   </div>
                   <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
@@ -441,13 +495,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       TIRAS
                     </span>
                     <span className="font-mono-num text-sm font-bold text-amber-200">
-                      {hud.paperStrips <= 4 ? `${hud.paperStrips}/4` : hud.paperStrips}
+                      {hud.paperStrips}/{hud.paperStripsMax}
                     </span>
                   </div>
                   <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
                     <PaperDartDiagonalIcon className="w-4 h-4 text-white" />
                     <span className="text-[10px] font-display tracking-wider text-white/65">
-                      INVENT.
+                      BOLSA
                     </span>
                     <span className="font-mono-num text-sm font-bold text-cyan-200">
                       {hud.reserveDarts}/{hud.reserveMax}
@@ -471,7 +525,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 </div>
               </div>
-            ) : hud.loadedDarts === 0 && hud.reserveDarts > 0 ? (
+            ) : hud.loadedDarts === 0 && totalReloadAvailable > 0 ? (
               <div className="px-3 py-1 bg-[rgba(8,10,12,0.72)] border border-amber-400/45 text-xs text-amber-200 font-medium">
                 Pressione [R] para carregar esta arma
               </div>
@@ -553,7 +607,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     [ CORTAR FOLHA ]
                   </div>
                   <div className="text-[11px] font-semibold tracking-[0.1em] text-white/75 mt-0.5">
-                    {hud.paperSheets > 0 ? 'DIVIDIR EM 4 PARTES' : 'SEM FOLHAS NO BOLSO'}
+                    {hud.paperSheets <= 0
+                      ? 'SEM FOLHAS NO BOLSO'
+                      : stripsNeedSpace
+                        ? `TIRAS CHEIAS (${hud.paperStrips}/${hud.paperStripsMax})`
+                        : 'DIVIDIR EM 4 PARTES'}
                   </div>
                 </div>
               </button>
@@ -582,9 +640,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   </div>
                   <div className="text-[11px] font-semibold tracking-[0.1em] text-white/75 mt-0.5">
                     {reserveFull
-                      ? `INVENTÁRIO CHEIO (${hud.reserveMax})`
+                      ? `BOLSA CHEIA (${hud.reserveDarts}/${hud.reserveMax})`
                       : hud.paperStrips > 0
-                        ? `CRIAR 1 DARDO (${hud.paperStrips} ${hud.paperStrips === 1 ? 'tira' : 'tiras'})`
+                        ? `CRIAR 1 DARDO (${hud.paperStrips}/${hud.paperStripsMax})`
                         : 'CRIAR 1 DARDO'}
                   </div>
                 </div>
@@ -740,10 +798,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       <span className="text-white/20">·</span>
                       <span
                         className={
-                          item.hasQuiver ? 'text-emerald-300 font-bold' : 'text-white/35'
+                          item.ammoHolder === 'drum'
+                            ? 'text-amber-300 font-bold'
+                            : item.ammoHolder === 'quiver'
+                              ? 'text-emerald-300 font-bold'
+                              : 'text-white/35'
                         }
                       >
-                        {item.hasQuiver ? '+5' : '—'}
+                        {item.ammoHolder === 'drum'
+                          ? `T ${item.holderDarts}/6`
+                          : item.ammoHolder === 'quiver'
+                            ? `P ${item.holderDarts}/3`
+                            : '—'}
                       </span>
                     </>
                   ) : (
