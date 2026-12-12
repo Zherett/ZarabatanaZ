@@ -90,6 +90,7 @@ import {
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
   updatePickupComparisonArrow,
+  updateWeaponChamberVisuals,
   WeaponMaterials,
 } from './weapons';
 
@@ -859,6 +860,7 @@ export class GameEngine {
     );
     this.currentWeaponGroup = model;
     this.weaponPivot.add(model);
+    updateWeaponChamberVisuals(model, active.loadedDarts, WEAPON_SPECS[active.level].capacity);
     this.hands.configureForWeapon(active.level);
     this.refreshAllWeaponArrows();
   }
@@ -1992,6 +1994,12 @@ export class GameEngine {
   // --- Event Listeners ---
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (
+      this.phase === 'playing' &&
+      document.activeElement instanceof HTMLButtonElement
+    ) {
+      document.activeElement.blur();
+    }
     if (this.phase === 'crafting') {
       if (e.code === 'Escape' && !e.repeat) {
         e.preventDefault();
@@ -2160,6 +2168,10 @@ export class GameEngine {
     }
 
     const mouseCode = `Mouse${e.button}`;
+    if (e.button === 3 || e.button === 4) {
+      // Never let Mouse Back/Forward side buttons navigate away or reload the game!
+      e.preventDefault();
+    }
     if (e.button !== 0 && e.button !== 2 && this.handleWeaponCycleInput(mouseCode)) {
       e.preventDefault();
       return;
@@ -2180,8 +2192,8 @@ export class GameEngine {
   };
 
   private onMouseUp = (e: MouseEvent) => {
-    const mouseCode = `Mouse${e.button}`;
-    if (e.button !== 0 && e.button !== 2 && this.handleWeaponCycleInput(mouseCode)) {
+    if (e.button === 3 || e.button === 4) {
+      // Prevent browser Back/Forward navigation on mouseup as well (without double-cycling weapon!)
       e.preventDefault();
       return;
     }
@@ -2430,6 +2442,7 @@ export class GameEngine {
 
     const spec = WEAPON_SPECS[active.level];
     active.loadedDarts -= 1;
+    updateWeaponChamberVisuals(this.currentWeaponGroup, active.loadedDarts, spec.capacity);
     this.shotsFired += 1;
     this.recoilKick = 1.0;
 
@@ -4201,6 +4214,7 @@ export class GameEngine {
         const loadedOne = this.consumeDartsForReload(1);
         if (loadedOne > 0) {
           active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + loadedOne);
+          updateWeaponChamberVisuals(this.currentWeaponGroup, active.loadedDarts, spec.capacity);
         }
         this.reloadCommittedCount += 1;
         this.emitHud();
@@ -4326,6 +4340,7 @@ export class GameEngine {
         if (remaining > 0) {
           const actuallyLoaded = this.consumeDartsForReload(remaining);
           active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + actuallyLoaded);
+          updateWeaponChamberVisuals(this.currentWeaponGroup, active.loadedDarts, spec.capacity);
         }
         this.reloadCommittedCount = 0;
         this.reloadDartMesh.visible = false;

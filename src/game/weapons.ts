@@ -709,6 +709,60 @@ export function createMouthpieceMesh(
   return group;
 }
 
+/**
+ * Builds the seated white paper dart funnel visible inside the rear breech of a loaded PVC barrel.
+ */
+function createChamberedDartCapMesh(innerRadius: number, mats: WeaponMaterials): THREE.Group {
+  const g = new THREE.Group();
+
+  // Hollow white paper cone tapering forward into the barrel (visible when looking from behind!)
+  const coneLen = 0.044;
+  const coneGeo = new THREE.ConeGeometry(innerRadius * 0.96, coneLen, 16, 1, true);
+  // Tip at -Z, open wide rear mouth at +Z (z = 0)
+  coneGeo.rotateX(-Math.PI / 2);
+  coneGeo.translate(0, 0, -coneLen * 0.5);
+  const coneMat = mats.paper.clone();
+  coneMat.side = THREE.DoubleSide;
+  const cone = new THREE.Mesh(coneGeo, coneMat);
+  g.add(cone);
+
+  // Crisp bright white folded paper rim flush against the inside edge of the PVC pipe
+  const rimGeo = new THREE.RingGeometry(innerRadius * 0.62, innerRadius * 0.98, 18);
+  const rim = new THREE.Mesh(rimGeo, mats.paper);
+  rim.position.z = -0.0008;
+  g.add(rim);
+
+  // Subtle shaded inner funnel depth disc slightly deeper inside the cone
+  const innerDepthGeo = new THREE.CircleGeometry(innerRadius * 0.62, 14);
+  const innerDepthMat = new THREE.MeshStandardMaterial({
+    color: 0xd4d9e1,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const innerDepth = new THREE.Mesh(innerDepthGeo, innerDepthMat);
+  innerDepth.position.z = -0.008;
+  g.add(innerDepth);
+
+  return g;
+}
+
+/**
+ * Toggles visibility of each barrel's rear chambered white paper dart indicator (0..capacity-1).
+ */
+export function updateWeaponChamberVisuals(
+  weaponGroup: THREE.Group | null,
+  loadedDarts: number,
+  capacity: number,
+) {
+  if (!weaponGroup) return;
+  for (let i = 0; i < capacity; i++) {
+    const cap = weaponGroup.getObjectByName(`chamberDart_${i}`);
+    if (cap) {
+      cap.visible = i < loadedDarts;
+    }
+  }
+}
+
 /** 5-barrel pentagonal cluster offsets (x, y) in meters for Level 7 Cano Quíntuplo */
 export const FIVE_BARREL_OFFSETS: readonly { x: number; y: number }[] = [0, 1, 2, 3, 4].map((i) => {
   const angle = -Math.PI / 2 + (i * Math.PI * 2) / 5;
@@ -737,11 +791,16 @@ export function createWeaponModel(
   if (spec.isFiveBarrel) {
     // Level 7: 5-Barrel PVC Cluster Blowgun (matching the reference photo on the green cutting mat!)
     const tubeR = 0.0094;
-    for (const off of FIVE_BARREL_OFFSETS) {
+    FIVE_BARREL_OFFSETS.forEach((off, idx) => {
       const pipe = createHollowPvcTube(len, tubeR, mats);
       pipe.position.set(off.x, off.y, 0);
       root.add(pipe);
-    }
+
+      const chamberDart = createChamberedDartCapMesh(tubeR * 0.78, mats);
+      chamberDart.name = `chamberDart_${idx}`;
+      chamberDart.position.set(off.x, off.y, -0.0006);
+      root.add(chamberDart);
+    });
 
     // Central core manifold stub at rear & front inside the 5-barrel bundle
     const coreRearGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.075, 14);
@@ -836,6 +895,17 @@ export function createWeaponModel(
     rightPipe.position.x = 0.0122;
     root.add(rightPipe);
 
+    const chamberZ = mouthpieceLevel !== 0 ? -0.0025 : -0.0006;
+    const leftDart = createChamberedDartCapMesh(radius * 0.78, mats);
+    leftDart.name = 'chamberDart_0';
+    leftDart.position.set(-0.0122, 0, chamberZ);
+    root.add(leftDart);
+
+    const rightDart = createChamberedDartCapMesh(radius * 0.78, mats);
+    rightDart.name = 'chamberDart_1';
+    rightDart.position.set(0.0122, 0, chamberZ);
+    root.add(rightDart);
+
     // 3 black electrical tape binding bands holding the twin barrels parallel
     const bandPositions = [-0.075, -0.25, -0.435];
     for (const bz of bandPositions) {
@@ -848,6 +918,11 @@ export function createWeaponModel(
     // Single 20mm brown PVC pipe (50cm or 70cm Sniper)
     const pipe = createHollowPvcTube(len, radius, mats);
     root.add(pipe);
+
+    const chamberDart = createChamberedDartCapMesh(radius * 0.78, mats);
+    chamberDart.name = 'chamberDart_0';
+    chamberDart.position.set(0, 0, mouthpieceLevel !== 0 ? -0.0025 : -0.0006);
+    root.add(chamberDart);
 
     // Mouthpiece black tape comfort band on L2+
     if (level >= 2) {

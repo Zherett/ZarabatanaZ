@@ -500,7 +500,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
             <button
               type="button"
-              onClick={onToggleMute}
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
               className="pointer-events-auto p-2 bg-[rgba(10,14,18,0.62)] border border-white/15 text-white/80 hover:text-white transition-colors cursor-pointer"
               aria-label={hud.muted ? 'Ativar áudio' : 'Silenciar áudio'}
               title={hud.muted ? 'Ativar áudio' : 'Silenciar áudio'}
@@ -510,7 +515,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
             <button
               type="button"
-              onClick={onReturnToMenu}
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (!hud.pointerLocked) onReturnToMenu();
+              }}
               className="pointer-events-auto px-2.5 py-2 bg-[rgba(10,14,18,0.62)] border border-white/15 text-white/80 hover:text-white transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer"
               title="Voltar ao Menu Principal"
             >
