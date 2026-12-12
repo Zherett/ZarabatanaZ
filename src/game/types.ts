@@ -353,6 +353,56 @@ export type ReloadSource = 'bag' | 'quiver' | 'drum';
 
 export type SprintMode = 'hold' | 'toggle';
 
+export type GamepadAction =
+  | 'fire'
+  | 'aim'
+  | 'jump'
+  | 'slide'
+  | 'sprint'
+  | 'interact'
+  | 'reload'
+  | 'swapWeapon'
+  | 'inventory'
+  | 'pause';
+
+export type GamepadBindings = Record<GamepadAction, number>;
+
+export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
+  fire: 7, // RT / R2
+  aim: 6, // LT / L2
+  jump: 0, // A / Cross
+  slide: 1, // B / Circle
+  interact: 2, // X / Square
+  reload: 3, // Y / Triangle
+  swapWeapon: 5, // RB / R1
+  sprint: 10, // L3 (Left Stick Click)
+  inventory: 12, // D-Pad Up
+  pause: 9, // Start / Options
+};
+
+export function formatGamepadButtonLabel(btnIndex: number): string {
+  const labels: Record<number, string> = {
+    0: 'A / ✕',
+    1: 'B / ◯',
+    2: 'X / ▢',
+    3: 'Y / △',
+    4: 'LB / L1',
+    5: 'RB / R1',
+    6: 'LT / L2',
+    7: 'RT / R2',
+    8: 'Select / Share',
+    9: 'Start / Options',
+    10: 'L3',
+    11: 'R3',
+    12: 'D-Pad ↑',
+    13: 'D-Pad ↓',
+    14: 'D-Pad ←',
+    15: 'D-Pad →',
+    16: 'Home',
+  };
+  return labels[btnIndex] ?? `BTN ${btnIndex}`;
+}
+
 export interface GameSettings {
   sprintMode: SprintMode;
   keepSprintAfterSlide: boolean;
@@ -363,6 +413,12 @@ export interface GameSettings {
   autoLootDarts: boolean;
   interactKey: string; // KeyboardEvent.code (e.g. 'KeyE')
   inventoryKey: string; // KeyboardEvent.code (e.g. 'KeyI')
+  gamepadEnabled: boolean;
+  gamepadSensitivity: number;
+  gamepadDeadzone: number;
+  gamepadInvertY: boolean;
+  gamepadVibration: boolean;
+  gamepadBindings: GamepadBindings;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -375,6 +431,12 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   autoLootDarts: true,
   interactKey: 'KeyE',
   inventoryKey: 'KeyI',
+  gamepadEnabled: true,
+  gamepadSensitivity: 1.0,
+  gamepadDeadzone: 0.15,
+  gamepadInvertY: false,
+  gamepadVibration: true,
+  gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS },
 };
 
 export function formatKeyCodeLabel(code: string): string {
@@ -509,6 +571,7 @@ export interface GameHudState {
   toast: HudToast | null;
   muted: boolean;
   pointerLocked: boolean;
+  gamepadConnected: boolean;
   menuShowcaseWeapon: WeaponLevel;
   mouseSensitivity: number;
 }

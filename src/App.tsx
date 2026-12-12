@@ -86,6 +86,7 @@ const INITIAL_HUD: GameHudState = {
   toast: null,
   muted: false,
   pointerLocked: false,
+  gamepadConnected: false,
   menuShowcaseWeapon: 1,
   mouseSensitivity: 1.0,
 };

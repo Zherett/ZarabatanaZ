@@ -34,9 +34,11 @@ import {
   BoostKind,
   CraftingStage,
   DEFAULT_GAME_SETTINGS,
+  DEFAULT_GAMEPAD_BINDINGS,
   formatKeyCodeLabel,
   GameHudState,
   GameMode,
+  GamepadAction,
   GamePhase,
   GameSettings,
   HudToast,
@@ -89,8 +91,9 @@ const SETTINGS_STORAGE_KEY = 'zarabatanaz_settings_v1';
 function loadSavedSettings(): GameSettings {
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_GAME_SETTINGS };
+    if (!raw) return { ...DEFAULT_GAME_SETTINGS, gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS } };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const savedGp = parsed.gamepadBindings ?? {};
     return {
       sprintMode: parsed.sprintMode === 'toggle' ? 'toggle' : 'hold',
       keepSprintAfterSlide:
@@ -103,9 +106,25 @@ function loadSavedSettings(): GameSettings {
       autoLootDarts: typeof parsed.autoLootDarts === 'boolean' ? parsed.autoLootDarts : true,
       interactKey: typeof parsed.interactKey === 'string' && parsed.interactKey ? parsed.interactKey : 'KeyE',
       inventoryKey: typeof parsed.inventoryKey === 'string' && parsed.inventoryKey ? parsed.inventoryKey : 'KeyI',
+      gamepadEnabled: typeof parsed.gamepadEnabled === 'boolean' ? parsed.gamepadEnabled : true,
+      gamepadSensitivity:
+        typeof parsed.gamepadSensitivity === 'number'
+          ? THREE.MathUtils.clamp(parsed.gamepadSensitivity, 0.4, 2.5)
+          : 1.0,
+      gamepadDeadzone:
+        typeof parsed.gamepadDeadzone === 'number'
+          ? THREE.MathUtils.clamp(parsed.gamepadDeadzone, 0.05, 0.35)
+          : 0.15,
+      gamepadInvertY: typeof parsed.gamepadInvertY === 'boolean' ? parsed.gamepadInvertY : false,
+      gamepadVibration:
+        typeof parsed.gamepadVibration === 'boolean' ? parsed.gamepadVibration : true,
+      gamepadBindings: {
+        ...DEFAULT_GAMEPAD_BINDINGS,
+        ...(typeof savedGp === 'object' ? savedGp : {}),
+      },
     };
   } catch {
-    return { ...DEFAULT_GAME_SETTINGS };
+    return { ...DEFAULT_GAME_SETTINGS, gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS } };
   }
 }
 
@@ -327,6 +346,14 @@ export class GameEngine {
   private smoothedFps = 60;
   private smoothedFrameMs = 16.7;
   private radarDrawCallback: ((snapshot: RadarSnapshot) => void) | null = null;
+
+  // Gamepad API state
+  private gamepadConnected = false;
+  private prevGamepadButtons: boolean[] = [];
+  private gpMoveX = 0;
+  private gpMoveZ = 0;
+  private gpAimHeld = false;
+  private gpSprintHeld = false;
 
   // Player preferences & chest-exclusive temporary boosts
   private settings: GameSettings = loadSavedSettings();
@@ -1337,9 +1364,21 @@ export class GameEngine {
   }
 
   public updateSettings(partial: Partial<GameSettings>) {
-    this.settings = { ...this.settings, ...partial };
+    this.settings = {
+      ...this.settings,
+      ...partial,
+      gamepadBindings: partial.gamepadBindings
+        ? { ...this.settings.gamepadBindings, ...partial.gamepadBindings }
+        : this.settings.gamepadBindings,
+    };
     if (this.settings.sprintMode === 'hold') {
       this.sprintToggledOn = false;
+    }
+    if (!this.settings.gamepadEnabled) {
+      this.gpMoveX = 0;
+      this.gpMoveZ = 0;
+      this.gpAimHeld = false;
+      this.gpSprintHeld = false;
     }
     try {
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
@@ -1597,6 +1636,24 @@ export class GameEngine {
     this.emitHud();
   }
 
+  private onGamepadConnected = () => {
+    this.gamepadConnected = true;
+    this.emitHud();
+  };
+
+  private onGamepadDisconnected = () => {
+    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+    this.gamepadConnected = pads.length > 0;
+    if (!this.gamepadConnected) {
+      this.gpMoveX = 0;
+      this.gpMoveZ = 0;
+      this.gpAimHeld = false;
+      this.gpSprintHeld = false;
+      this.prevGamepadButtons = [];
+    }
+    this.emitHud();
+  };
+
   private bindEvents() {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -1605,6 +1662,8 @@ export class GameEngine {
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('gamepadconnected', this.onGamepadConnected);
+    window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
@@ -1685,7 +1744,7 @@ export class GameEngine {
   private tryFireBlowgun() {
     if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
 
-    const isAimingIntent = this.rightMouseDown || this.aimToggle;
+    const isAimingIntent = this.rightMouseDown || this.aimToggle || this.gpAimHeld;
     if (!isAimingIntent || this.aimProgress < 0.52) {
       this.showHint(
         'Segure o Botão Direito (ou F) para levar a zarabatana à boca antes de soprar!',
@@ -1727,6 +1786,7 @@ export class GameEngine {
     }
 
     this.sound.playBlow(spec.hasScope, spec.isDoubleBarrel);
+    this.triggerGamepadRumble(spec.hasScope ? 140 : 75, spec.hasScope ? 0.5 : 0.25, spec.hasScope ? 0.45 : 0.15);
 
     this.camera.updateMatrixWorld(true);
     this.weaponPivot.updateMatrixWorld(true);
@@ -2482,6 +2542,194 @@ export class GameEngine {
 
   // --- Per-Frame Simulation ---
 
+  private triggerGamepadRumble(durationMs: number, weak: number, strong: number) {
+    if (!this.settings.gamepadEnabled || !this.settings.gamepadVibration || !this.gamepadConnected) {
+      return;
+    }
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const pad of pads) {
+      if (!pad || !pad.vibrationActuator) continue;
+      pad.vibrationActuator
+        .playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: durationMs,
+          weakMagnitude: weak,
+          strongMagnitude: strong,
+        })
+        .catch(() => {});
+      break;
+    }
+  }
+
+  private pollGamepad(dt: number) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let activePad: Gamepad | null = null;
+    for (const p of pads) {
+      if (p && p.connected) {
+        activePad = p;
+        break;
+      }
+    }
+
+    const nowConnected = activePad !== null;
+    if (nowConnected !== this.gamepadConnected) {
+      this.gamepadConnected = nowConnected;
+      if (!nowConnected) {
+        this.gpMoveX = 0;
+        this.gpMoveZ = 0;
+        this.gpAimHeld = false;
+        this.gpSprintHeld = false;
+        this.prevGamepadButtons = [];
+      }
+      this.emitHud();
+    }
+
+    if (!activePad || !this.settings.gamepadEnabled) {
+      this.gpMoveX = 0;
+      this.gpMoveZ = 0;
+      this.gpAimHeld = false;
+      this.gpSprintHeld = false;
+      return;
+    }
+
+    const deadzone = this.settings.gamepadDeadzone;
+    const shapeAxis = (raw: number): number => {
+      const abs = Math.abs(raw);
+      if (abs <= deadzone) return 0;
+      const norm = (abs - deadzone) / (1 - deadzone);
+      return Math.sign(raw) * Math.pow(norm, 1.35);
+    };
+
+    const isBtnDown = (action: GamepadAction): boolean => {
+      const idx = this.settings.gamepadBindings[action];
+      const b = activePad!.buttons[idx];
+      return Boolean(b && (b.pressed || b.value > 0.45));
+    };
+
+    const wasBtnDown = (action: GamepadAction): boolean => {
+      const idx = this.settings.gamepadBindings[action];
+      return Boolean(this.prevGamepadButtons[idx]);
+    };
+
+    const justPressed = (action: GamepadAction): boolean => isBtnDown(action) && !wasBtnDown(action);
+    const justReleased = (action: GamepadAction): boolean => !isBtnDown(action) && wasBtnDown(action);
+
+    if (this.phase === 'playing') {
+      // 1. Left Stick movement
+      this.gpMoveX = shapeAxis(activePad.axes[0] ?? 0);
+      this.gpMoveZ = -shapeAxis(activePad.axes[1] ?? 0);
+
+      // 2. Right Stick camera look (scaled by sensitivity, Sniper zoom, and Y-invert)
+      const lookX = shapeAxis(activePad.axes[2] ?? 0);
+      const lookY = shapeAxis(activePad.axes[3] ?? 0);
+      if (lookX !== 0 || lookY !== 0) {
+        const spec = WEAPON_SPECS[this.getActiveWeapon().level];
+        const zoomFactor = THREE.MathUtils.lerp(1.0, Math.sqrt(spec.aimFov / 75), this.aimProgress);
+        const lookSpeed = 2.65 * this.settings.gamepadSensitivity * zoomFactor;
+        const ySign = this.settings.gamepadInvertY ? -1 : 1;
+        this.playerYaw -= lookX * lookSpeed * dt;
+        this.playerPitch = THREE.MathUtils.clamp(
+          this.playerPitch - lookY * ySign * lookSpeed * dt,
+          -Math.PI / 2.25,
+          Math.PI / 2.25,
+        );
+      }
+
+      // 3. Aim & Sprint hold states
+      if (justPressed('aim')) {
+        this.sound.playAimShift();
+      }
+      this.gpAimHeld = isBtnDown('aim');
+
+      if (justPressed('sprint')) {
+        if (this.settings.sprintMode === 'toggle') {
+          this.sprintToggledOn = !this.sprintToggledOn;
+        }
+      }
+      if (justReleased('sprint')) {
+        this.blockSprintUntilRelease = false;
+      }
+      this.gpSprintHeld = isBtnDown('sprint');
+
+      // 4. Trigger / Face button actions
+      if (justPressed('fire')) {
+        this.tryFireBlowgun();
+      }
+      if (justPressed('jump') && this.isGrounded) {
+        if (this.isSliding) {
+          this.isSliding = false;
+          this.slideCooldown = 0.25;
+        }
+        this.playerVy = 5.4;
+        this.isGrounded = false;
+        this.sound.playJump();
+      }
+      if (justPressed('slide')) {
+        this.tryStartSlide();
+      }
+      if (justPressed('interact')) {
+        this.tryManualCollectOrSwap();
+      }
+      if (justPressed('swapWeapon') && this.weaponSlots[1]) {
+        const nextSlot: 0 | 1 = this.activeSlotIndex === 0 ? 1 : 0;
+        this.selectWeaponSlot(nextSlot);
+      }
+      if (justPressed('reload')) {
+        const active = this.getActiveWeapon();
+        const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
+        const canRefillHolder =
+          active.ammoHolder !== 'none' && active.holderDarts < holderCap && this.reserveDarts > 0;
+        if (canRefillHolder) {
+          this.reloadKeyDown = true;
+          this.reloadKeyHoldTime = 0;
+          this.reloadKeyHandled = false;
+        } else {
+          this.reloadKeyDown = false;
+          this.reloadKeyHandled = true;
+          this.tryStartReload();
+        }
+      }
+      if (justReleased('reload')) {
+        if (this.reloadKeyDown && !this.reloadKeyHandled) {
+          this.tryStartReload();
+        }
+        if (this.posture === 'refilling_holder') {
+          this.posture = 'idle';
+          this.reloadDartMesh.visible = false;
+          this.hands.resetToRestPose();
+          this.emitHud();
+        }
+        this.reloadKeyDown = false;
+        this.reloadKeyHoldTime = 0;
+        this.reloadKeyHandled = false;
+      }
+      if (justPressed('inventory')) {
+        this.openInventory();
+      } else if (justPressed('pause')) {
+        this.pauseGame();
+      }
+    } else {
+      this.gpMoveX = 0;
+      this.gpMoveZ = 0;
+      this.gpAimHeld = false;
+      this.gpSprintHeld = false;
+
+      if (this.phase === 'paused' && justPressed('pause')) {
+        this.resumeGame();
+      } else if (this.phase === 'inventory' && (justPressed('inventory') || justPressed('pause'))) {
+        this.closeInventory(true);
+      } else if (this.phase === 'crafting' && (justPressed('interact') || justPressed('pause'))) {
+        this.exitCrafting(false);
+      }
+    }
+
+    // Store snapshot of all button states for next-frame edge detection
+    for (let i = 0; i < activePad.buttons.length; i++) {
+      const b = activePad.buttons[i];
+      this.prevGamepadButtons[i] = Boolean(b && (b.pressed || b.value > 0.45));
+    }
+  }
+
   private tryStartSlide() {
     if (this.phase !== 'playing') return;
     if (this.isSliding || this.slideCooldown > 0) return;
@@ -2527,6 +2775,7 @@ export class GameEngine {
     }
 
     this.sound.playSlide();
+    this.triggerGamepadRumble(160, 0.35, 0.25);
     this.spawnSlideDust();
     this.emitHud();
   }
@@ -2580,9 +2829,14 @@ export class GameEngine {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ -= 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+    if (moveX === 0 && moveZ === 0) {
+      moveX = this.gpMoveX;
+      moveZ = this.gpMoveZ;
+    }
 
     const moving = moveX !== 0 || moveZ !== 0;
-    const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const shiftHeld =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.gpSprintHeld;
     const aiming = this.aimProgress > 0.35;
     const staminaDrainMult = this.hasBoost('stamina') ? 0.55 : 1.0;
     const staminaRegenMult = this.hasBoost('stamina') ? 1.35 : 1.0;
@@ -3072,7 +3326,7 @@ export class GameEngine {
         this.hands.resetToRestPose();
       }
       // Allow aiming during slide (with reduced ADS speed below!)
-      const wantAim = this.rightMouseDown || this.aimToggle;
+      const wantAim = this.rightMouseDown || this.aimToggle || this.gpAimHeld;
       this.posture = wantAim ? 'aiming' : 'idle';
     }
 
@@ -3619,6 +3873,7 @@ export class GameEngine {
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.28;
     this.sound.playBalloonPop();
+    this.triggerGamepadRumble(120, 0.4, 0.35);
     this.spawnImpactBurst(balloon.group.position, true, balloon.colorHex);
 
     this.worldDynamicGroup.remove(dart.mesh);
@@ -3739,6 +3994,7 @@ export class GameEngine {
     this.hitMarker = isBullseye ? 'bullseye' : 'hit';
     this.hitMarkerTimer = 0.28;
     this.sound.playTargetHit(isBullseye);
+    this.triggerGamepadRumble(isBullseye ? 130 : 80, isBullseye ? 0.45 : 0.25, isBullseye ? 0.5 : 0.2);
     this.spawnImpactBurst(worldHitPoint, isBullseye);
 
     this.worldDynamicGroup.remove(dart.mesh);
@@ -4260,6 +4516,7 @@ export class GameEngine {
       toast: this.toast,
       muted: this.sound.isMuted(),
       pointerLocked: this.pointerLocked,
+      gamepadConnected: this.gamepadConnected,
       menuShowcaseWeapon: this.menuShowcaseWeapon,
       mouseSensitivity: this.mouseSensitivity,
     });
@@ -4330,6 +4587,8 @@ export class GameEngine {
     const instFps = Math.min(240, 1 / rawDt);
     this.smoothedFps = this.smoothedFps * 0.9 + instFps * 0.1;
     this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + rawDt * 1000 * 0.1;
+
+    this.pollGamepad(dt);
 
     if (this.phase === 'menu') {
       this.menuOrbitTime += dt * 0.45;
@@ -4496,6 +4755,8 @@ export class GameEngine {
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('gamepadconnected', this.onGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
