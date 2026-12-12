@@ -1400,8 +1400,19 @@ export interface FirstPersonHands {
 
 export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands {
   const group = new THREE.Group();
-  const rightHand = buildSingleHand(true, mats);
-  const leftHand = buildSingleHand(false, mats);
+  const rightHand = new THREE.Group();
+  const leftHand = new THREE.Group();
+
+  // Orient anatomical palm-down (-Y) hands vertically so palms face INWARD toward handles/pipes and thumbs sit on TOP (+Y)
+  const rightHandMesh = buildSingleHand(true, mats);
+  rightHandMesh.rotation.z = -Math.PI / 2;
+  rightHandMesh.position.set(0.018, 0.0, 0.004);
+  rightHand.add(rightHandMesh);
+
+  const leftHandMesh = buildSingleHand(false, mats);
+  leftHandMesh.rotation.z = Math.PI / 2;
+  leftHandMesh.position.set(-0.018, 0.0, 0.004);
+  leftHand.add(leftHandMesh);
 
   group.add(rightHand);
   group.add(leftHand);
@@ -1427,8 +1438,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     rightHand.rotation.copy(restRightRot);
     leftHand.position.copy(restLeftPos);
     leftHand.rotation.copy(restLeftRot);
-    applyHandPose(rightHand, restRightPose, 1);
-    applyHandPose(leftHand, restLeftPose, 1);
+    applyHandPose(rightHandMesh, restRightPose, 1);
+    applyHandPose(leftHandMesh, restLeftPose, 1);
   };
 
   const configureForWeapon = (level: WeaponLevel) => {
@@ -1499,7 +1510,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restRightRot.y, -0.04, ease),
       THREE.MathUtils.lerp(restRightRot.z, 0.05, ease),
     );
-    applyHandPose(rightHand, t > 0.12 ? 'karambit_spin' : 'grip_karambit', 0.45);
+    applyHandPose(rightHandMesh, t > 0.12 ? 'karambit_spin' : 'grip_karambit', 0.45);
   };
 
   const applyLeftHandTarget = (
@@ -1538,20 +1549,20 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restRightRot.y, rightTargetRot.y, rightPoseT),
       THREE.MathUtils.lerp(restRightRot.z, rightTargetRot.z, rightPoseT),
     );
-    applyHandPose(leftHand, leftSupportT > 0.2 ? 'grip_pipe' : restLeftPose, 0.35);
-    applyHandPose(rightHand, rightPoseT > 0.2 ? 'reload_pinch' : restRightPose, 0.35);
+    applyHandPose(leftHandMesh, leftSupportT > 0.2 ? 'grip_pipe' : restLeftPose, 0.35);
+    applyHandPose(rightHandMesh, rightPoseT > 0.2 ? 'reload_pinch' : restRightPose, 0.35);
   };
 
   const applySlidePose = (slideT: number, keepLeftHandOnWeapon: boolean) => {
     // Right hand ALWAYS stays fixed on the main grip!
     rightHand.position.copy(restRightPos);
     rightHand.rotation.copy(restRightRot);
-    applyHandPose(rightHand, restRightPose, 0.35);
+    applyHandPose(rightHandMesh, restRightPose, 0.35);
 
     if (keepLeftHandOnWeapon || slideT <= 0.001) {
       leftHand.position.copy(restLeftPos);
       leftHand.rotation.copy(restLeftRot);
-      applyHandPose(leftHand, restLeftPose, 0.35);
+      applyHandPose(leftHandMesh, restLeftPose, 0.35);
       return;
     }
 
@@ -1563,7 +1574,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restLeftRot.y, slideReleaseLeftRot.y, ease),
       THREE.MathUtils.lerp(restLeftRot.z, slideReleaseLeftRot.z, ease),
     );
-    applyHandPose(leftHand, 'open_flat', 0.28);
+    applyHandPose(leftHandMesh, 'open_flat', 0.28);
   };
 
   configureForWeapon(1);

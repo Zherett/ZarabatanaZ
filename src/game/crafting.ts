@@ -282,11 +282,11 @@ export class CraftingBenchRig {
       this.setScissorsRestPose();
 
       this.leftHand.position.set(restLeftX, restLeftY, restLeftZ);
-      this.leftHand.rotation.set(0.55, 0.35, -0.35);
+      this.leftHand.rotation.set(-0.35, -0.45, 0.18);
       applyHandPose(this.leftHand, 'open_flat', 0.35);
 
       this.rightHand.position.set(restRightX, restRightY, restRightZ);
-      this.rightHand.rotation.set(0.55, -0.35, 0.35);
+      this.rightHand.rotation.set(-0.35, 0.45, -0.18);
       applyHandPose(this.rightHand, 'open_flat', 0.35);
       return;
     }
@@ -366,14 +366,14 @@ export class CraftingBenchRig {
           THREE.MathUtils.lerp(midY - 0.08, midY + 0.04, foldEase),
           0.038 + Math.sin(theta) * 0.032,
         );
-        this.leftHand.rotation.set(0.32, 0.22, -0.25);
+        this.leftHand.rotation.set(-0.28, -0.35, 0.16);
 
         this.rightHand.position.set(
           THREE.MathUtils.lerp(restRightX, 0.105, dropEase),
           THREE.MathUtils.lerp(midY - 0.08, midY + 0.04, foldEase),
           0.04 + Math.sin(theta) * 0.032,
         );
-        this.rightHand.rotation.set(0.32, -0.22, 0.25);
+        this.rightHand.rotation.set(-0.28, 0.35, -0.16);
         applyHandPose(this.leftHand, 'craft_pinch', 0.38);
         applyHandPose(this.rightHand, 'craft_pinch', 0.38);
       } else if (progress < cutsEnd) {
@@ -441,9 +441,9 @@ export class CraftingBenchRig {
         this.cutLineMat.opacity = cutFrac > 0.02 ? Math.sin(cutFrac * Math.PI) * 0.92 : 0;
 
         this.leftHand.position.set(-0.132, scY + 0.015, 0.032);
-        this.leftHand.rotation.set(0.34, 0.22, -0.26);
+        this.leftHand.rotation.set(-0.3, -0.32, 0.18);
         this.rightHand.position.set(scX + 0.056, scY - 0.008, scZ + 0.022);
-        this.rightHand.rotation.set(0.42, -0.26, 0.44);
+        this.rightHand.rotation.set(-0.36, 0.35, -0.35);
         applyHandPose(this.leftHand, 'open_flat', 0.38);
         applyHandPose(this.rightHand, 'craft_scissors', 0.42);
       } else {
@@ -559,14 +559,14 @@ export class CraftingBenchRig {
             THREE.MathUtils.lerp(restLeftY * 0.5, restLeftY, ease),
             THREE.MathUtils.lerp(0.044, restLeftZ, ease),
           );
-          this.leftHand.rotation.set(0.5, 0.3, -0.32);
+          this.leftHand.rotation.set(-0.35, -0.38, 0.18);
 
           this.rightHand.position.set(
             THREE.MathUtils.lerp(scissorRestX + 0.03, STACK_BASE_X + 0.03, ease),
             THREE.MathUtils.lerp(scissorRestY - 0.02, STACK_BASE_Y - 0.04, ease),
             THREE.MathUtils.lerp(0.042, 0.055, ease),
           );
-          this.rightHand.rotation.set(0.48, -0.3, 0.32);
+          this.rightHand.rotation.set(-0.35, 0.38, -0.18);
           applyHandPose(this.leftHand, 'open_flat', 0.35);
           applyHandPose(this.rightHand, 'craft_pinch', 0.35);
         }
@@ -598,9 +598,9 @@ export class CraftingBenchRig {
 
           // Wind both hands wide apart ready to CLAP/SLAP the paper!
           this.leftHand.position.set(THREE.MathUtils.lerp(restLeftX, -0.135, ease), -0.01, 0.052);
-          this.leftHand.rotation.set(0.22, 0.78, -0.2);
+          this.leftHand.rotation.set(-0.18, -0.65, 0.85);
           this.rightHand.position.set(THREE.MathUtils.lerp(STACK_BASE_X, 0.135, ease), -0.01, 0.052);
-          this.rightHand.rotation.set(0.22, -0.78, 0.2);
+          this.rightHand.rotation.set(-0.18, 0.65, -0.85);
         } else if (progress < 0.52) {
           // Clap / slap both hands together & brisk counter-twist -> white paper dart pops out immediately!
           const t = (progress - 0.16) / 0.36;
@@ -614,9 +614,9 @@ export class CraftingBenchRig {
             this.foldingStrip.position.set(0, -0.005, 0.028);
             this.foldingStrip.scale.set(THREE.MathUtils.lerp(1, 0.25, clapEase), 1, 1);
             this.leftHand.position.set(-xDist, -0.005, 0.048);
-            this.leftHand.rotation.set(0.2, 0.92, -0.15);
+            this.leftHand.rotation.set(-0.15, -0.72, 0.92);
             this.rightHand.position.set(xDist, -0.005, 0.048);
-            this.rightHand.rotation.set(0.2, -0.92, 0.15);
+            this.rightHand.rotation.set(-0.15, 0.72, -0.92);
           } else {
             // Impact sound on slap + swift hands-together twist revealing the finished dart!
             if (!this.foldSoundPlayed) {
@@ -631,10 +631,10 @@ export class CraftingBenchRig {
             this.craftedDart.rotation.set(0.2, -0.45 + twistT * 2.2, -0.35);
             this.craftedDart.scale.setScalar(THREE.MathUtils.lerp(0.55, 1.05, Math.min(1, twistT * 2)));
 
-            this.leftHand.position.set(-0.036 - twistT * 0.04, -0.005 + twistWave * 0.018, 0.048);
-            this.leftHand.rotation.set(0.25 + twistWave * 0.38, 0.72, -0.35);
-            this.rightHand.position.set(0.036 + twistT * 0.02, -0.005 - twistWave * 0.018, 0.048);
-            this.rightHand.rotation.set(0.25 - twistWave * 0.38, -0.72, 0.35);
+            this.leftHand.position.set(-0.042 - twistT * 0.04, -0.005 + twistWave * 0.018, 0.048);
+            this.leftHand.rotation.set(-0.2 + twistWave * 0.3, -0.58, 0.78);
+            this.rightHand.position.set(0.042 + twistT * 0.02, -0.005 - twistWave * 0.018, 0.048);
+            this.rightHand.rotation.set(-0.2 - twistWave * 0.3, 0.58, -0.78);
           }
         } else {
           // Rapid mouth saliva swipe left -> right & ready to launch straight up!
@@ -694,14 +694,14 @@ export class CraftingBenchRig {
           THREE.MathUtils.lerp(restLeftY, -0.015, ease),
           THREE.MathUtils.lerp(restLeftZ, 0.048, ease),
         );
-        this.leftHand.rotation.set(0.32, 0.55, -0.45);
+        this.leftHand.rotation.set(-0.24, -0.52, 0.68);
 
         this.rightHand.position.set(
-          THREE.MathUtils.lerp(STACK_BASE_X + 0.02, 0.052, ease),
+          THREE.MathUtils.lerp(STACK_BASE_X + 0.02, 0.056, ease),
           THREE.MathUtils.lerp(STACK_BASE_Y - 0.02, -0.015, ease),
           THREE.MathUtils.lerp(0.055, 0.048, ease),
         );
-        this.rightHand.rotation.set(0.32, -0.55, 0.45);
+        this.rightHand.rotation.set(-0.24, 0.52, -0.68);
       } else if (progress < 0.58) {
         // Phase 2: Both hands actively fold & roll the white paper strip into a crisp white cone dart!
         if (!this.foldSoundPlayed) {
@@ -729,18 +729,18 @@ export class CraftingBenchRig {
         const rollWave = Math.sin(t * Math.PI * 6);
         const pinch = Math.sin(t * Math.PI) * 0.014;
         this.leftHand.position.set(
-          -0.048 + pinch,
+          -0.056 + pinch,
           -0.012 + rollWave * 0.011,
           0.046 + Math.cos(t * Math.PI * 6) * 0.008,
         );
-        this.leftHand.rotation.set(0.28 + rollWave * 0.28, 0.65, -0.5 + rollWave * 0.18);
+        this.leftHand.rotation.set(-0.22 + rollWave * 0.24, -0.55, 0.74 + rollWave * 0.16);
 
         this.rightHand.position.set(
-          0.048 - pinch,
+          0.056 - pinch,
           -0.012 - rollWave * 0.011,
           0.046 - Math.cos(t * Math.PI * 6) * 0.008,
         );
-        this.rightHand.rotation.set(0.28 - rollWave * 0.28, -0.65, 0.5 - rollWave * 0.18);
+        this.rightHand.rotation.set(-0.22 - rollWave * 0.24, 0.55, -0.74 - rollWave * 0.16);
       } else if (progress < 0.92) {
         // Phase 3 (0.58 -> 0.92): Bring rolled dart toward the camera (mouth) and swipe LEFT -> RIGHT with saliva-seal sound!
         this.foldingStrip.visible = false;
@@ -770,10 +770,10 @@ export class CraftingBenchRig {
             THREE.MathUtils.lerp(-0.012, -0.095, ease),
             THREE.MathUtils.lerp(0.046, 0.055, ease),
           );
-          this.leftHand.rotation.set(0.45, 0.35, -0.35);
+          this.leftHand.rotation.set(-0.35, -0.35, 0.22);
 
           this.rightHand.position.set(dx + 0.045, dy - 0.036, dz + 0.015);
-          this.rightHand.rotation.set(0.18, -0.42, 0.26);
+          this.rightHand.rotation.set(-0.18, 0.42, -0.45);
         } else if (t < 0.80) {
           // 3b: Classic saliva-seal swipe across the mouth from LEFT -> RIGHT!
           if (!this.lickSoundPlayed) {

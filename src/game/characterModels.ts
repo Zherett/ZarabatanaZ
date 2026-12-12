@@ -200,20 +200,18 @@ export function buildArticulatedHand(isRight: boolean, mats: WeaponMaterials): T
   const hand = new THREE.Group();
   const side = isRight ? 1 : -1;
 
-  // Smooth rounded cartoon palm (no harsh edges)
-  const palmCore = new THREE.Mesh(new THREE.SphereGeometry(0.031, 14, 12), mats.skin);
-  palmCore.scale.set(0.95, 0.58, 1.15);
-  palmCore.position.set(0, -0.002, 0.01);
+  // Smooth rounded cartoon palm (compact & clean, zero protruding wrist/forearm stump!)
+  const palmCore = new THREE.Mesh(new THREE.SphereGeometry(0.029, 14, 12), mats.skin);
+  palmCore.scale.set(0.96, 0.56, 1.04);
+  palmCore.position.set(0, -0.002, 0.006);
   palmCore.castShadow = true;
   hand.add(palmCore);
 
-  // Soft wrist cuff
-  const wristGeo = new THREE.CapsuleGeometry(0.021, 0.022, 6, 12);
-  wristGeo.rotateX(Math.PI / 2);
-  const wrist = new THREE.Mesh(wristGeo, mats.skin);
-  wrist.scale.set(1.05, 0.72, 1.0);
-  wrist.position.set(0, -0.004, 0.044);
-  hand.add(wrist);
+  // Subtle rounded palm heel (stays compact at z <= 0.024)
+  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), mats.skin);
+  heel.scale.set(0.92, 0.62, 0.72);
+  heel.position.set(0, -0.003, 0.022);
+  hand.add(heel);
 
   // Thumb (inner side toward center of body: -side * X)
   const thumb = createArticulatedFinger(mats, {
