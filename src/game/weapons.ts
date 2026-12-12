@@ -7,6 +7,8 @@ export interface WeaponMaterials {
   pvcInner: THREE.MeshStandardMaterial;
   tape: THREE.MeshPhysicalMaterial;
   paper: THREE.MeshStandardMaterial;
+  cardboard: THREE.MeshStandardMaterial;
+  cardboardEdge: THREE.MeshStandardMaterial;
   scopeBody: THREE.MeshStandardMaterial;
   scopeLens: THREE.MeshPhysicalMaterial;
   metalPin: THREE.MeshStandardMaterial;
@@ -59,6 +61,22 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     metalness: 0.0,
     envMapIntensity: 0.22,
     side: THREE.DoubleSide,
+  });
+
+  const cardboard = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.cardboardMap,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.18,
+  });
+
+  const cardboardEdge = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.cardboardEdgeMap,
+    roughness: 0.95,
+    metalness: 0.0,
+    envMapIntensity: 0.14,
   });
 
   const scopeBody = new THREE.MeshStandardMaterial({
@@ -156,6 +174,8 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     pvcInner,
     tape,
     paper,
+    cardboard,
+    cardboardEdge,
     scopeBody,
     scopeLens,
     metalPin,
@@ -176,6 +196,8 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     pvcInner,
     tape,
     paper,
+    cardboard,
+    cardboardEdge,
     scopeBody,
     scopeLens,
     metalPin,
@@ -1298,12 +1320,14 @@ export interface FirstPersonHands {
   rightHand: THREE.Group;
   leftHand: THREE.Group;
   configureForWeapon: (level: WeaponLevel) => void;
+  configureForKarambit: () => void;
   applyReloadPose: (
     leftSupportT: number,
     rightPoseT: number,
     rightTargetPos: THREE.Vector3,
     rightTargetRot: THREE.Euler,
   ) => void;
+  applyLeftHandTarget: (blend: number, targetPos: THREE.Vector3, targetRot: THREE.Euler) => void;
   applySlidePose: (slideT: number, keepLeftHandOnWeapon: boolean) => void;
   resetToRestPose: () => void;
 }
@@ -1337,6 +1361,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   };
 
   const configureForWeapon = (level: WeaponLevel) => {
+    leftHand.visible = true;
+    rightHand.visible = true;
     if (level === 1) {
       // Raw pipe: right hand grips rear pipe, left hand supports forward pipe
       restRightPos.set(0.012, -0.022, -0.14);
@@ -1361,6 +1387,30 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restLeftRot.set(0.14, 0.1, -0.04);
     }
     resetToRestPose();
+  };
+
+  const configureForKarambit = () => {
+    rightHand.visible = true;
+    leftHand.visible = false;
+    // Right hand grips the taped handle right next to the pommel finger ring at (0,0,0)
+    restRightPos.set(0.006, 0.014, -0.036);
+    restRightRot.set(-0.34, -0.18, 0.12);
+    resetToRestPose();
+  };
+
+  const applyLeftHandTarget = (
+    blend: number,
+    targetPos: THREE.Vector3,
+    targetRot: THREE.Euler,
+  ) => {
+    rightHand.position.copy(restRightPos);
+    rightHand.rotation.copy(restRightRot);
+    leftHand.position.lerpVectors(restLeftPos, targetPos, blend);
+    leftHand.rotation.set(
+      THREE.MathUtils.lerp(restLeftRot.x, targetRot.x, blend),
+      THREE.MathUtils.lerp(restLeftRot.y, targetRot.y, blend),
+      THREE.MathUtils.lerp(restLeftRot.z, targetRot.z, blend),
+    );
   };
 
   const applyReloadPose = (
@@ -1414,7 +1464,9 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     rightHand,
     leftHand,
     configureForWeapon,
+    configureForKarambit,
     applyReloadPose,
+    applyLeftHandTarget,
     applySlidePose,
     resetToRestPose,
   };
@@ -1762,6 +1814,148 @@ export function createMenuCrateDiorama(
     dart.position.set(d.x, topY + 0.02, d.z);
     dart.rotation.set(0.06, d.ry, 0);
     root.add(dart);
+  }
+
+  return root;
+}
+
+/**
+ * Hand-crafted corrugated Cardboard Karambit (slot [1] melee weapon) matching the reference illustration
+ * without any printed text: layered kraft cardboard claw blade & bolster with fluted corrugated cut edges,
+ * criss-crossed black electrical tape grip, and pommel finger ring pivoted at `karambitSpinPivot`!
+ */
+export function createCardboardKarambitModel(mats: WeaponMaterials): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'cardboardKarambit';
+
+  // Spin pivot centered on the finger ring so spinning rotates naturally around the player's finger!
+  const spinPivot = new THREE.Group();
+  spinPivot.name = 'karambitSpinPivot';
+  root.add(spinPivot);
+
+  // Inner mesh group shifted so the pommel ring sits right at (0, 0, 0) of spinPivot
+  // Orient blade along -Z (pointing forward/downward in first-person view), plane in Y-Z with thickness along X.
+  const body = new THREE.Group();
+  // Coordinates below are authored in 2D (x = forward toward tip, y = up), extruded along Z,
+  // then rotated so 2D +x -> -Z (forward) and extrusion thickness lies along X.
+  body.rotation.y = Math.PI / 2;
+  spinPivot.add(body);
+
+  const thickness = 0.011;
+  const extrudeSettings: THREE.ExtrudeGeometryOptions = {
+    depth: thickness,
+    bevelEnabled: true,
+    bevelThickness: 0.0012,
+    bevelSize: 0.0012,
+    bevelSegments: 1,
+    curveSegments: 18,
+  };
+
+  // 1. Pommel Finger Ring (centered at 2D origin (0, 0))
+  const ringOuterR = 0.0235;
+  const ringInnerR = 0.0145;
+  const ringShape = new THREE.Shape();
+  ringShape.absarc(0, 0, ringOuterR, 0, Math.PI * 2, false);
+  const ringHole = new THREE.Path();
+  ringHole.absarc(0, 0, ringInnerR, 0, Math.PI * 2, true);
+  ringShape.holes.push(ringHole);
+
+  const ringGeo = new THREE.ExtrudeGeometry(ringShape, extrudeSettings);
+  ringGeo.translate(0, 0, -thickness / 2);
+  const ringMesh = new THREE.Mesh(ringGeo, [mats.cardboard, mats.cardboardEdge]);
+  ringMesh.castShadow = true;
+  body.add(ringMesh);
+
+  // 3 small black electrical tape bands wrapping the cardboard finger ring (matching reference)
+  const ringTapeAngles = [-2.2, -0.55, 0.95];
+  for (const ang of ringTapeAngles) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.0125, thickness + 0.0042), mats.tape);
+    const midR = (ringOuterR + ringInnerR) * 0.5;
+    band.position.set(Math.cos(ang) * midR, Math.sin(ang) * midR, 0);
+    band.rotation.z = ang;
+    body.add(band);
+  }
+
+  // 2. Curved Handle + Bolster + Claw Blade (single continuous corrugated cardboard silhouette, NO text!)
+  // Starts attached to upper-front of ring (~(0.015, 0.016)) -> arches up/forward -> curves downward to sharp claw tip
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0.012, 0.019);
+  // Upper spine of handle rising forward
+  bladeShape.quadraticCurveTo(0.056, 0.058, 0.108, 0.068);
+  // Bolster thumb-rest hump with subtle jimping step
+  bladeShape.lineTo(0.122, 0.075);
+  bladeShape.lineTo(0.136, 0.074);
+  bladeShape.lineTo(0.146, 0.067);
+  // Outer sweeping back curve of the Karambit claw blade curving forward & down to the tip
+  bladeShape.bezierCurveTo(0.185, 0.065, 0.226, 0.044, 0.248, 0.002);
+  // Inner concave cutting edge sweeping back toward finger choil
+  bladeShape.bezierCurveTo(0.214, 0.022, 0.178, 0.029, 0.146, 0.025);
+  // Lower finger-guard notch
+  bladeShape.lineTo(0.136, 0.015);
+  bladeShape.lineTo(0.118, 0.025);
+  // Lower ergonomic grip curve back to finger ring
+  bladeShape.quadraticCurveTo(0.072, 0.022, 0.022, -0.004);
+  bladeShape.lineTo(0.012, 0.019);
+
+  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, extrudeSettings);
+  bladeGeo.translate(0, 0, -thickness / 2);
+  const bladeMesh = new THREE.Mesh(bladeGeo, [mats.cardboard, mats.cardboardEdge]);
+  bladeMesh.castShadow = true;
+  bladeMesh.receiveShadow = true;
+  body.add(bladeMesh);
+
+  // 3. Raised layered cardboard cheek/bolster plates on both sides (matching reference cutout)
+  const bolsterShape = new THREE.Shape();
+  bolsterShape.moveTo(0.104, 0.067);
+  bolsterShape.lineTo(0.124, 0.075);
+  bolsterShape.lineTo(0.143, 0.066);
+  bolsterShape.lineTo(0.138, 0.022);
+  bolsterShape.lineTo(0.117, 0.024);
+  bolsterShape.lineTo(0.102, 0.036);
+  bolsterShape.closePath();
+
+  const bolsterGeo = new THREE.ExtrudeGeometry(bolsterShape, {
+    depth: thickness + 0.0055,
+    bevelEnabled: false,
+    curveSegments: 8,
+  });
+  bolsterGeo.translate(0, 0, -(thickness + 0.0055) / 2);
+  const bolsterMesh = new THREE.Mesh(bolsterGeo, [mats.cardboard, mats.cardboardEdge]);
+  body.add(bolsterMesh);
+
+  // Tiny dark marker-drawn rivet dots on both bolster faces (from reference)
+  const rivetMat = new THREE.MeshStandardMaterial({ color: 0x2b1d12, roughness: 0.9 });
+  const rivetPositions: [number, number][] = [
+    [0.126, 0.061],
+    [0.126, 0.035],
+  ];
+  for (const [rx, ry] of rivetPositions) {
+    for (const side of [-1, 1]) {
+      const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.001, 10), rivetMat);
+      dot.rotation.x = Math.PI / 2;
+      dot.position.set(rx, ry, side * (thickness * 0.5 + 0.0031));
+      body.add(dot);
+    }
+  }
+
+  // 4. Criss-crossed black vinyl electrical tape wraps along the curved handle
+  const tapeWraps = [
+    { x: 0.036, y: 0.017, h: 0.033, rot: -0.45 },
+    { x: 0.052, y: 0.029, h: 0.036, rot: 0.38 },
+    { x: 0.066, y: 0.036, h: 0.038, rot: -0.32 },
+    { x: 0.080, y: 0.042, h: 0.038, rot: 0.34 },
+    { x: 0.094, y: 0.047, h: 0.037, rot: -0.28 },
+    { x: 0.105, y: 0.051, h: 0.035, rot: 0.22 },
+  ];
+  for (const tw of tapeWraps) {
+    const wrap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.0145, tw.h, thickness + 0.0046),
+      mats.tape,
+    );
+    wrap.position.set(tw.x, tw.y, 0);
+    wrap.rotation.z = tw.rot;
+    wrap.castShadow = true;
+    body.add(wrap);
   }
 
   return root;

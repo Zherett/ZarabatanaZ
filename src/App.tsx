@@ -3,10 +3,12 @@ import { GameHUD } from './components/GameHUD';
 import { GameOverlays } from './components/GameOverlays';
 import { GameEngine } from './game/GameEngine';
 import {
+  ActiveSlotNumber,
   AttachmentKind,
   DEFAULT_GAME_SETTINGS,
   GameHudState,
   GameMode,
+  GamepadNavAction,
   GameSettings,
   RadarSnapshot,
   WeaponLevel,
@@ -28,6 +30,8 @@ const INITIAL_HUD: GameHudState = {
     null,
   ],
   activeSlotIndex: 0,
+  activeSlot: 2,
+  isMeleeActive: false,
   weaponLevel: 1,
   ammoHolder: 'none',
   holderDarts: 0,
@@ -95,6 +99,7 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const radarDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
+  const gpNavListenersRef = useRef<Set<(action: GamepadNavAction) => void>>(new Set());
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
 
@@ -110,14 +115,36 @@ export default function App() {
       },
     );
     engineRef.current = engine;
+    engine.setGamepadNavCallback((action) => {
+      gpNavListenersRef.current.forEach((fn) => fn(action));
+    });
     if (radarDrawRef.current) {
       engine.setRadarDrawCallback(radarDrawRef.current);
     }
 
     return () => {
+      engine.setGamepadNavCallback(null);
       engine.dispose();
       engineRef.current = null;
     };
+  }, []);
+
+  const handleSubscribeGamepadNav = useCallback(
+    (listener: (action: GamepadNavAction) => void) => {
+      gpNavListenersRef.current.add(listener);
+      return () => {
+        gpNavListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+
+  const handleSuspendGamepadNav = useCallback((suspended: boolean) => {
+    engineRef.current?.setGamepadNavSuspended(suspended);
+  }, []);
+
+  const handlePlayMenuNavSound = useCallback((isConfirm = false) => {
+    engineRef.current?.playMenuNavSound(isConfirm);
   }, []);
 
   const handleRegisterRadarDraw = useCallback(
@@ -150,6 +177,10 @@ export default function App() {
 
   const handleSelectWeaponSlot = useCallback((slotIndex: 0 | 1) => {
     engineRef.current?.selectWeaponSlot(slotIndex);
+  }, []);
+
+  const handleSelectSlot = useCallback((slot: ActiveSlotNumber) => {
+    engineRef.current?.selectSlot(slot);
   }, []);
 
   const handleOpenInventory = useCallback(() => {
@@ -248,11 +279,13 @@ export default function App() {
         onRegisterRadarDraw={handleRegisterRadarDraw}
         onToggleMute={handleToggleMute}
         onReturnToMenu={handleReturnToMenu}
-        onSelectWeaponSlot={handleSelectWeaponSlot}
+        onSelectSlot={handleSelectSlot}
         onOpenInventory={handleOpenInventory}
         onCraftCutSheet={handleCraftCutSheet}
         onCraftDartFromStrip={handleCraftDartFromStrip}
         onExitCrafting={handleExitCrafting}
+        subscribeGamepadNav={handleSubscribeGamepadNav}
+        onPlayMenuNavSound={handlePlayMenuNavSound}
       />
 
       <GameOverlays
@@ -268,6 +301,9 @@ export default function App() {
         onCloseInventory={handleCloseInventory}
         onSelectWeaponSlot={handleSelectWeaponSlot}
         onTransferAttachment={handleTransferAttachment}
+        subscribeGamepadNav={handleSubscribeGamepadNav}
+        onSuspendGamepadNav={handleSuspendGamepadNav}
+        onPlayMenuNavSound={handlePlayMenuNavSound}
       />
     </main>
   );

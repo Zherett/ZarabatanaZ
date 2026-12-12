@@ -234,3 +234,33 @@ export const DartTargetEmblem: React.FC<{ className?: string }> = ({ className =
   </svg>
 );
 
+/** Flat white vector silhouette of the Cardboard Karambit melee weapon */
+export const KarambitSilhouette: React.FC<{ className?: string }> = ({
+  className = 'w-28 h-11',
+}) => (
+  <svg
+    viewBox="0 0 140 62"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    {/* Curved claw blade */}
+    <path
+      d="M16 42 C24 22, 42 13, 62 12 L71 19 C54 22, 39 30, 26 44 Z"
+      fill="currentColor"
+    />
+    {/* Bolster & curved taped handle */}
+    <path
+      d="M60 11 L73 16 C86 19, 98 25, 108 34 L100 43 C90 34, 78 28, 66 26 L58 20 Z"
+      fill="currentColor"
+    />
+    {/* Tape wrap accent notches */}
+    <line x1="72" y1="16" x2="66" y2="27" stroke="#0b0f13" strokeWidth="2.4" opacity="0.6" />
+    <line x1="84" y1="20" x2="78" y2="32" stroke="#0b0f13" strokeWidth="2.4" opacity="0.6" />
+    <line x1="95" y1="26" x2="89" y2="38" stroke="#0b0f13" strokeWidth="2.4" opacity="0.6" />
+    {/* Pommel finger ring */}
+    <circle cx="113" cy="43" r="9.5" stroke="currentColor" strokeWidth="4.5" fill="none" />
+  </svg>
+);
+

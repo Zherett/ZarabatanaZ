@@ -691,5 +691,112 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + (isGo ? 0.26 : 0.13));
   }
+
+  /** Crisp whoosh when spinning the Cardboard Karambit around the finger */
+  public playKarambitSpin() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.19;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(900 + i * 240, t);
+      bp.frequency.exponentialRampToValueAtTime(2400 + i * 320, t + 0.08);
+      bp.frequency.exponentialRampToValueAtTime(750, t + 0.16);
+      bp.Q.value = 2.4;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+
+      noise.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.18);
+    }
+  }
+
+  /** Playful cardboard slash swipe */
+  public playKarambitSlash() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, now);
+    bp.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+    bp.Q.value = 1.8;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.16);
+  }
+
+  /** Light hollow PVC double-tap when inspecting a weapon's side ammo holder */
+  public playHolderTap() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    [0, 0.11].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 410 : 470, t);
+      osc.frequency.exponentialRampToValueAtTime(190, t + 0.045);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    });
+  }
+
+  /** Subtle UI tick for gamepad/keyboard menu navigation */
+  public playMenuNav(isConfirm = false) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = isConfirm ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isConfirm ? 660 : 420, now);
+    if (isConfirm) {
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.06);
+    }
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isConfirm ? 0.1 : 0.06, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isConfirm ? 0.09 : 0.045));
+
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
 }
 

@@ -4,7 +4,8 @@ import { GameMode, MouthpieceLevel, WeaponLevel } from './types';
 
 export const CELL_SIZE = 3.8;
 export const WALL_HEIGHT = 4.2;
-export const HALF_WALL_HEIGHT = 1.65;
+export const HALF_WALL_HEIGHT = 1.48;
+export const HALF_WALL_TOP = 1.54; // Exact top of half-wall concrete cap (cleanly below 1.68m eyeHeight!)
 
 /**
  * 17x17 Classic Mossy Labyrinth ("MODO TEMPO — ÁREA 1"):
@@ -424,7 +425,7 @@ export function buildMazeGeometry(
     halfWallInst.castShadow = true;
     halfWallInst.receiveShadow = true;
 
-    const halfCapGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.18, CELL_SIZE + 0.1);
+    const halfCapGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.12, CELL_SIZE + 0.1);
     const halfCapInst = new THREE.InstancedMesh(halfCapGeo, capMat, halfCoords.length);
     halfCapInst.castShadow = true;
     halfCapInst.receiveShadow = true;
@@ -437,7 +438,7 @@ export function buildMazeGeometry(
       dummy.updateMatrix();
       halfWallInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(x, HALF_WALL_HEIGHT + 0.06, z);
+      dummy.position.set(x, HALF_WALL_HEIGHT, z);
       dummy.updateMatrix();
       halfCapInst.setMatrixAt(idx, dummy.matrix);
     });
@@ -584,19 +585,32 @@ export function buildMazeGeometry(
   };
 }
 
+export interface SolidPlatformBox {
+  x: number;
+  z: number;
+  halfW: number;
+  halfD: number;
+  topY: number;
+  rotY: number;
+}
+
 /**
- * Resolves smooth sliding circle-vs-maze-grid collision for player walking (blocks both tall & half-height walls).
+ * Resolves smooth sliding circle-vs-maze-grid collision for player movement.
+ * Tall walls (1) always block; half-height walls (2) only block laterally when playerY is below their top surface,
+ * allowing the player to jump onto and vault cleanly over low walls!
  */
 export function resolveMazeCollision(
   x: number,
   z: number,
   radius: number,
   grid: number[][] = MAZE_GRID,
+  playerY = 0,
 ): { x: number; z: number } {
   let nx = x;
   let nz = z;
   const rows = grid.length;
   const cols = grid[0].length;
+  const canClearHalfWall = playerY >= HALF_WALL_TOP - 0.18;
 
   const minC = Math.max(0, Math.floor((nx - radius) / CELL_SIZE) - 1);
   const maxC = Math.min(cols - 1, Math.floor((nx + radius) / CELL_SIZE) + 1);
@@ -605,7 +619,9 @@ export function resolveMazeCollision(
 
   for (let r = minR; r <= maxR; r++) {
     for (let c = minC; c <= maxC; c++) {
-      if (grid[r][c] === 0) continue;
+      const cell = grid[r][c];
+      if (cell === 0) continue;
+      if (cell === 2 && canClearHalfWall) continue;
       const boxMinX = c * CELL_SIZE;
       const boxMaxX = (c + 1) * CELL_SIZE;
       const boxMinZ = r * CELL_SIZE;
@@ -642,7 +658,128 @@ export function resolveMazeCollision(
   return { x: nx, z: nz };
 }
 
-/** Fast point-in-wall check for dart projectile flight (respects half-height walls so darts fly cleanly over them!) */
+/**
+ * Resolves lateral circle-vs-oriented-box collision against solid climbable boxes (wooden crates & chests)
+ * ONLY when playerY is below the box's top clearance threshold.
+ */
+export function resolvePlatformBoxesCollision(
+  x: number,
+  z: number,
+  radius: number,
+  playerY: number,
+  boxes: SolidPlatformBox[],
+): { x: number; z: number } {
+  let nx = x;
+  let nz = z;
+
+  for (const b of boxes) {
+    if (playerY >= b.topY - 0.18) continue;
+
+    // Transform circle center into box local space
+    const relX = nx - b.x;
+    const relZ = nz - b.z;
+    const cosR = Math.cos(-b.rotY);
+    const sinR = Math.sin(-b.rotY);
+    const localX = relX * cosR - relZ * sinR;
+    const localZ = relX * sinR + relZ * cosR;
+
+    const closestX = Math.max(-b.halfW, Math.min(localX, b.halfW));
+    const closestZ = Math.max(-b.halfD, Math.min(localZ, b.halfD));
+    const dx = localX - closestX;
+    const dz = localZ - closestZ;
+    const distSq = dx * dx + dz * dz;
+
+    if (distSq < radius * radius) {
+      let pushLocalX = 0;
+      let pushLocalZ = 0;
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        const push = radius - dist;
+        pushLocalX = (dx / dist) * push;
+        pushLocalZ = (dz / dist) * push;
+      } else {
+        const penX = b.halfW - Math.abs(localX);
+        const penZ = b.halfD - Math.abs(localZ);
+        if (penX < penZ) {
+          pushLocalX = (localX >= 0 ? 1 : -1) * (penX + radius);
+        } else {
+          pushLocalZ = (localZ >= 0 ? 1 : -1) * (penZ + radius);
+        }
+      }
+
+      // Rotate push vector back to world space
+      const invCos = Math.cos(b.rotY);
+      const invSin = Math.sin(b.rotY);
+      nx += pushLocalX * invCos - pushLocalZ * invSin;
+      nz += pushLocalX * invSin + pushLocalZ * invCos;
+    }
+  }
+
+  return { x: nx, z: nz };
+}
+
+/**
+ * Computes the highest walkable surface Y directly supporting the player's footprint
+ * (floor = 0, wooden crafting crates, supply chests, and low half-height brick walls).
+ */
+export function getSupportGroundY(
+  x: number,
+  z: number,
+  footRadius: number,
+  currentPlayerY: number,
+  grid: number[][],
+  boxes: SolidPlatformBox[],
+): number {
+  let supportY = 0;
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const stepTolerance = 0.22;
+
+  // 1. Check half-height brick walls (cell === 2)
+  if (currentPlayerY >= HALF_WALL_TOP - stepTolerance) {
+    const minC = Math.max(0, Math.floor((x - footRadius) / CELL_SIZE));
+    const maxC = Math.min(cols - 1, Math.floor((x + footRadius) / CELL_SIZE));
+    const minR = Math.max(0, Math.floor((z - footRadius) / CELL_SIZE));
+    const maxR = Math.min(rows - 1, Math.floor((z + footRadius) / CELL_SIZE));
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        if (grid[r][c] !== 2) continue;
+        const boxMinX = c * CELL_SIZE;
+        const boxMaxX = (c + 1) * CELL_SIZE;
+        const boxMinZ = r * CELL_SIZE;
+        const boxMaxZ = (r + 1) * CELL_SIZE;
+        const cx = Math.max(boxMinX, Math.min(x, boxMaxX));
+        const cz = Math.max(boxMinZ, Math.min(z, boxMaxZ));
+        const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+        if (dSq <= footRadius * footRadius) {
+          supportY = Math.max(supportY, HALF_WALL_TOP);
+        }
+      }
+    }
+  }
+
+  // 2. Check oriented climbable boxes (wooden crates & supply chests)
+  for (const b of boxes) {
+    if (currentPlayerY < b.topY - stepTolerance) continue;
+    const relX = x - b.x;
+    const relZ = z - b.z;
+    const cosR = Math.cos(-b.rotY);
+    const sinR = Math.sin(-b.rotY);
+    const localX = relX * cosR - relZ * sinR;
+    const localZ = relX * sinR + relZ * cosR;
+    const closestX = Math.max(-b.halfW, Math.min(localX, b.halfW));
+    const closestZ = Math.max(-b.halfD, Math.min(localZ, b.halfD));
+    const dx = localX - closestX;
+    const dz = localZ - closestZ;
+    if (dx * dx + dz * dz <= footRadius * footRadius) {
+      supportY = Math.max(supportY, b.topY);
+    }
+  }
+
+  return supportY;
+}
+
+/** Fast point-in-wall check for dart projectile flight (respects exact half-wall top with zero invisible lip!) */
 export function isPointInsideWall(
   x: number,
   y: number,
@@ -655,6 +792,6 @@ export function isPointInsideWall(
   if (r < 0 || r >= grid.length || c < 0 || c >= grid[0].length) return y <= WALL_HEIGHT + 0.15;
   const cell = grid[r][c];
   if (cell === 1) return y <= WALL_HEIGHT + 0.15;
-  if (cell === 2) return y <= HALF_WALL_HEIGHT + 0.12;
+  if (cell === 2) return y <= HALF_WALL_TOP;
   return false;
 }

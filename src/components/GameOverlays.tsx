@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Backpack,
@@ -31,6 +31,7 @@ import {
   GameHudState,
   GameMode,
   GamepadAction,
+  GamepadNavAction,
   GameSettings,
   MOUTHPIECE_SPECS,
   WEAPON_SPECS,
@@ -59,6 +60,9 @@ interface GameOverlaysProps {
   onCloseInventory: () => void;
   onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
   onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
+  subscribeGamepadNav: (listener: (action: GamepadNavAction) => void) => () => void;
+  onSuspendGamepadNav: (suspended: boolean) => void;
+  onPlayMenuNavSound: (isConfirm?: boolean) => void;
 }
 
 function formatTime(totalSeconds: number): string {
@@ -203,32 +207,40 @@ const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, r
 );
 
 /** Shared bottom full-width controls legend bar */
-const BottomControlsBar: React.FC<{ settings: GameSettings }> = ({ settings }) => {
+const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: boolean }> = ({
+  settings,
+  gamepadConnected = false,
+}) => {
   const interactLbl = formatKeyCodeLabel(settings.interactKey);
   const invLbl = formatKeyCodeLabel(settings.inventoryKey);
+  const inspLbl = formatKeyCodeLabel(settings.inspectKey);
   return (
     <div className="w-full bg-[rgba(10,12,14,0.88)] border-t border-white/15 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
       <div className="text-[11px] font-display tracking-[0.08em] text-white/80">
-        <span className="text-white/55 mr-1.5">CONTROLES:</span>
-        <span>[WASD] ANDAR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[SHIFT] CORRER</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[SHIFT+C] DESLIZAR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[ESPAÇO] PULAR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[BOTÃO DIREITO] MIRAR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[BOTÃO ESQUERDO] SOPRAR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[R / SEGURAR R] RECARREGAR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[{interactLbl}] INTERAGIR</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[1/2] ARMAS</span>
-        <span className="mx-1.5 text-white/35">•</span>
-        <span>[{invLbl}] INVENTÁRIO</span>
+        {gamepadConnected ? (
+          <span className="text-amber-300 font-bold">
+            CONTROLE: [D-PAD / ANALÓGICO] NAVEGAR · [↔] AJUSTAR · [A/✕] CONFIRMAR · [B/◯] VOLTAR · [START] MENU
+          </span>
+        ) : (
+          <>
+            <span className="text-white/55 mr-1.5">CONTROLES:</span>
+            <span>[WASD] ANDAR</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[SHIFT] CORRER</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[C] DESLIZAR</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[ESPAÇO] PULAR</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[1/2/3] ARMAS</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[{inspLbl}] INSPECIONAR</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[{interactLbl}] INTERAGIR</span>
+            <span className="mx-1.5 text-white/35">•</span>
+            <span>[{invLbl}] INVENTÁRIO</span>
+          </>
+        )}
       </div>
 
       <div className="flex items-center gap-3 text-white/80">
@@ -252,11 +264,65 @@ const InventoryModal: React.FC<{
   onClose: () => void;
   onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
   onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
-}> = ({ hud, onClose, onSelectWeaponSlot, onTransferAttachment }) => {
+  subscribeGamepadNav: (listener: (action: GamepadNavAction) => void) => () => void;
+  onPlayMenuNavSound: (isConfirm?: boolean) => void;
+}> = ({
+  hud,
+  onClose,
+  onSelectWeaponSlot,
+  onTransferAttachment,
+  subscribeGamepadNav,
+  onPlayMenuNavSound,
+}) => {
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const [hoverTarget, setHoverTarget] = useState<{ slot: 0 | 1; kind: AttachmentKind } | null>(
     null,
   );
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const [gpFocusIdx, setGpFocusIdx] = useState(0);
+
+  useEffect(() => {
+    const syncFocusVisual = (nextIdx: number) => {
+      const container = modalRef.current;
+      if (!container) return;
+      const items = Array.from(container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      items.forEach((el, i) => {
+        if (hud.gamepadConnected && i === nextIdx) {
+          el.classList.add('ring-2', 'ring-amber-400');
+          el.scrollIntoView({ block: 'nearest' });
+        } else {
+          el.classList.remove('ring-2', 'ring-amber-400');
+        }
+      });
+    };
+    syncFocusVisual(gpFocusIdx);
+  }, [gpFocusIdx, hud.gamepadConnected, hud.weaponSlots, hud.activeSlot]);
+
+  useEffect(() => {
+    return subscribeGamepadNav((action) => {
+      if (action === 'back' || action === 'menu') {
+        onPlayMenuNavSound(false);
+        onClose();
+        return;
+      }
+      const container = modalRef.current;
+      if (!container) return;
+      const items = Array.from(container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      if (items.length === 0) return;
+
+      if (action === 'up' || action === 'left') {
+        onPlayMenuNavSound(false);
+        setGpFocusIdx((prev) => (prev - 1 + items.length) % items.length);
+      } else if (action === 'down' || action === 'right') {
+        onPlayMenuNavSound(false);
+        setGpFocusIdx((prev) => (prev + 1) % items.length);
+      } else if (action === 'confirm') {
+        onPlayMenuNavSound(true);
+        const btn = items[Math.min(gpFocusIdx, items.length - 1)];
+        btn?.click();
+      }
+    });
+  }, [subscribeGamepadNav, onPlayMenuNavSound, onClose, gpFocusIdx]);
 
   const hasBothWeapons = hud.weaponSlots[0] !== null && hud.weaponSlots[1] !== null;
 
@@ -306,7 +372,8 @@ const InventoryModal: React.FC<{
 
   const renderWeaponCard = (slotIndex: 0 | 1, weapon: WeaponSlotItem | null) => {
     const otherSlot: 0 | 1 = slotIndex === 0 ? 1 : 0;
-    const isActive = hud.activeSlotIndex === slotIndex;
+    const displaySlotNum = slotIndex === 0 ? 2 : 3;
+    const isActive = hud.activeSlot === displaySlotNum;
 
     if (!weapon) {
       return (
@@ -314,7 +381,7 @@ const InventoryModal: React.FC<{
           key={slotIndex}
           className="border border-dashed border-white/20 bg-[rgba(12,15,18,0.58)] p-5 flex flex-col items-center justify-center text-center min-h-[330px]"
         >
-          <div className="font-mono-num text-xs text-white/40 mb-1">ARMA [{slotIndex + 1}]</div>
+          <div className="font-mono-num text-xs text-white/40 mb-1">SLOT [{displaySlotNum}]</div>
           <div className="font-display text-lg font-bold tracking-wider text-white/55">
             SLOT VAZIO
           </div>
@@ -361,10 +428,10 @@ const InventoryModal: React.FC<{
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 bg-white/10 border border-white/20 font-mono-num text-xs font-bold text-amber-300">
-                [{slotIndex + 1}]
+                [{displaySlotNum}]
               </span>
               <span className="font-display text-xs font-bold tracking-[0.14em] text-white/75">
-                ARMA {slotIndex + 1} · NV.{weapon.level}
+                {slotIndex === 0 ? 'PRIMÁRIA' : 'SECUNDÁRIA'} · NV.{weapon.level}
               </span>
             </div>
 
@@ -558,7 +625,10 @@ const InventoryModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[rgba(6,8,10,0.82)] p-4 md:p-6 select-none">
-      <div className="relative w-full max-w-4xl bg-[rgba(12,15,18,0.97)] border border-white/25 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div
+        ref={modalRef}
+        className="relative w-full max-w-4xl bg-[rgba(12,15,18,0.97)] border border-white/25 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto"
+      >
         <TapeStrip className="-top-1.5 left-8 -rotate-[20deg]" />
         <TapeStrip className="-bottom-1.5 right-8 rotate-[20deg]" />
 
@@ -689,12 +759,287 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onCloseInventory,
   onSelectWeaponSlot,
   onTransferAttachment,
+  subscribeGamepadNav,
+  onSuspendGamepadNav,
+  onPlayMenuNavSound,
 }) => {
   const [modeSelectOpen, setModeSelectOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [capturingBind, setCapturingBind] = useState<'interactKey' | 'inventoryKey' | null>(null);
+  const [capturingBind, setCapturingBind] = useState<
+    'interactKey' | 'inventoryKey' | 'inspectKey' | null
+  >(null);
   const [capturingGamepadBind, setCapturingGamepadBind] = useState<GamepadAction | null>(null);
+
+  const [mainFocusIdx, setMainFocusIdx] = useState(0); // 0: Jogar, 1: Configurações, 2: Como Jogar
+  const [modeFocusIdx, setModeFocusIdx] = useState(0); // 0: Tempo, 1: Livre, 2: Voltar
+  const [pauseFocusIdx, setPauseFocusIdx] = useState(0); // 0: Continuar, 1: Reiniciar, 2: Config, 3: Manual, 4: Menu
+  const [endFocusIdx, setEndFocusIdx] = useState(0); // 0: Jogar Novamente, 1: Menu Principal
+  const [settingsFocusIdx, setSettingsFocusIdx] = useState(0);
+  const settingsModalRef = useRef<HTMLDivElement | null>(null);
+
+  // Suspend menu gamepad nav while capturing a controller button remap
+  useEffect(() => {
+    onSuspendGamepadNav(capturingGamepadBind !== null);
+    return () => onSuspendGamepadNav(false);
+  }, [capturingGamepadBind, onSuspendGamepadNav]);
+
+  // Reset modal focus & close submenus cleanly when phase transitions
+  useEffect(() => {
+    if (hud.phase === 'paused') {
+      setPauseFocusIdx(0);
+      setSettingsOpen(false);
+      setHowToPlayOpen(false);
+    } else if (hud.phase === 'menu') {
+      setMainFocusIdx(0);
+      setModeFocusIdx(0);
+    } else if (hud.phase === 'victory' || hud.phase === 'out_of_ammo') {
+      setEndFocusIdx(0);
+    }
+  }, [hud.phase]);
+
+  // Visual ring highlight & auto-scroll inside centered Settings Modal when navigating with Gamepad
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const container = settingsModalRef.current;
+    if (!container) return;
+    const items = Array.from(container.querySelectorAll<HTMLElement>('[data-gp-item]'));
+    const clamped = Math.max(0, Math.min(settingsFocusIdx, Math.max(0, items.length - 1)));
+    items.forEach((el, i) => {
+      if (hud.gamepadConnected && i === clamped) {
+        el.classList.add('ring-2', 'ring-amber-400', 'bg-amber-400/12');
+        el.scrollIntoView({ block: 'nearest' });
+      } else {
+        el.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-400/12');
+      }
+    });
+  }, [settingsOpen, settingsFocusIdx, hud.gamepadConnected, hud.settings.gamepadEnabled]);
+
+  // Unified Gamepad UI Navigation across Main Menu, Mode Select, Pause, Settings, How To Play, and End Screens
+  useEffect(() => {
+    if (
+      hud.phase === 'playing' ||
+      hud.phase === 'crafting' ||
+      hud.phase === 'countdown' ||
+      hud.phase === 'inventory'
+    ) {
+      return;
+    }
+
+    return subscribeGamepadNav((action) => {
+      if (capturingGamepadBind) return;
+
+      // 1. Settings Modal active
+      if (settingsOpen) {
+        if (action === 'back' || action === 'menu') {
+          onPlayMenuNavSound(false);
+          setCapturingBind(null);
+          setCapturingGamepadBind(null);
+          setSettingsOpen(false);
+          return;
+        }
+        const container = settingsModalRef.current;
+        if (!container) return;
+        const items = Array.from(container.querySelectorAll<HTMLElement>('[data-gp-item]'));
+        if (items.length === 0) return;
+
+        if (action === 'up') {
+          onPlayMenuNavSound(false);
+          setSettingsFocusIdx((prev) => (prev - 1 + items.length) % items.length);
+          return;
+        }
+        if (action === 'down') {
+          onPlayMenuNavSound(false);
+          setSettingsFocusIdx((prev) => (prev + 1) % items.length);
+          return;
+        }
+
+        const idx = Math.max(0, Math.min(settingsFocusIdx, items.length - 1));
+        const activeEl = items[idx];
+        const kind = activeEl?.dataset.gpItem ?? '';
+
+        if (action === 'left' || action === 'right') {
+          const delta = action === 'right' ? 1 : -1;
+          if (kind === 'mouse-sens') {
+            onPlayMenuNavSound(false);
+            const next = Math.round(Math.max(0.4, Math.min(2.5, hud.mouseSensitivity + delta * 0.1)) * 10) / 10;
+            onChangeSensitivity(next);
+          } else if (kind === 'gp-sens') {
+            onPlayMenuNavSound(false);
+            const next =
+              Math.round(
+                Math.max(0.4, Math.min(2.5, hud.settings.gamepadSensitivity + delta * 0.1)) * 10,
+              ) / 10;
+            onUpdateSettings({ gamepadSensitivity: next });
+          } else if (kind === 'gp-deadzone') {
+            onPlayMenuNavSound(false);
+            const next =
+              Math.round(
+                Math.max(0.05, Math.min(0.35, hud.settings.gamepadDeadzone + delta * 0.02)) * 100,
+              ) / 100;
+            onUpdateSettings({ gamepadDeadzone: next });
+          } else if (kind === 'sprint-mode') {
+            onPlayMenuNavSound(true);
+            onUpdateSettings({
+              sprintMode: hud.settings.sprintMode === 'hold' ? 'toggle' : 'hold',
+            });
+          } else if (kind === 'aim-style') {
+            onPlayMenuNavSound(true);
+            onUpdateSettings({
+              aimStyle: hud.settings.aimStyle === 'crosshair' ? 'weapon_sight' : 'crosshair',
+            });
+          } else if (activeEl instanceof HTMLButtonElement) {
+            onPlayMenuNavSound(true);
+            activeEl.click();
+          }
+          return;
+        }
+
+        if (action === 'confirm') {
+          onPlayMenuNavSound(true);
+          if (kind === 'sprint-mode') {
+            onUpdateSettings({
+              sprintMode: hud.settings.sprintMode === 'hold' ? 'toggle' : 'hold',
+            });
+          } else if (kind === 'aim-style') {
+            onUpdateSettings({
+              aimStyle: hud.settings.aimStyle === 'crosshair' ? 'weapon_sight' : 'crosshair',
+            });
+          } else if (activeEl instanceof HTMLButtonElement) {
+            activeEl.click();
+          }
+        }
+        return;
+      }
+
+      // 2. How To Play Modal active
+      if (howToPlayOpen) {
+        if (action === 'confirm' || action === 'back' || action === 'menu') {
+          onPlayMenuNavSound(false);
+          setHowToPlayOpen(false);
+        }
+        return;
+      }
+
+      // 3. Main Menu or Mode Select
+      if (hud.phase === 'menu') {
+        if (modeSelectOpen) {
+          if (action === 'up' || action === 'left') {
+            onPlayMenuNavSound(false);
+            setModeFocusIdx((prev) => (prev + 2) % 3);
+          } else if (action === 'down' || action === 'right') {
+            onPlayMenuNavSound(false);
+            setModeFocusIdx((prev) => (prev + 1) % 3);
+          } else if (action === 'back') {
+            onPlayMenuNavSound(false);
+            setModeSelectOpen(false);
+          } else if (action === 'confirm' || action === 'menu') {
+            onPlayMenuNavSound(true);
+            if (modeFocusIdx === 0) {
+              setModeSelectOpen(false);
+              onStart('time_attack');
+            } else if (modeFocusIdx === 1) {
+              setModeSelectOpen(false);
+              onStart('free_play');
+            } else {
+              setModeSelectOpen(false);
+            }
+          }
+        } else {
+          if (action === 'up' || action === 'left') {
+            onPlayMenuNavSound(false);
+            setMainFocusIdx((prev) => (prev + 2) % 3);
+          } else if (action === 'down' || action === 'right') {
+            onPlayMenuNavSound(false);
+            setMainFocusIdx((prev) => (prev + 1) % 3);
+          } else if (action === 'confirm' || action === 'menu') {
+            onPlayMenuNavSound(true);
+            if (mainFocusIdx === 0) {
+              setModeFocusIdx(0);
+              setModeSelectOpen(true);
+            } else if (mainFocusIdx === 1) {
+              setSettingsFocusIdx(0);
+              setSettingsOpen(true);
+            } else {
+              setHowToPlayOpen(true);
+            }
+          }
+        }
+        return;
+      }
+
+      // 4. Pause Menu
+      if (hud.phase === 'paused') {
+        if (action === 'menu' || action === 'back') {
+          onPlayMenuNavSound(false);
+          onResume();
+        } else if (action === 'up' || action === 'left') {
+          onPlayMenuNavSound(false);
+          setPauseFocusIdx((prev) => (prev + 4) % 5);
+        } else if (action === 'down' || action === 'right') {
+          onPlayMenuNavSound(false);
+          setPauseFocusIdx((prev) => (prev + 1) % 5);
+        } else if (action === 'confirm') {
+          onPlayMenuNavSound(true);
+          if (pauseFocusIdx === 0) onResume();
+          else if (pauseFocusIdx === 1) onRestart();
+          else if (pauseFocusIdx === 2) {
+            setSettingsFocusIdx(0);
+            setSettingsOpen(true);
+          } else if (pauseFocusIdx === 3) {
+            setHowToPlayOpen(true);
+          } else {
+            setModeSelectOpen(false);
+            onReturnToMenu();
+          }
+        }
+        return;
+      }
+
+      // 5. Victory / Out-of-Ammo End Screen
+      if (hud.phase === 'victory' || hud.phase === 'out_of_ammo') {
+        if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+          onPlayMenuNavSound(false);
+          setEndFocusIdx((prev) => (prev === 0 ? 1 : 0));
+        } else if (action === 'menu') {
+          onPlayMenuNavSound(true);
+          onRestart();
+        } else if (action === 'back') {
+          onPlayMenuNavSound(false);
+          setModeSelectOpen(false);
+          onReturnToMenu();
+        } else if (action === 'confirm') {
+          onPlayMenuNavSound(true);
+          if (endFocusIdx === 0) onRestart();
+          else {
+            setModeSelectOpen(false);
+            onReturnToMenu();
+          }
+        }
+      }
+    });
+  }, [
+    hud.phase,
+    hud.mouseSensitivity,
+    hud.settings,
+    settingsOpen,
+    howToPlayOpen,
+    modeSelectOpen,
+    capturingGamepadBind,
+    mainFocusIdx,
+    modeFocusIdx,
+    pauseFocusIdx,
+    endFocusIdx,
+    settingsFocusIdx,
+    subscribeGamepadNav,
+    onPlayMenuNavSound,
+    onStart,
+    onResume,
+    onRestart,
+    onReturnToMenu,
+    onChangeSensitivity,
+    onUpdateSettings,
+  ]);
 
   useEffect(() => {
     if (!capturingBind) return;
@@ -715,6 +1060,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       'KeyC',
       'Digit1',
       'Digit2',
+      'Digit3',
     ]);
     const handleCapture = (e: KeyboardEvent) => {
       e.preventDefault();
@@ -793,6 +1139,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         onClose={onCloseInventory}
         onSelectWeaponSlot={onSelectWeaponSlot}
         onTransferAttachment={onTransferAttachment}
+        subscribeGamepadNav={subscribeGamepadNav}
+        onPlayMenuNavSound={onPlayMenuNavSound}
       />
     );
   }
@@ -821,7 +1169,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           }}
         />
 
-        {/* TOP-RIGHT ICON BUTTONS: Audio Toggle + Settings Gear */}
+        {/* TOP-RIGHT ICON BUTTON: Audio Toggle ONLY (Settings moved into Menu!) */}
         <div className="absolute top-5 right-6 z-30 pointer-events-auto flex items-center gap-2.5">
           <button
             type="button"
@@ -832,461 +1180,491 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           >
             {hud.muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
           </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsOpen((prev) => !prev);
-              setHowToPlayOpen(false);
-            }}
-            aria-label="Configurações"
-            title="Configurações"
-            className={`w-11 h-11 border flex items-center justify-center rounded-sm transition-colors cursor-pointer ${
-              settingsOpen
-                ? 'bg-[#c86637] border-amber-300 text-white'
-                : 'bg-[rgba(18,20,22,0.84)] hover:bg-[rgba(32,36,40,0.94)] border-white/25 text-white/90 hover:text-white'
-            }`}
-          >
-            <Settings className="w-5 h-5" />
-          </button>
         </div>
 
-        {/* EXPANDED SETTINGS POPOVER */}
+        {/* CENTERED SETTINGS MODAL (Opened from Main Menu or Pause Menu; 100% Gamepad & Mouse navigable!) */}
         {settingsOpen && (
-          <div className="absolute top-20 right-6 z-30 pointer-events-auto w-[355px] max-w-[92vw] max-h-[78vh] overflow-y-auto bg-[rgba(14,17,20,0.97)] border border-white/25 p-5 text-white shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <div className="font-display text-sm font-bold tracking-[0.14em] text-amber-300">
-                CONFIGURAÇÕES
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setCapturingBind(null);
-                  setCapturingGamepadBind(null);
-                  setSettingsOpen(false);
-                }}
-                className="p-1 text-white/65 hover:text-white cursor-pointer"
-                aria-label="Fechar configurações"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {/* Aim Sensitivity */}
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="text-white/80">Sensibilidade da mira</span>
-                  <span className="font-mono-num text-amber-300 font-semibold">
-                    {hud.mouseSensitivity.toFixed(1)}x
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={2.5}
-                  step={0.1}
-                  value={hud.mouseSensitivity}
-                  onChange={(e) => onChangeSensitivity(parseFloat(e.target.value))}
-                  className="w-full accent-amber-400 cursor-pointer"
-                />
-              </div>
-
-              {/* Sprint Mode (Hold vs Toggle) */}
-              <div className="pt-3 border-t border-white/12">
-                <div className="text-xs text-white/80 mb-2">Modo de corrida ([SHIFT])</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ sprintMode: 'hold' })}
-                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                      hud.settings.sprintMode === 'hold'
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                    }`}
-                  >
-                    SEGURAR
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ sprintMode: 'toggle' })}
-                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                      hud.settings.sprintMode === 'toggle'
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                    }`}
-                  >
-                    APERTAR (TOGGLE)
-                  </button>
-                </div>
-                <div className="mt-1 text-[10px] text-white/45 leading-snug">
-                  {hud.settings.sprintMode === 'toggle'
-                    ? 'Aperte Shift para correr até acabar estamina, parar ou bater na parede.'
-                    : 'Segure Shift enquanto anda para correr.'}
-                </div>
-
-                {/* Keep sprint after sliding */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateSettings({ keepSprintAfterSlide: !hud.settings.keepSprintAfterSlide })
-                  }
-                  className="mt-2.5 w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                >
-                  <span className="text-white/80 text-left">Manter corrida após deslizar</span>
-                  <span
-                    className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
-                      hud.settings.keepSprintAfterSlide
-                        ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
-                        : 'bg-white/10 border border-white/20 text-white/50'
-                    }`}
-                  >
-                    {hud.settings.keepSprintAfterSlide ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-              </div>
-
-              {/* Aim Style (Standard Crosshair vs Weapon Iron Sights) */}
-              <div className="pt-3 border-t border-white/12">
-                <div className="text-xs text-white/80 mb-2">Estilo de mira</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ aimStyle: 'crosshair' })}
-                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                      hud.settings.aimStyle === 'crosshair'
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                    }`}
-                  >
-                    MIRA PADRÃO
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ aimStyle: 'weapon_sight' })}
-                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                      hud.settings.aimStyle === 'weapon_sight'
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                    }`}
-                  >
-                    MIRA DA ARMA
-                  </button>
-                </div>
-                <div className="mt-1 text-[10px] text-white/45 leading-snug">
-                  {hud.settings.aimStyle === 'weapon_sight'
-                    ? 'Remove o retículo branco da tela e alinha o cano / alça de mira da própria arma.'
-                    : 'Exibe o retículo branco padrão no centro da tela ao mirar.'}
-                </div>
-              </div>
-
-              {/* Telemetry Toggle (Off by default) */}
-              <div className="pt-3 border-t border-white/12">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateSettings({ showTelemetry: !hud.settings.showTelemetry })
-                  }
-                  className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                >
-                  <span className="text-white/80 text-left">Telemetria (FPS e Status)</span>
-                  <span
-                    className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
-                      hud.settings.showTelemetry
-                        ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-300'
-                        : 'bg-white/10 border border-white/20 text-white/50'
-                    }`}
-                  >
-                    {hud.settings.showTelemetry ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-                <div className="mt-1 text-[10px] text-white/45 leading-snug">
-                  Exibe FPS, tempo de quadro, velocidade e posição no topo central.
-                </div>
-              </div>
-
-              {/* Auto-Loot Options */}
-              <div className="pt-3 border-t border-white/12 space-y-2">
-                <div className="text-xs font-display font-bold tracking-wider text-white/85">
-                  LOOT AUTOMÁTICO (PASSAR POR CIMA)
-                </div>
-
-                {(
-                  [
-                    {
-                      key: 'autoLootPaper' as const,
-                      label: 'Papéis (Folhas e Tiras)',
-                    },
-                    {
-                      key: 'autoLootAttachments' as const,
-                      label: 'Acessórios (Bocais, Suportes e Bolsa)',
-                    },
-                    {
-                      key: 'autoLootDarts' as const,
-                      label: 'Dardos avulsos / recuperados',
-                    },
-                  ] as const
-                ).map((row) => {
-                  const enabled = hud.settings[row.key];
-                  return (
-                    <button
-                      key={row.key}
-                      type="button"
-                      onClick={() => onUpdateSettings({ [row.key]: !enabled })}
-                      className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                    >
-                      <span className="text-white/80 text-left">{row.label}</span>
-                      <span
-                        className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
-                          enabled
-                            ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
-                            : 'bg-white/10 border border-white/20 text-white/50'
-                        }`}
-                      >
-                        {enabled ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Custom Keybinds */}
-              <div className="pt-3 border-t border-white/12 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-display font-bold tracking-wider text-white/85">
-                    TECLAS DE PREFERÊNCIA
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCapturingBind(null);
-                      onUpdateSettings({
-                        interactKey: DEFAULT_GAME_SETTINGS.interactKey,
-                        inventoryKey: DEFAULT_GAME_SETTINGS.inventoryKey,
-                      });
-                    }}
-                    className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
-                  >
-                    Restaurar
-                  </button>
-                </div>
-
-                {(
-                  [
-                    { field: 'interactKey' as const, label: 'Coletar / Interagir' },
-                    { field: 'inventoryKey' as const, label: 'Abrir Inventário' },
-                  ] as const
-                ).map((kb) => {
-                  const listening = capturingBind === kb.field;
-                  return (
-                    <div
-                      key={kb.field}
-                      className="flex items-center justify-between gap-2 py-1 px-2.5 bg-white/5 border border-white/12 text-xs"
-                    >
-                      <span className="text-white/80">{kb.label}</span>
-                      <button
-                        type="button"
-                        onClick={() => setCapturingBind(listening ? null : kb.field)}
-                        className={`min-w-[84px] px-2.5 py-1 font-mono-num text-[11px] font-bold border transition-colors cursor-pointer ${
-                          listening
-                            ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
-                            : 'bg-black/45 border-white/25 text-amber-300 hover:border-amber-300'
-                        }`}
-                      >
-                        {listening
-                          ? 'TECLA...'
-                          : `[ ${formatKeyCodeLabel(hud.settings[kb.field])} ]`}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Gamepad / Controller Settings & Action Remapping */}
-              <div className="pt-3 border-t border-white/12 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-display font-bold tracking-wider text-white/85">
-                    <Gamepad2 className="w-4 h-4 text-amber-300" />
-                    <span>CONTROLE (GAMEPAD)</span>
+          <div className="fixed inset-0 z-40 pointer-events-auto flex items-center justify-center bg-[rgba(6,8,10,0.8)] p-4 md:p-6">
+            <div
+              ref={settingsModalRef}
+              className="relative w-full max-w-[460px] max-h-[86vh] overflow-y-auto bg-[rgba(14,17,20,0.98)] border border-white/25 p-5 md:p-6 text-white shadow-2xl"
+            >
+              <TapeStrip className="-top-1.5 right-6 rotate-[24deg]" />
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/15">
+                <div>
+                  <div className="font-display text-sm font-extrabold tracking-[0.16em] text-amber-300">
+                    CONFIGURAÇÕES
                   </div>
-                  <span
-                    className={`px-2 py-0.5 font-mono-num text-[9px] font-bold border ${
-                      hud.gamepadConnected
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                        : 'bg-white/5 border-white/15 text-white/45'
-                    }`}
-                  >
-                    {hud.gamepadConnected ? 'CONECTADO' : 'DESCONECTADO'}
-                  </span>
+                  {hud.gamepadConnected && (
+                    <div className="text-[10px] text-white/55 mt-0.5">
+                      ↕ Mover · ↔ Ajustar barras · A Confirmar · B Voltar
+                    </div>
+                  )}
                 </div>
-
                 <button
                   type="button"
-                  onClick={() =>
-                    onUpdateSettings({ gamepadEnabled: !hud.settings.gamepadEnabled })
-                  }
-                  className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                  onClick={() => {
+                    setCapturingBind(null);
+                    setCapturingGamepadBind(null);
+                    setSettingsOpen(false);
+                  }}
+                  className="p-1.5 text-white/65 hover:text-white hover:bg-white/10 cursor-pointer"
+                  aria-label="Fechar configurações"
                 >
-                  <span className="text-white/80 text-left">Ativar suporte a controle</span>
-                  <span
-                    className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
-                      hud.settings.gamepadEnabled
-                        ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
-                        : 'bg-white/10 border border-white/20 text-white/50'
-                    }`}
-                  >
-                    {hud.settings.gamepadEnabled ? 'ON' : 'OFF'}
-                  </span>
+                  <X className="w-4 h-4" />
                 </button>
+              </div>
 
-                {hud.settings.gamepadEnabled && (
-                  <>
-                    <div>
-                      <div className="flex items-center justify-between text-[11px] mb-1">
-                        <span className="text-white/75">Sensibilidade do analógico</span>
-                        <span className="font-mono-num text-amber-300 font-semibold">
-                          {hud.settings.gamepadSensitivity.toFixed(1)}x
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.4}
-                        max={2.5}
-                        step={0.1}
-                        value={hud.settings.gamepadSensitivity}
-                        onChange={(e) =>
-                          onUpdateSettings({ gamepadSensitivity: parseFloat(e.target.value) })
-                        }
-                        className="w-full accent-amber-400 cursor-pointer"
-                      />
-                    </div>
+              <div className="space-y-4">
+                {/* Aim Sensitivity */}
+                <div data-gp-item="mouse-sens" className="p-2 -mx-2 rounded-sm transition-all">
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="text-white/80">Sensibilidade da mira (Mouse)</span>
+                    <span className="font-mono-num text-amber-300 font-semibold">
+                      {hud.mouseSensitivity.toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={2.5}
+                    step={0.1}
+                    value={hud.mouseSensitivity}
+                    onChange={(e) => onChangeSensitivity(parseFloat(e.target.value))}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </div>
 
-                    <div>
-                      <div className="flex items-center justify-between text-[11px] mb-1">
-                        <span className="text-white/75">Zona morta (Deadzone)</span>
-                        <span className="font-mono-num text-amber-300 font-semibold">
-                          {Math.round(hud.settings.gamepadDeadzone * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.05}
-                        max={0.35}
-                        step={0.01}
-                        value={hud.settings.gamepadDeadzone}
-                        onChange={(e) =>
-                          onUpdateSettings({ gamepadDeadzone: parseFloat(e.target.value) })
-                        }
-                        className="w-full accent-amber-400 cursor-pointer"
-                      />
-                    </div>
-
+                {/* Sprint Mode (Hold vs Toggle) */}
+                <div className="pt-3 border-t border-white/12">
+                  <div data-gp-item="sprint-mode" className="p-2 -mx-2 rounded-sm transition-all">
+                    <div className="text-xs text-white/80 mb-2">Modo de corrida ([SHIFT])</div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateSettings({ gamepadInvertY: !hud.settings.gamepadInvertY })
-                        }
-                        className={`py-1.5 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                          hud.settings.gamepadInvertY
+                        onClick={() => onUpdateSettings({ sprintMode: 'hold' })}
+                        className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                          hud.settings.sprintMode === 'hold'
                             ? 'bg-amber-400/20 border-amber-400 text-amber-300'
                             : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
                         }`}
                       >
-                        INVERTER Y: {hud.settings.gamepadInvertY ? 'ON' : 'OFF'}
+                        SEGURAR
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateSettings({ gamepadVibration: !hud.settings.gamepadVibration })
-                        }
-                        className={`py-1.5 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                          hud.settings.gamepadVibration
-                            ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                        onClick={() => onUpdateSettings({ sprintMode: 'toggle' })}
+                        className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                          hud.settings.sprintMode === 'toggle'
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-300'
                             : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
                         }`}
                       >
-                        VIBRAÇÃO: {hud.settings.gamepadVibration ? 'ON' : 'OFF'}
+                        APERTAR (TOGGLE)
                       </button>
                     </div>
+                    <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                      {hud.settings.sprintMode === 'toggle'
+                        ? 'Aperte Shift para correr até acabar estamina, parar ou bater na parede.'
+                        : 'Segure Shift enquanto anda para correr.'}
+                    </div>
+                  </div>
 
-                    <div className="pt-1 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-display font-bold tracking-wider text-white/75">
-                          BOTÕES DE AÇÃO DO CONTROLE
+                  {/* Keep sprint after sliding */}
+                  <button
+                    type="button"
+                    data-gp-item="keep-sprint"
+                    onClick={() =>
+                      onUpdateSettings({ keepSprintAfterSlide: !hud.settings.keepSprintAfterSlide })
+                    }
+                    className="mt-2 w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                  >
+                    <span className="text-white/80 text-left">Manter corrida após deslizar</span>
+                    <span
+                      className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                        hud.settings.keepSprintAfterSlide
+                          ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                          : 'bg-white/10 border border-white/20 text-white/50'
+                      }`}
+                    >
+                      {hud.settings.keepSprintAfterSlide ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Aim Style (Standard Crosshair vs Weapon Iron Sights) */}
+                <div className="pt-3 border-t border-white/12">
+                  <div data-gp-item="aim-style" className="p-2 -mx-2 rounded-sm transition-all">
+                    <div className="text-xs text-white/80 mb-2">Estilo de mira</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ aimStyle: 'crosshair' })}
+                        className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                          hud.settings.aimStyle === 'crosshair'
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                            : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                        }`}
+                      >
+                        MIRA PADRÃO
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ aimStyle: 'weapon_sight' })}
+                        className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                          hud.settings.aimStyle === 'weapon_sight'
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                            : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                        }`}
+                      >
+                        MIRA DA ARMA
+                      </button>
+                    </div>
+                    <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                      {hud.settings.aimStyle === 'weapon_sight'
+                        ? 'Remove o retículo branco da tela e alinha o cano / alça de mira da própria arma.'
+                        : 'Exibe o retículo branco padrão no centro da tela ao mirar.'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Telemetry Toggle (Off by default) */}
+                <div className="pt-3 border-t border-white/12">
+                  <button
+                    type="button"
+                    data-gp-item="telemetry"
+                    onClick={() =>
+                      onUpdateSettings({ showTelemetry: !hud.settings.showTelemetry })
+                    }
+                    className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                  >
+                    <span className="text-white/80 text-left">Telemetria (FPS e Status)</span>
+                    <span
+                      className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                        hud.settings.showTelemetry
+                          ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-300'
+                          : 'bg-white/10 border border-white/20 text-white/50'
+                      }`}
+                    >
+                      {hud.settings.showTelemetry ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                    Exibe FPS, tempo de quadro, velocidade e posição no topo central.
+                  </div>
+                </div>
+
+                {/* Auto-Loot Options */}
+                <div className="pt-3 border-t border-white/12 space-y-2">
+                  <div className="text-xs font-display font-bold tracking-wider text-white/85">
+                    LOOT AUTOMÁTICO (PASSAR POR CIMA)
+                  </div>
+
+                  {(
+                    [
+                      {
+                        key: 'autoLootPaper' as const,
+                        label: 'Papéis (Folhas e Tiras)',
+                      },
+                      {
+                        key: 'autoLootAttachments' as const,
+                        label: 'Acessórios (Bocais, Suportes e Bolsa)',
+                      },
+                      {
+                        key: 'autoLootDarts' as const,
+                        label: 'Dardos avulsos / recuperados',
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const enabled = hud.settings[row.key];
+                    return (
+                      <button
+                        key={row.key}
+                        type="button"
+                        data-gp-item={`loot-${row.key}`}
+                        onClick={() => onUpdateSettings({ [row.key]: !enabled })}
+                        className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                      >
+                        <span className="text-white/80 text-left">{row.label}</span>
+                        <span
+                          className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                            enabled
+                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                              : 'bg-white/10 border border-white/20 text-white/50'
+                          }`}
+                        >
+                          {enabled ? 'ON' : 'OFF'}
                         </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Keybinds */}
+                <div className="pt-3 border-t border-white/12 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-display font-bold tracking-wider text-white/85">
+                      TECLAS DE PREFERÊNCIA
+                    </span>
+                    <button
+                      type="button"
+                      data-gp-item="kb-reset"
+                      onClick={() => {
+                        setCapturingBind(null);
+                        onUpdateSettings({
+                          interactKey: DEFAULT_GAME_SETTINGS.interactKey,
+                          inventoryKey: DEFAULT_GAME_SETTINGS.inventoryKey,
+                          inspectKey: DEFAULT_GAME_SETTINGS.inspectKey,
+                        });
+                      }}
+                      className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
+                    >
+                      Restaurar
+                    </button>
+                  </div>
+
+                  {(
+                    [
+                      { field: 'interactKey' as const, label: 'Coletar / Interagir' },
+                      { field: 'inventoryKey' as const, label: 'Abrir Inventário' },
+                      { field: 'inspectKey' as const, label: 'Inspecionar / Girar Arma' },
+                    ] as const
+                  ).map((kb) => {
+                    const listening = capturingBind === kb.field;
+                    return (
+                      <div
+                        key={kb.field}
+                        className="flex items-center justify-between gap-2 py-1 px-2.5 bg-white/5 border border-white/12 text-xs"
+                      >
+                        <span className="text-white/80">{kb.label}</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            setCapturingGamepadBind(null);
-                            onUpdateSettings({
-                              gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS },
-                            });
-                          }}
-                          className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
+                          data-gp-item={`kb-${kb.field}`}
+                          onClick={() => setCapturingBind(listening ? null : kb.field)}
+                          className={`min-w-[84px] px-2.5 py-1 font-mono-num text-[11px] font-bold border transition-colors cursor-pointer ${
+                            listening
+                              ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
+                              : 'bg-black/45 border-white/25 text-amber-300 hover:border-amber-300'
+                          }`}
                         >
-                          Restaurar
+                          {listening
+                            ? 'TECLA...'
+                            : `[ ${formatKeyCodeLabel(hud.settings[kb.field])} ]`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Gamepad / Controller Settings & Action Remapping */}
+                <div className="pt-3 border-t border-white/12 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-display font-bold tracking-wider text-white/85">
+                      <Gamepad2 className="w-4 h-4 text-amber-300" />
+                      <span>CONTROLE (GAMEPAD)</span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 font-mono-num text-[9px] font-bold border ${
+                        hud.gamepadConnected
+                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                          : 'bg-white/5 border-white/15 text-white/45'
+                      }`}
+                    >
+                      {hud.gamepadConnected ? 'CONECTADO' : 'DESCONECTADO'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-gp-item="gp-enabled"
+                    onClick={() =>
+                      onUpdateSettings({ gamepadEnabled: !hud.settings.gamepadEnabled })
+                    }
+                    className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                  >
+                    <span className="text-white/80 text-left">Ativar suporte a controle</span>
+                    <span
+                      className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                        hud.settings.gamepadEnabled
+                          ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                          : 'bg-white/10 border border-white/20 text-white/50'
+                      }`}
+                    >
+                      {hud.settings.gamepadEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  {hud.settings.gamepadEnabled && (
+                    <>
+                      <div data-gp-item="gp-sens" className="p-2 -mx-2 rounded-sm transition-all">
+                        <div className="flex items-center justify-between text-[11px] mb-1">
+                          <span className="text-white/75">Sensibilidade do analógico</span>
+                          <span className="font-mono-num text-amber-300 font-semibold">
+                            {hud.settings.gamepadSensitivity.toFixed(1)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={2.5}
+                          step={0.1}
+                          value={hud.settings.gamepadSensitivity}
+                          onChange={(e) =>
+                            onUpdateSettings({ gamepadSensitivity: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                      </div>
+
+                      <div data-gp-item="gp-deadzone" className="p-2 -mx-2 rounded-sm transition-all">
+                        <div className="flex items-center justify-between text-[11px] mb-1">
+                          <span className="text-white/75">Zona morta (Deadzone)</span>
+                          <span className="font-mono-num text-amber-300 font-semibold">
+                            {Math.round(hud.settings.gamepadDeadzone * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={0.35}
+                          step={0.01}
+                          value={hud.settings.gamepadDeadzone}
+                          onChange={(e) =>
+                            onUpdateSettings({ gamepadDeadzone: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          data-gp-item="gp-invert-y"
+                          onClick={() =>
+                            onUpdateSettings({ gamepadInvertY: !hud.settings.gamepadInvertY })
+                          }
+                          className={`py-1.5 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                            hud.settings.gamepadInvertY
+                              ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                              : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                          }`}
+                        >
+                          INVERTER Y: {hud.settings.gamepadInvertY ? 'ON' : 'OFF'}
+                        </button>
+                        <button
+                          type="button"
+                          data-gp-item="gp-vib"
+                          onClick={() =>
+                            onUpdateSettings({ gamepadVibration: !hud.settings.gamepadVibration })
+                          }
+                          className={`py-1.5 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                            hud.settings.gamepadVibration
+                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                              : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                          }`}
+                        >
+                          VIBRAÇÃO: {hud.settings.gamepadVibration ? 'ON' : 'OFF'}
                         </button>
                       </div>
 
-                      {(
-                        [
-                          { action: 'fire' as const, label: 'Soprar / Atirar' },
-                          { action: 'aim' as const, label: 'Mirar' },
-                          { action: 'jump' as const, label: 'Pular' },
-                          { action: 'slide' as const, label: 'Deslizar (Slide)' },
-                          { action: 'sprint' as const, label: 'Correr' },
-                          { action: 'interact' as const, label: 'Coletar / Interagir' },
-                          { action: 'reload' as const, label: 'Recarregar / Abastecer' },
-                          { action: 'swapWeapon' as const, label: 'Trocar Arma' },
-                          { action: 'inventory' as const, label: 'Inventário' },
-                          { action: 'pause' as const, label: 'Pausar' },
-                        ] as const
-                      ).map((gp) => {
-                        const listening = capturingGamepadBind === gp.action;
-                        return (
-                          <div
-                            key={gp.action}
-                            className="flex items-center justify-between gap-2 py-1 px-2 bg-white/5 border border-white/10 text-[11px]"
+                      <div className="pt-1 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-display font-bold tracking-wider text-white/75">
+                            BOTÕES DE AÇÃO DO CONTROLE
+                          </span>
+                          <button
+                            type="button"
+                            data-gp-item="gp-reset"
+                            onClick={() => {
+                              setCapturingGamepadBind(null);
+                              onUpdateSettings({
+                                gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS },
+                              });
+                            }}
+                            className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
                           >
-                            <span className="text-white/80">{gp.label}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCapturingBind(null);
-                                setCapturingGamepadBind(listening ? null : gp.action);
-                              }}
-                              className={`min-w-[92px] px-2 py-0.5 font-mono-num text-[10px] font-bold border transition-colors cursor-pointer ${
-                                listening
-                                  ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
-                                  : 'bg-black/45 border-white/25 text-cyan-300 hover:border-cyan-300'
-                              }`}
-                            >
-                              {listening
-                                ? 'APERTE...'
-                                : formatGamepadButtonLabel(
-                                    hud.settings.gamepadBindings[gp.action],
-                                  )}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
+                            Restaurar
+                          </button>
+                        </div>
 
-              {/* Audio */}
-              <div className="pt-3 border-t border-white/12 flex items-center justify-between">
-                <span className="text-xs text-white/80">Efeitos sonoros</span>
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  className="px-3 py-1.5 bg-white/10 hover:bg-white/18 border border-white/20 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  <span>{hud.muted ? 'Mudo' : 'Ativado'}</span>
-                </button>
+                        {(
+                          [
+                            { action: 'fire' as const, label: 'Soprar / Atirar' },
+                            { action: 'aim' as const, label: 'Mirar' },
+                            { action: 'jump' as const, label: 'Pular' },
+                            { action: 'slide' as const, label: 'Deslizar (Slide)' },
+                            { action: 'sprint' as const, label: 'Correr' },
+                            { action: 'interact' as const, label: 'Coletar / Interagir' },
+                            { action: 'reload' as const, label: 'Recarregar / Abastecer' },
+                            { action: 'inspect' as const, label: 'Inspecionar / Girar Arma' },
+                            { action: 'swapWeapon' as const, label: 'Trocar Arma (1/2/3)' },
+                            { action: 'inventory' as const, label: 'Inventário' },
+                            { action: 'pause' as const, label: 'Menu / Pausar' },
+                          ] as const
+                        ).map((gp) => {
+                          const listening = capturingGamepadBind === gp.action;
+                          return (
+                            <div
+                              key={gp.action}
+                              className="flex items-center justify-between gap-2 py-1 px-2 bg-white/5 border border-white/10 text-[11px]"
+                            >
+                              <span className="text-white/80">{gp.label}</span>
+                              <button
+                                type="button"
+                                data-gp-item={`gp-bind-${gp.action}`}
+                                onClick={() => {
+                                  setCapturingBind(null);
+                                  setCapturingGamepadBind(listening ? null : gp.action);
+                                }}
+                                className={`min-w-[92px] px-2 py-0.5 font-mono-num text-[10px] font-bold border transition-colors cursor-pointer ${
+                                  listening
+                                    ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
+                                    : 'bg-black/45 border-white/25 text-cyan-300 hover:border-cyan-300'
+                                }`}
+                              >
+                                {listening
+                                  ? 'APERTE...'
+                                  : formatGamepadButtonLabel(
+                                      hud.settings.gamepadBindings[gp.action],
+                                    )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Audio */}
+                <div className="pt-3 border-t border-white/12 flex items-center justify-between">
+                  <span className="text-xs text-white/80">Efeitos sonoros</span>
+                  <button
+                    type="button"
+                    data-gp-item="audio-toggle"
+                    onClick={onToggleMute}
+                    className="px-3 py-1.5 bg-white/10 hover:bg-white/18 border border-white/20 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    <span>{hud.muted ? 'Mudo' : 'Ativado'}</span>
+                  </button>
+                </div>
+
+                {/* Close Settings Footer Button */}
+                <div className="pt-3 border-t border-white/12 flex justify-end">
+                  <button
+                    type="button"
+                    data-gp-item="close-settings"
+                    onClick={() => {
+                      setCapturingBind(null);
+                      setCapturingGamepadBind(null);
+                      setSettingsOpen(false);
+                    }}
+                    className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-[#12100c] font-display text-xs font-extrabold tracking-widest cursor-pointer"
+                  >
+                    FECHAR [B / ESC]
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1317,94 +1695,141 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                 /* MODE SELECTION LIST (Shown when clicking [ JOGAR ]) */
                 <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
                   {/* MODE 1: MODO TEMPO */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModeSelectOpen(false);
-                      setHowToPlayOpen(false);
-                      setSettingsOpen(false);
-                      onStart('time_attack');
-                    }}
-                    className="group relative w-full text-left px-5 py-4 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400/95 shadow-[0_0_22px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer"
-                  >
-                    <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <Clock className="w-5 h-5 text-amber-300 shrink-0" />
-                        <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
-                          [ MODO TEMPO ]
-                        </div>
-                      </div>
-                      <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/45 text-amber-200">
-                        15 ALVOS
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-amber-50/85">
-                      Destrua todos os alvos no menor tempo! Sem craft — encontre dardos no chão,
-                      recolha dos alvos (30%) e abra baús únicos com armas, munição e acessórios.
-                    </p>
-                  </button>
-
-                  {/* MODE 2: MODO LIVRE */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModeSelectOpen(false);
-                      setHowToPlayOpen(false);
-                      setSettingsOpen(false);
-                      onStart('free_play');
-                    }}
-                    className="group relative w-full text-left px-5 py-4 bg-[rgba(18,32,26,0.88)] hover:bg-[rgba(24,48,38,0.95)] border-2 border-emerald-400/85 shadow-[0_0_20px_rgba(16,185,129,0.22)] rounded-sm transition-all cursor-pointer"
-                  >
-                    <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <Compass className="w-5 h-5 text-emerald-300 shrink-0" />
-                        <div className="font-display text-lg font-extrabold tracking-[0.08em] text-emerald-300 group-hover:text-emerald-200">
-                          [ MODO LIVRE ]
-                        </div>
-                      </div>
-                      <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-emerald-400/20 border border-emerald-300/45 text-emerald-200">
-                        INFINITO
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-emerald-50/85">
-                      Pátio de tijolos vermelhos e cimento com muros altos e baixos, alvos na parede
-                      e flutuantes (sem radar) que reaparecem, balões móveis com caretas, craft nos
-                      caixotes e baús que reaparecem.
-                    </p>
-                  </button>
-
-                  {/* BACK BUTTON */}
-                  <button
-                    type="button"
-                    onClick={() => setModeSelectOpen(false)}
-                    className="w-full text-left px-4 py-2.5 bg-[rgba(16,18,20,0.82)] hover:bg-[rgba(28,32,36,0.92)] border border-white/25 hover:border-white/50 rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/85"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span className="font-display text-sm font-bold tracking-[0.1em]">
-                      [ VOLTAR ]
-                    </span>
-                  </button>
-                </div>
-              ) : (
-                /* MAIN MENU STACKED TAPED BUTTONS */
-                <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
                   <div className="relative flex items-center">
-                    <span
-                      aria-hidden="true"
-                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
-                    >
-                      ▸
-                    </span>
+                    {modeFocusIdx === 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
                     <button
                       type="button"
+                      onMouseEnter={() => setModeFocusIdx(0)}
+                      onClick={() => {
+                        setModeSelectOpen(false);
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        onStart('time_attack');
+                      }}
+                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400/95 shadow-[0_0_22px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer ${
+                        modeFocusIdx === 0 ? 'ring-2 ring-amber-300/80' : ''
+                      }`}
+                    >
+                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <Clock className="w-5 h-5 text-amber-300 shrink-0" />
+                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
+                            [ MODO TEMPO ]
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/45 text-amber-200">
+                          15 ALVOS
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-amber-50/85">
+                        Destrua todos os alvos no menor tempo! Sem craft — encontre dardos no chão,
+                        recolha dos alvos (30%) e abra baús únicos com armas, munição e acessórios.
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* MODE 2: MODO LIVRE */}
+                  <div className="relative flex items-center">
+                    {modeFocusIdx === 1 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-emerald-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(52,211,153,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setModeFocusIdx(1)}
+                      onClick={() => {
+                        setModeSelectOpen(false);
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        onStart('free_play');
+                      }}
+                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(18,32,26,0.88)] hover:bg-[rgba(24,48,38,0.95)] border-2 border-emerald-400/85 shadow-[0_0_20px_rgba(16,185,129,0.22)] rounded-sm transition-all cursor-pointer ${
+                        modeFocusIdx === 1 ? 'ring-2 ring-emerald-300/80' : ''
+                      }`}
+                    >
+                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <Compass className="w-5 h-5 text-emerald-300 shrink-0" />
+                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-emerald-300 group-hover:text-emerald-200">
+                            [ MODO LIVRE ]
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-emerald-400/20 border border-emerald-300/45 text-emerald-200">
+                          INFINITO
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-emerald-50/85">
+                        Pátio de tijolos vermelhos e cimento com muros altos e baixos escaláveis,
+                        alvos na parede e flutuantes, balões móveis com caretas, craft nos caixotes
+                        e baús que reaparecem.
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* BACK BUTTON */}
+                  <div className="relative flex items-center">
+                    {modeFocusIdx === 2 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-amber-400 text-lg leading-none"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setModeFocusIdx(2)}
+                      onClick={() => setModeSelectOpen(false)}
+                      className={`w-full text-left px-4 py-2.5 bg-[rgba(16,18,20,0.82)] hover:bg-[rgba(28,32,36,0.92)] border rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/85 ${
+                        modeFocusIdx === 2
+                          ? 'border-amber-400 ring-2 ring-amber-400/60'
+                          : 'border-white/25 hover:border-white/50'
+                      }`}
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span className="font-display text-sm font-bold tracking-[0.1em]">
+                        [ VOLTAR ]
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* MAIN MENU STACKED TAPED BUTTONS (Settings now directly inside the menu!) */
+                <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
+                  <div className="relative flex items-center">
+                    {mainFocusIdx === 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setMainFocusIdx(0)}
                       onClick={() => {
                         setHowToPlayOpen(false);
                         setSettingsOpen(false);
+                        setModeFocusIdx(0);
                         setModeSelectOpen(true);
                       }}
-                      className="group relative w-full text-left px-5 py-3.5 bg-[rgba(48,36,18,0.84)] hover:bg-[rgba(68,49,22,0.92)] border-2 border-amber-400/95 shadow-[0_0_24px_rgba(251,191,36,0.34)] rounded-sm transition-all cursor-pointer flex items-center justify-between gap-3"
+                      className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(48,36,18,0.84)] hover:bg-[rgba(68,49,22,0.92)] border-2 border-amber-400/95 shadow-[0_0_24px_rgba(251,191,36,0.34)] rounded-sm transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                        mainFocusIdx === 0 ? 'ring-2 ring-amber-300/75' : ''
+                      }`}
                     >
                       <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
                       <div>
@@ -1423,7 +1848,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     type="button"
                     disabled
                     aria-disabled="true"
-                    className="relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.74)] border border-white/22 rounded-sm opacity-60 cursor-not-allowed flex items-center justify-between gap-3"
+                    className="relative w-full text-left px-5 py-3 bg-[rgba(16,18,20,0.74)] border border-white/22 rounded-sm opacity-60 cursor-not-allowed flex items-center justify-between gap-3"
                   >
                     <div>
                       <div className="font-display text-base font-bold tracking-[0.08em] text-white/80">
@@ -1439,15 +1864,207 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     </span>
                   </button>
 
+                  <div className="relative flex items-center">
+                    {mainFocusIdx === 1 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setMainFocusIdx(1)}
+                      onClick={() => {
+                        setHowToPlayOpen(false);
+                        setSettingsFocusIdx(0);
+                        setSettingsOpen(true);
+                      }}
+                      className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                        mainFocusIdx === 1
+                          ? 'border-amber-400 ring-2 ring-amber-400/60'
+                          : 'border-white/30 hover:border-white/55'
+                      }`}
+                    >
+                      <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
+                      <div>
+                        <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                          [ CONFIGURAÇÕES ]
+                        </div>
+                        <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                          CONTROLE, TECLAS, MIRA E TELEMETRIA
+                        </div>
+                      </div>
+                      <Settings className="w-5 h-5 text-white/65 group-hover:text-amber-300 transition-colors shrink-0" />
+                    </button>
+                  </div>
+
+                  <div className="relative flex items-center">
+                    {mainFocusIdx === 2 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setMainFocusIdx(2)}
+                      onClick={() => {
+                        setHowToPlayOpen(true);
+                        setSettingsOpen(false);
+                      }}
+                      className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                        mainFocusIdx === 2
+                          ? 'border-amber-400 ring-2 ring-amber-400/60'
+                          : 'border-white/30 hover:border-white/55'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                          [ COMO JOGAR ]
+                        </div>
+                        <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                          REGRAS, MODOS E INVENTÁRIO
+                        </div>
+                      </div>
+                      <BookOpen className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : (
+              /* PAUSE MENU STACKED TAPED BUTTONS (Settings included!) */
+              <div className="pointer-events-auto flex flex-col gap-3 pl-4">
+                <div className="relative flex items-center">
+                  {pauseFocusIdx === 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                    >
+                      ▸
+                    </span>
+                  )}
                   <button
                     type="button"
+                    onMouseEnter={() => setPauseFocusIdx(0)}
+                    onClick={() => {
+                      setHowToPlayOpen(false);
+                      setSettingsOpen(false);
+                      onResume();
+                    }}
+                    className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(48,36,18,0.84)] hover:bg-[rgba(68,49,22,0.92)] border-2 border-amber-400/95 shadow-[0_0_24px_rgba(251,191,36,0.34)] rounded-sm transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      pauseFocusIdx === 0 ? 'ring-2 ring-amber-300/75' : ''
+                    }`}
+                  >
+                    <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
+                    <div>
+                      <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
+                        [ CONTINUAR ]
+                      </div>
+                      <div className="text-[11px] font-semibold tracking-[0.12em] text-amber-100/80 mt-0.5">
+                        VOLTAR À PARTIDA [ESC / START]
+                      </div>
+                    </div>
+                    <PaperDartDiagonalIcon className="w-7 h-7 text-white shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </button>
+                </div>
+
+                <div className="relative flex items-center">
+                  {pauseFocusIdx === 1 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                    >
+                      ▸
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onMouseEnter={() => setPauseFocusIdx(1)}
+                    onClick={() => {
+                      setHowToPlayOpen(false);
+                      setSettingsOpen(false);
+                      onRestart();
+                    }}
+                    className={`group relative w-full text-left px-5 py-3 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                      pauseFocusIdx === 1
+                        ? 'border-amber-400 ring-2 ring-amber-400/60'
+                        : 'border-white/30 hover:border-white/55'
+                    }`}
+                  >
+                    <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
+                    <div>
+                      <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                        [ REINICIAR PARTIDA ]
+                      </div>
+                      <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                        COMEÇAR MODO ATUAL DO ZERO
+                      </div>
+                    </div>
+                    <RotateCcw className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
+                  </button>
+                </div>
+
+                <div className="relative flex items-center">
+                  {pauseFocusIdx === 2 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                    >
+                      ▸
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onMouseEnter={() => setPauseFocusIdx(2)}
+                    onClick={() => {
+                      setHowToPlayOpen(false);
+                      setSettingsFocusIdx(0);
+                      setSettingsOpen(true);
+                    }}
+                    className={`group relative w-full text-left px-5 py-3 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                      pauseFocusIdx === 2
+                        ? 'border-amber-400 ring-2 ring-amber-400/60'
+                        : 'border-white/30 hover:border-white/55'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                        [ CONFIGURAÇÕES ]
+                      </div>
+                      <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                        CONTROLE, TECLAS, MIRA E TELEMETRIA
+                      </div>
+                    </div>
+                    <Settings className="w-5 h-5 text-white/65 group-hover:text-amber-300 transition-colors shrink-0" />
+                  </button>
+                </div>
+
+                <div className="relative flex items-center">
+                  {pauseFocusIdx === 3 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                    >
+                      ▸
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onMouseEnter={() => setPauseFocusIdx(3)}
                     onClick={() => {
                       setHowToPlayOpen(true);
                       setSettingsOpen(false);
                     }}
-                    className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
+                    className={`group relative w-full text-left px-5 py-3 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                      pauseFocusIdx === 3
+                        ? 'border-amber-400 ring-2 ring-amber-400/60'
+                        : 'border-white/30 hover:border-white/55'
+                    }`}
                   >
-                    <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
                     <div>
                       <div className="font-display text-base font-bold tracking-[0.08em] text-white">
                         [ COMO JOGAR ]
@@ -1459,100 +2076,43 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <BookOpen className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
                   </button>
                 </div>
-              )
-            ) : (
-              /* PAUSE MENU STACKED TAPED BUTTONS */
-              <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
+
                 <div className="relative flex items-center">
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
-                  >
-                    ▸
-                  </span>
+                  {pauseFocusIdx === 4 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                    >
+                      ▸
+                    </span>
+                  )}
                   <button
                     type="button"
+                    onMouseEnter={() => setPauseFocusIdx(4)}
                     onClick={() => {
                       setHowToPlayOpen(false);
                       setSettingsOpen(false);
-                      onResume();
+                      setModeSelectOpen(false);
+                      onReturnToMenu();
                     }}
-                    className="group relative w-full text-left px-5 py-3.5 bg-[rgba(48,36,18,0.84)] hover:bg-[rgba(68,49,22,0.92)] border-2 border-amber-400/95 shadow-[0_0_24px_rgba(251,191,36,0.34)] rounded-sm transition-all cursor-pointer flex items-center justify-between gap-3"
+                    className={`group relative w-full text-left px-5 py-3 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                      pauseFocusIdx === 4
+                        ? 'border-amber-400 ring-2 ring-amber-400/60'
+                        : 'border-white/30 hover:border-white/55'
+                    }`}
                   >
-                    <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
+                    <TapeStrip className="-bottom-1.5 left-4 rotate-[28deg]" />
                     <div>
-                      <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
-                        [ CONTINUAR ]
+                      <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                        [ MENU PRINCIPAL ]
                       </div>
-                      <div className="text-[11px] font-semibold tracking-[0.12em] text-amber-100/80 mt-0.5">
-                        VOLTAR À PARTIDA [ESC]
+                      <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                        VOLTAR À TELA INICIAL
                       </div>
                     </div>
-                    <PaperDartDiagonalIcon className="w-7 h-7 text-white shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    <Home className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHowToPlayOpen(false);
-                    setSettingsOpen(false);
-                    onRestart();
-                  }}
-                  className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
-                >
-                  <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
-                  <div>
-                    <div className="font-display text-base font-bold tracking-[0.08em] text-white">
-                      [ REINICIAR PARTIDA ]
-                    </div>
-                    <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
-                      COMEÇAR MODO ATUAL DO ZERO
-                    </div>
-                  </div>
-                  <RotateCcw className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHowToPlayOpen(true);
-                    setSettingsOpen(false);
-                  }}
-                  className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="font-display text-base font-bold tracking-[0.08em] text-white">
-                      [ COMO JOGAR ]
-                    </div>
-                    <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
-                      REGRAS, MODOS E INVENTÁRIO
-                    </div>
-                  </div>
-                  <BookOpen className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHowToPlayOpen(false);
-                    setSettingsOpen(false);
-                    setModeSelectOpen(false);
-                    onReturnToMenu();
-                  }}
-                  className="group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border border-white/30 hover:border-white/55 rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3"
-                >
-                  <TapeStrip className="-bottom-1.5 left-4 rotate-[28deg]" />
-                  <div>
-                    <div className="font-display text-base font-bold tracking-[0.08em] text-white">
-                      [ MENU PRINCIPAL ]
-                    </div>
-                    <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
-                      VOLTAR À TELA INICIAL
-                    </div>
-                  </div>
-                  <Home className="w-5 h-5 text-white/60 group-hover:text-white transition-colors shrink-0" />
-                </button>
               </div>
             )}
           </div>
@@ -1634,27 +2194,30 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
               <div className="space-y-3 text-xs md:text-sm text-white/80 leading-relaxed">
                 <p>
-                  <strong className="text-amber-300">Movimento &amp; Sopro:</strong> Ande com{' '}
-                  <strong className="text-white">WASD</strong>, corra segurando{' '}
-                  <strong className="text-emerald-300">SHIFT</strong> (acompanhe a barra verde de
-                  estamina), deslize apertando <strong className="text-cyan-300">C</strong> enquanto
-                  corre e pule com <strong className="text-white">ESPAÇO</strong>. Segure o{' '}
+                  <strong className="text-amber-300">Movimento, Parkour &amp; Sopro:</strong> Ande com{' '}
+                  <strong className="text-white">WASD</strong>, corra com{' '}
+                  <strong className="text-emerald-300">SHIFT</strong>, deslize com{' '}
+                  <strong className="text-cyan-300">C</strong> (inclusive apertando no ar antes de
+                  cair!) e pule com <strong className="text-white">ESPAÇO</strong> por cima de
+                  caixotes, baús e muros baixos. Segure o{' '}
                   <strong className="text-white">Botão Direito</strong> (ou{' '}
-                  <strong className="text-white">F</strong>) para levar a zarabatana à boca e clique
-                  com o <strong className="text-white">Botão Esquerdo</strong> para soprar.
+                  <strong className="text-white">F</strong>) para mirar e clique com o{' '}
+                  <strong className="text-white">Botão Esquerdo</strong> para soprar.
                 </p>
                 <p>
-                  <strong className="text-amber-300">Duas Armas, Bolsa &amp; Inventário [I]:</strong>{' '}
-                  Você pode carregar até <strong className="text-white">2 zarabatanas</strong>{' '}
-                  (troque com <strong className="text-white">1 / 2</strong> ou scroll). Cada arma
-                  funciona individualmente com seu <strong className="text-white">Bocal</strong> e
-                  seu suporte lateral:{' '}
-                  <strong className="text-emerald-300">Porta-Dardos (+3 e recarga rápida)</strong>{' '}
-                  ou{' '}
-                  <strong className="text-amber-300">Tambor Improvisado (+6, mira mais pesada)</strong>.
-                  Colete <strong className="text-lime-300">Bolsas (Nv.1–3)</strong> para expandir o
-                  limite de dardos, folhas e tiras, e pressione{' '}
-                  <strong className="text-white">I</strong> para ver seus itens e mover acessórios!
+                  <strong className="text-amber-300">3 Slots, Karambit &amp; Inspecionar [J]:</strong>{' '}
+                  Pressione <strong className="text-white">1</strong> para equipar a{' '}
+                  <strong className="text-amber-200">Karambit de Papelão</strong> (+14% velocidade
+                  de corrida), <strong className="text-white">2</strong> para sua zarabatana
+                  primária e <strong className="text-white">3</strong> para a secundária. Aperte{' '}
+                  <strong className="text-white">
+                    {formatKeyCodeLabel(hud.settings.inspectKey)}
+                  </strong>{' '}
+                  para girar a Karambit ou inspecionar sua arma! Pressione{' '}
+                  <strong className="text-white">
+                    {formatKeyCodeLabel(hud.settings.inventoryKey)}
+                  </strong>{' '}
+                  para ver seus itens e mover acessórios entre suas zarabatanas.
                 </p>
                 <p>
                   <strong className="text-amber-300">Dois Modos:</strong> No{' '}
@@ -1679,7 +2242,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        <BottomControlsBar settings={hud.settings} />
+        <BottomControlsBar settings={hud.settings} gamepadConnected={hud.gamepadConnected} />
       </div>
     );
   }
@@ -1738,19 +2301,27 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         <div className="flex flex-col gap-3">
           <button
             type="button"
+            onMouseEnter={() => setEndFocusIdx(0)}
             onClick={onRestart}
-            className="w-full py-3.5 px-5 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400 text-amber-300 font-display font-extrabold text-base tracking-[0.1em] transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
+            className={`w-full py-3.5 px-5 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400 text-amber-300 font-display font-extrabold text-base tracking-[0.1em] transition-colors flex items-center justify-center gap-2.5 cursor-pointer ${
+              hud.gamepadConnected && endFocusIdx === 0 ? 'ring-2 ring-amber-300' : ''
+            }`}
           >
             <RotateCcw className="w-4 h-4" />
             <span>{isVictory ? '[ JOGAR NOVAMENTE ]' : '[ TENTAR NOVAMENTE ]'}</span>
           </button>
           <button
             type="button"
+            onMouseEnter={() => setEndFocusIdx(1)}
             onClick={() => {
               setModeSelectOpen(false);
               onReturnToMenu();
             }}
-            className="w-full py-3 px-5 bg-[rgba(20,24,28,0.84)] hover:bg-[rgba(32,36,42,0.94)] border border-white/25 text-white/90 font-display font-bold text-sm tracking-[0.08em] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            className={`w-full py-3 px-5 bg-[rgba(20,24,28,0.84)] hover:bg-[rgba(32,36,42,0.94)] border text-white/90 font-display font-bold text-sm tracking-[0.08em] transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+              hud.gamepadConnected && endFocusIdx === 1
+                ? 'border-amber-400 ring-2 ring-amber-400/75'
+                : 'border-white/25'
+            }`}
           >
             <Home className="w-4 h-4" />
             <span>[ MENU PRINCIPAL ]</span>

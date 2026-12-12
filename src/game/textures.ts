@@ -13,6 +13,8 @@ export interface ProceduralTextures {
   pvcMap: THREE.CanvasTexture;
   tapeMap: THREE.CanvasTexture;
   paperMap: THREE.CanvasTexture;
+  cardboardMap: THREE.CanvasTexture;
+  cardboardEdgeMap: THREE.CanvasTexture;
   crateMap: THREE.CanvasTexture;
   chestMap: THREE.CanvasTexture;
   balloonFaceMaps: THREE.CanvasTexture[];
@@ -926,6 +928,79 @@ function generateSkyTexture(maxAniso: number): THREE.CanvasTexture {
   return configureTexture(c, true, maxAniso, 1, 1);
 }
 
+/** Warm kraft corrugated cardboard face texture (no text, subtle kraft fibers & faint fluting) */
+function generateCardboardTexture(maxAniso: number): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = createCanvas(size, size);
+  const rand = seededRand(8821);
+
+  ctx.fillStyle = '#c59660';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle vertical corrugation shadow lines beneath kraft liner
+  for (let x = 0; x < size; x += 6) {
+    ctx.fillStyle = 'rgba(92, 58, 28, 0.08)';
+    ctx.fillRect(x, 0, 2, size);
+    ctx.fillStyle = 'rgba(244, 214, 174, 0.06)';
+    ctx.fillRect(x + 2, 0, 2, size);
+  }
+
+  // Recycled kraft paper speckles & organic fibers
+  for (let i = 0; i < 650; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const dark = rand() > 0.35;
+    ctx.fillStyle = dark ? 'rgba(72, 46, 22, 0.16)' : 'rgba(242, 216, 180, 0.14)';
+    ctx.fillRect(x, y, 1 + rand() * 3, 1 + rand() * 1.6);
+  }
+
+  // Soft tonal variation patches
+  for (let i = 0; i < 8; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const pr = 24 + rand() * 44;
+    const g = ctx.createRadialGradient(px, py, 2, px, py, pr);
+    g.addColorStop(0, rand() > 0.5 ? 'rgba(110, 72, 34, 0.12)' : 'rgba(235, 200, 152, 0.12)');
+    g.addColorStop(1, 'rgba(197, 150, 96, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return configureTexture(c, true, maxAniso, 1, 1);
+}
+
+/** Corrugated cardboard cut edge (zig-zag fluted inner cavities between kraft liners) */
+function generateCardboardEdgeTexture(maxAniso: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 64;
+  const [c, ctx] = createCanvas(w, h);
+
+  // Outer kraft liner borders
+  ctx.fillStyle = '#ad7c48';
+  ctx.fillRect(0, 0, w, h);
+
+  // Dark corrugated interior strip
+  ctx.fillStyle = '#53351c';
+  ctx.fillRect(0, 10, w, h - 20);
+
+  // Alternating corrugated wave flute triangles
+  ctx.strokeStyle = '#c89a64';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  const step = 12;
+  for (let x = 0; x <= w + step; x += step) {
+    const top = ((x / step) | 0) % 2 === 0;
+    const y = top ? 14 : h - 14;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  return configureTexture(c, true, maxAniso, 6, 1);
+}
+
 /** Soft radial dust / blow-puff cloud sprite */
 function generatePuffSprite(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(64, 64);
@@ -951,6 +1026,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const pvcMap = generatePvcTexture(maxAnisotropy);
   const tapeMap = generateTapeTexture(maxAnisotropy);
   const paperMap = generatePaperTexture(maxAnisotropy);
+  const cardboardMap = generateCardboardTexture(maxAnisotropy);
+  const cardboardEdgeMap = generateCardboardEdgeTexture(maxAnisotropy);
   const crateMap = generateCrateTexture(maxAnisotropy);
   const chestMap = generateChestTexture(maxAnisotropy);
   const balloonFaceMaps = generateBalloonFaceTextures(maxAnisotropy);
@@ -970,6 +1047,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     pvcMap,
     tapeMap,
     paperMap,
+    cardboardMap,
+    cardboardEdgeMap,
     crateMap,
     chestMap,
     ...balloonFaceMaps,
@@ -990,6 +1069,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     pvcMap,
     tapeMap,
     paperMap,
+    cardboardMap,
+    cardboardEdgeMap,
     crateMap,
     chestMap,
     balloonFaceMaps,

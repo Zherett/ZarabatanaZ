@@ -142,9 +142,9 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     moveSwayMultiplier: 0.65,
     aimSpeed: 8.0,
     reloadTime: 1.45,
-    dartSpeed: 88,
-    gravityScale: 0.055,
-    airDrag: 0.015,
+    dartSpeed: 108,
+    gravityScale: 0.022,
+    airDrag: 0.008,
     crosshairSpread: 5,
     hasFrontSight: false,
     hasScope: true,
@@ -347,7 +347,11 @@ export interface TelemetrySnapshot {
   isSoftwareGl: boolean;
 }
 
-export type WeaponPosture = 'idle' | 'aiming' | 'reloading' | 'refilling_holder';
+export type WeaponPosture = 'idle' | 'aiming' | 'reloading' | 'refilling_holder' | 'inspecting';
+
+export type ActiveSlotNumber = 1 | 2 | 3; // 1 = Karambit Melee, 2 = Primary Blowgun (slot 0), 3 = Secondary Blowgun (slot 1)
+
+export type GamepadNavAction = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'menu';
 
 export type ReloadSource = 'bag' | 'quiver' | 'drum';
 
@@ -362,6 +366,7 @@ export type GamepadAction =
   | 'interact'
   | 'reload'
   | 'swapWeapon'
+  | 'inspect'
   | 'inventory'
   | 'pause';
 
@@ -374,6 +379,7 @@ export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
   slide: 1, // B / Circle
   interact: 2, // X / Square
   reload: 3, // Y / Triangle
+  inspect: 4, // LB / L1
   swapWeapon: 5, // RB / R1
   sprint: 10, // L3 (Left Stick Click)
   inventory: 12, // D-Pad Up
@@ -413,6 +419,7 @@ export interface GameSettings {
   autoLootDarts: boolean;
   interactKey: string; // KeyboardEvent.code (e.g. 'KeyE')
   inventoryKey: string; // KeyboardEvent.code (e.g. 'KeyI')
+  inspectKey: string; // KeyboardEvent.code (e.g. 'KeyJ')
   gamepadEnabled: boolean;
   gamepadSensitivity: number;
   gamepadDeadzone: number;
@@ -431,6 +438,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   autoLootDarts: true,
   interactKey: 'KeyE',
   inventoryKey: 'KeyI',
+  inspectKey: 'KeyJ',
   gamepadEnabled: true,
   gamepadSensitivity: 1.0,
   gamepadDeadzone: 0.15,
@@ -521,7 +529,9 @@ export interface GameHudState {
   gameMode: GameMode;
   craftingEnabled: boolean;
   weaponSlots: [WeaponSlotItem, WeaponSlotItem | null];
-  activeSlotIndex: 0 | 1;
+  activeSlotIndex: 0 | 1; // Currently selected blowgun slot (0 = Primary [2], 1 = Secondary [3])
+  activeSlot: ActiveSlotNumber; // 1 = Melee Karambit, 2 = Primary Blowgun, 3 = Secondary Blowgun
+  isMeleeActive: boolean;
   weaponLevel: WeaponLevel;
   ammoHolder: AmmoHolderKind;
   holderDarts: number;
