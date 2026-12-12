@@ -5648,7 +5648,7 @@ export class GameEngine {
         onPlayCutSound: () => this.sound.playPaperCut(),
         onPlayPaperRustle: () => this.sound.playPaperRustle(),
         onPlayPaperFold: () => this.sound.playPaperFold(),
-        onPlayDartLick: () => this.sound.playDartLickSeal(),
+        onPlayDartLick: () => this.sound.playDartLickSeal(craftBoost),
       },
       craftBoost,
     );

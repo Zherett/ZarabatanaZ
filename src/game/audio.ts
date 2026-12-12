@@ -4,6 +4,8 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private sampleBuffers = new Map<string, AudioBuffer>();
+  private sampleLoadsStarted = false;
 
   public setMuted(muted: boolean) {
     this.muted = muted;
@@ -23,6 +25,46 @@ export class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this.preloadSamples();
+  }
+
+  private preloadSamples() {
+    if (this.sampleLoadsStarted || !this.ctx) return;
+    this.sampleLoadsStarted = true;
+    const ctx = this.ctx;
+    const files: Record<string, string> = {
+      blow: '/ZarabatanaZ/sounds/blow.mp3',
+      dry_blow: '/ZarabatanaZ/sounds/dry_blow.mp3',
+      lick_slow: '/ZarabatanaZ/sounds/lick_slow.mp3',
+      lick_fast: '/ZarabatanaZ/sounds/lick_fast.mp3',
+    };
+    Object.entries(files).forEach(([key, url]) => {
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('HTTP ' + res.status))))
+        .then((buf) => ctx.decodeAudioData(buf))
+        .then((decoded) => {
+          this.sampleBuffers.set(key, decoded);
+        })
+        .catch(() => {
+          // Procedural fallback remains active if sample cannot be loaded
+        });
+    });
+  }
+
+  private playSample(key: string, volume = 0.85, playbackRate = 1.0): boolean {
+    const ctx = this.ensureReady();
+    if (!ctx) return true; // Muted
+    const buffer = this.sampleBuffers.get(key);
+    if (!buffer) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = playbackRate;
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(ctx.currentTime);
+    return true;
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -43,6 +85,9 @@ export class SoundEngine {
 
   /** Dry pneumatic blowgun puff ("PHWOOOT!") tuned to PVC pipe length */
   public playBlow(isSniper: boolean, isDouble: boolean) {
+    if (this.playSample('blow', isSniper ? 0.95 : 0.84, isSniper ? 0.92 : isDouble ? 1.04 : 1.0)) {
+      return;
+    }
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
@@ -112,6 +157,9 @@ export class SoundEngine {
 
   /** Hollow empty tube puff when blowing without a dart */
   public playDryBlow() {
+    if (this.playSample('dry_blow', 0.82, 1.0)) {
+      return;
+    }
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
@@ -484,7 +532,10 @@ export class SoundEngine {
   }
 
   /** Tactile wet saliva-seal / lick-across-paper sound when sealing the rolled dart seam */
-  public playDartLickSeal() {
+  public playDartLickSeal(fast = false) {
+    if (this.playSample(fast ? 'lick_fast' : 'lick_slow', 0.86, 1.0)) {
+      return;
+    }
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
