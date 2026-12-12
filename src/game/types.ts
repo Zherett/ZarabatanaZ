@@ -4,8 +4,43 @@ export type GameMode = 'time_attack' | 'free_play';
 
 export type MultiplayerMode = 'coop' | 'arena';
 
-/** Feature gate while multiplayer networking (host/lobby/sync) is under construction */
-export const MULTIPLAYER_ENABLED = false;
+/** Feature gate for Multiplayer (Co-op & Arena) */
+export const MULTIPLAYER_ENABLED = true;
+
+export type MultiplayerConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+
+export interface MultiplayerPlayerInfo {
+  id: string;
+  nickname: string;
+  color: string;
+  isHost: boolean;
+}
+
+export interface MultiplayerRoomState {
+  code: string;
+  mode: MultiplayerMode;
+  status: 'lobby' | 'playing';
+  seed: number;
+  hostId: string;
+  players: MultiplayerPlayerInfo[];
+}
+
+export interface RemotePlayerState {
+  id: string;
+  nickname: string;
+  color: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  weaponLevel: WeaponLevel;
+  isMelee: boolean;
+  isSprinting: boolean;
+  isSliding: boolean;
+  isAiming: boolean;
+  updatedAt: number;
+}
 
 export interface MultiplayerModeSpec {
   id: MultiplayerMode;
@@ -678,4 +713,7 @@ export interface GameHudState {
   gamepadConnected: boolean;
   menuShowcaseWeapon: WeaponLevel;
   mouseSensitivity: number;
+  multiplayerMode: MultiplayerMode | null;
+  multiplayerRoomCode: string | null;
+  multiplayerPlayerCount: number;
 }

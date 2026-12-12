@@ -3,14 +3,17 @@ import {
   ArrowLeftRight,
   Backpack,
   BookOpen,
+  Check,
   ChevronLeft,
   Clock,
   Compass,
+  Copy,
   Crosshair,
   Gamepad2,
   GripVertical,
   Home,
   Lock,
+  Play,
   RotateCcw,
   Scissors,
   Settings,
@@ -18,6 +21,8 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
   Zap,
 } from 'lucide-react';
@@ -38,10 +43,12 @@ import {
   MOUTHPIECE_SPECS,
   MULTIPLAYER_ENABLED,
   MULTIPLAYER_MODE_SPECS,
+  MultiplayerMode,
   WEAPON_SPECS,
   WeaponLevel,
   WeaponSlotItem,
 } from '../game/types';
+import { MultiplayerSnapshot } from '../game/multiplayer';
 import {
   DartTargetEmblem,
   PaperDartDiagonalIcon,
@@ -53,6 +60,11 @@ import {
 
 interface GameOverlaysProps {
   hud: GameHudState;
+  mpSnapshot: MultiplayerSnapshot;
+  onCreateMpRoom: (mode: MultiplayerMode, nickname: string, serverUrl?: string) => void;
+  onJoinMpRoom: (code: string, nickname: string, serverUrl?: string) => void;
+  onLeaveMpRoom: () => void;
+  onStartMpMatch: () => void;
   onStart: (mode: GameMode) => void;
   onResume: () => void;
   onRestart: () => void;
@@ -772,6 +784,11 @@ const InventoryModal: React.FC<{
 
 export const GameOverlays: React.FC<GameOverlaysProps> = ({
   hud,
+  mpSnapshot,
+  onCreateMpRoom,
+  onJoinMpRoom,
+  onLeaveMpRoom,
+  onStartMpMatch,
   onStart,
   onResume,
   onRestart,
@@ -787,6 +804,19 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onPlayMenuNavSound,
 }) => {
   const [modeSelectOpen, setModeSelectOpen] = useState(false);
+  const [multiplayerOpen, setMultiplayerOpen] = useState(false);
+  const [mpSelectedMode, setMpSelectedMode] = useState<MultiplayerMode>('coop');
+  const [mpNickname, setMpNickname] = useState<string>(() => {
+    try {
+      return localStorage.getItem('zarabatanaz_nickname') || 'Jogador';
+    } catch {
+      return 'Jogador';
+    }
+  });
+  const [mpJoinCode, setMpJoinCode] = useState('');
+  const [mpServerUrl, setMpServerUrl] = useState(mpSnapshot.serverUrl);
+  const [mpShowServerField, setMpShowServerField] = useState(false);
+  const [mpCopied, setMpCopied] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [capturingBind, setCapturingBind] = useState<
@@ -794,7 +824,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   >(null);
   const [capturingGamepadBind, setCapturingGamepadBind] = useState<GamepadAction | null>(null);
 
-  const [mainFocusIdx, setMainFocusIdx] = useState(0); // 0: Jogar, 1: Configurações, 2: Como Jogar
+  const [mainFocusIdx, setMainFocusIdx] = useState(0); // 0: Jogar, 1: Multiplayer, 2: Configurações, 3: Como Jogar
   const [modeFocusIdx, setModeFocusIdx] = useState(0); // 0: Tempo, 1: Livre, 2: Voltar
   const [pauseFocusIdx, setPauseFocusIdx] = useState(0); // 0: Continuar, 1: Reiniciar, 2: Config, 3: Manual, 4: Menu
   const [endFocusIdx, setEndFocusIdx] = useState(0); // 0: Jogar Novamente, 1: Menu Principal
@@ -946,6 +976,13 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
       // 3. Main Menu or Mode Select
       if (hud.phase === 'menu') {
+        if (multiplayerOpen) {
+          if (action === 'back' || action === 'menu') {
+            onPlayMenuNavSound(false);
+            setMultiplayerOpen(false);
+          }
+          return;
+        }
         if (modeSelectOpen) {
           if (action === 'up' || action === 'left') {
             onPlayMenuNavSound(false);
@@ -971,16 +1008,20 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         } else {
           if (action === 'up' || action === 'left') {
             onPlayMenuNavSound(false);
-            setMainFocusIdx((prev) => (prev + 2) % 3);
+            setMainFocusIdx((prev) => (prev + 3) % 4);
           } else if (action === 'down' || action === 'right') {
             onPlayMenuNavSound(false);
-            setMainFocusIdx((prev) => (prev + 1) % 3);
+            setMainFocusIdx((prev) => (prev + 1) % 4);
           } else if (action === 'confirm' || action === 'menu') {
             onPlayMenuNavSound(true);
             if (mainFocusIdx === 0) {
               setModeFocusIdx(0);
               setModeSelectOpen(true);
             } else if (mainFocusIdx === 1) {
+              setHowToPlayOpen(false);
+              setSettingsOpen(false);
+              setMultiplayerOpen(true);
+            } else if (mainFocusIdx === 2) {
               setSettingsFocusIdx(0);
               setSettingsOpen(true);
             } else {
@@ -1725,6 +1766,299 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
+        {/* MULTIPLAYER LOBBY MODAL (Co-op & Arena via WebSocket) */}
+        {isMenu && multiplayerOpen && (
+          <div className="fixed inset-0 z-30 pointer-events-auto flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
+            <div className="relative w-full max-w-2xl bg-[rgba(12,16,20,0.97)] border-2 border-sky-400/70 shadow-[0_0_45px_rgba(56,189,248,0.2)] rounded-sm overflow-hidden flex flex-col">
+              <div className="px-6 py-4 border-b border-white/12 flex items-center justify-between gap-4 bg-black/45">
+                <div className="flex items-center gap-2.5">
+                  <Users className="w-5 h-5 text-sky-300" />
+                  <div>
+                    <h2 className="font-display text-lg font-extrabold tracking-[0.12em] text-sky-300">
+                      MULTIPLAYER (ETAPA 1 — SALA &amp; LOBBY)
+                    </h2>
+                    <div className="text-[11px] text-white/60">
+                      Conecte via servidor local (`npm run dev:mp`) ou GitHub Codespaces
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-mono-num border rounded-sm ${
+                      mpSnapshot.status === 'connected'
+                        ? 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10'
+                        : mpSnapshot.status === 'connecting'
+                          ? 'text-amber-300 border-amber-400/40 bg-amber-500/10'
+                          : 'text-white/60 border-white/20 bg-white/5'
+                    }`}
+                  >
+                    {mpSnapshot.status === 'connected' ? (
+                      <Wifi className="w-3 h-3" />
+                    ) : (
+                      <WifiOff className="w-3 h-3" />
+                    )}
+                    <span>
+                      {mpSnapshot.status === 'connected'
+                        ? 'CONECTADO'
+                        : mpSnapshot.status === 'connecting'
+                          ? 'CONECTANDO...'
+                          : 'DESCONECTADO'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMultiplayerOpen(false)}
+                    className="p-1.5 text-white/65 hover:text-white cursor-pointer"
+                    aria-label="Fechar Multiplayer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+                {mpSnapshot.error && (
+                  <div className="px-3.5 py-2.5 bg-red-500/15 border border-red-400/50 text-red-200 text-xs rounded-sm">
+                    {mpSnapshot.error}
+                  </div>
+                )}
+
+                {!mpSnapshot.room ? (
+                  <>
+                    {/* Nickname + Optional Server URL */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-display font-bold tracking-[0.12em] text-white/80">
+                          SEU APELIDO
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setMpShowServerField((v) => !v)}
+                          className="text-[10px] font-mono-num text-sky-300/80 hover:text-sky-200 underline cursor-pointer"
+                        >
+                          {mpShowServerField ? 'Ocultar endereço do servidor' : 'Alterar servidor WS'}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={mpNickname}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMpNickname(val);
+                          try {
+                            localStorage.setItem('zarabatanaz_nickname', val);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        placeholder="Ex.: AtiradorPVC"
+                        className="w-full px-3.5 py-2 bg-black/50 border border-white/25 focus:border-sky-400 outline-none text-sm text-white rounded-sm"
+                      />
+                      {mpShowServerField && (
+                        <div className="pt-1">
+                          <label className="text-[10px] font-display font-bold tracking-[0.1em] text-white/60 block mb-1">
+                            ENDEREÇO DO SERVIDOR (OPCIONAL — ÚTIL SE ABRIR PELO GITHUB PAGES)
+                          </label>
+                          <input
+                            type="text"
+                            value={mpServerUrl}
+                            onChange={(e) => setMpServerUrl(e.target.value)}
+                            placeholder="wss://seu-codespace-3000.app.github.dev/ws"
+                            className="w-full px-3 py-1.5 bg-black/50 border border-white/20 focus:border-sky-400 outline-none font-mono-num text-xs text-sky-200 rounded-sm"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Choose Mode for Hosting */}
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-display font-bold tracking-[0.12em] text-white/80">
+                        MODO AO CRIAR SALA (HOST)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(['coop', 'arena'] as MultiplayerMode[]).map((m) => {
+                          const spec = MULTIPLAYER_MODE_SPECS[m];
+                          const selected = mpSelectedMode === m;
+                          const isArena = m === 'arena';
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setMpSelectedMode(m)}
+                              className={`text-left p-3.5 border-2 rounded-sm transition-all cursor-pointer ${
+                                selected
+                                  ? isArena
+                                    ? 'bg-rose-500/15 border-rose-400 shadow-[0_0_16px_rgba(244,63,94,0.2)]'
+                                    : 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.2)]'
+                                  : 'bg-black/35 border-white/15 hover:border-white/35'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 font-display text-sm font-extrabold tracking-wider text-white">
+                                  {isArena ? (
+                                    <Swords className="w-4 h-4 text-rose-300" />
+                                  ) : (
+                                    <Users className="w-4 h-4 text-emerald-300" />
+                                  )}
+                                  <span>{spec.name}</span>
+                                </div>
+                                <span className="text-[9px] font-mono-num px-1.5 py-0.5 bg-black/45 border border-white/15 text-white/75">
+                                  {spec.badge}
+                                </span>
+                              </div>
+                              <p className="mt-1.5 text-[11px] leading-relaxed text-white/70">
+                                {spec.description}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Create vs Join Actions */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/12">
+                      <button
+                        type="button"
+                        disabled={mpSnapshot.status === 'connecting'}
+                        onClick={() =>
+                          onCreateMpRoom(
+                            mpSelectedMode,
+                            mpNickname.trim() || 'Jogador',
+                            mpShowServerField ? mpServerUrl : undefined,
+                          )
+                        }
+                        className="px-4 py-3 bg-sky-400 hover:bg-sky-300 disabled:opacity-50 text-[#0b1014] font-display text-sm font-extrabold tracking-[0.1em] rounded-sm cursor-pointer flex items-center justify-center gap-2"
+                      >
+                        <Users className="w-4 h-4" />
+                        <span>CRIAR SALA ({MULTIPLAYER_MODE_SPECS[mpSelectedMode].name})</span>
+                      </button>
+
+                      <div className="flex items-stretch gap-2">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={mpJoinCode}
+                          onChange={(e) => setMpJoinCode(e.target.value.toUpperCase())}
+                          placeholder="CÓDIGO"
+                          className="w-28 px-3 py-2 bg-black/55 border border-white/25 focus:border-amber-400 outline-none font-mono-num text-sm font-bold tracking-[0.18em] text-amber-300 text-center uppercase rounded-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={mpSnapshot.status === 'connecting' || mpJoinCode.trim().length < 3}
+                          onClick={() =>
+                            onJoinMpRoom(
+                              mpJoinCode.trim().toUpperCase(),
+                              mpNickname.trim() || 'Jogador',
+                              mpShowServerField ? mpServerUrl : undefined,
+                            )
+                          }
+                          className="flex-1 px-4 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#12100c] font-display text-sm font-extrabold tracking-[0.08em] rounded-sm cursor-pointer"
+                        >
+                          ENTRAR
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* ACTIVE ROOM LOBBY */
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-black/45 border border-sky-400/35 rounded-sm">
+                      <div>
+                        <div className="text-[10px] font-display tracking-[0.14em] text-white/60">
+                          CÓDIGO DA SALA · {MULTIPLAYER_MODE_SPECS[mpSnapshot.room.mode].name}
+                        </div>
+                        <div className="font-mono-num text-3xl font-extrabold tracking-[0.22em] text-amber-300 mt-0.5">
+                          {mpSnapshot.room.code}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(mpSnapshot.room?.code || '');
+                          setMpCopied(true);
+                          window.setTimeout(() => setMpCopied(false), 1800);
+                        }}
+                        className="px-3.5 py-2 bg-white/10 hover:bg-white/18 border border-white/25 text-xs font-display font-bold tracking-wider text-white rounded-sm cursor-pointer flex items-center gap-1.5"
+                      >
+                        {mpCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-300" />
+                            <span className="text-emerald-300">COPIADO</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>COPIAR CÓDIGO</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-display font-bold tracking-[0.12em] text-white/75 mb-2">
+                        JOGADORES NA SALA ({mpSnapshot.room.players.length}/8)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {mpSnapshot.room.players.map((p) => (
+                          <div
+                            key={p.id}
+                            className="px-3 py-2 bg-black/40 border border-white/15 rounded-sm flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-3 h-3 rounded-full shrink-0 border border-white/40"
+                                style={{ backgroundColor: p.color }}
+                              />
+                              <span className="text-sm font-semibold text-white truncate">
+                                {p.nickname}
+                                {p.id === mpSnapshot.playerId ? ' (Você)' : ''}
+                              </span>
+                            </div>
+                            {p.isHost && (
+                              <span className="text-[9px] font-display font-bold tracking-widest px-1.5 py-0.5 bg-amber-400/20 border border-amber-400/50 text-amber-300 shrink-0">
+                                HOST
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-white/12 flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={onLeaveMpRoom}
+                        className="px-4 py-2 bg-white/8 hover:bg-red-500/20 border border-white/20 hover:border-red-400/50 text-xs font-display font-bold tracking-wider text-white/80 hover:text-red-200 rounded-sm cursor-pointer"
+                      >
+                        SAIR DA SALA
+                      </button>
+
+                      {mpSnapshot.room.hostId === mpSnapshot.playerId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMultiplayerOpen(false);
+                            onStartMpMatch();
+                          }}
+                          className="px-5 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-[#07140e] font-display text-sm font-extrabold tracking-[0.1em] rounded-sm cursor-pointer flex items-center gap-2"
+                        >
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>INICIAR PARTIDA</span>
+                        </button>
+                      ) : (
+                        <div className="text-xs font-display tracking-wider text-amber-300/90 animate-pulse">
+                          Aguardando o Host iniciar a partida...
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* MAIN CONTENT ROW: Left Menu/Pause Stack + Right Active Boosts Info Card (when Paused) */}
         <div className="flex-1 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 px-6 md:px-12 py-6">
           <div className="w-full max-w-[440px] flex flex-col">
@@ -1899,47 +2233,77 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     </button>
                   </div>
 
-                  {/* MULTIPLAYER BUTTON (Inaccessible while Co-op & Arena modes are in development) */}
-                  <button
-                    type="button"
-                    disabled={!MULTIPLAYER_ENABLED}
-                    aria-disabled={!MULTIPLAYER_ENABLED}
-                    title="Multiplayer (Co-op e Arena) — em desenvolvimento"
-                    className="relative w-full text-left px-5 py-3 bg-[rgba(14,22,28,0.76)] border border-sky-300/25 rounded-sm opacity-65 cursor-not-allowed flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4 text-sky-300/80 shrink-0" />
-                        <div className="font-display text-base font-bold tracking-[0.08em] text-white/85">
-                          [ MULTIPLAYER ]
-                        </div>
-                      </div>
-                      <span className="flex items-center gap-1 text-[10px] font-display font-bold tracking-widest text-sky-200/75 border border-sky-300/25 bg-sky-400/10 px-2 py-0.5 shrink-0">
-                        <Lock className="w-3 h-3" />
-                        <span>EM BREVE</span>
+                  {/* MULTIPLAYER BUTTON (Co-op & Arena Lobby) */}
+                  <div className="relative flex items-center">
+                    {mainFocusIdx === 1 && MULTIPLAYER_ENABLED && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-sky-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(56,189,248,0.7)]"
+                      >
+                        ▸
                       </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                      <div className="px-2 py-1 bg-black/30 border border-emerald-400/20 rounded-sm">
-                        <div className="font-display font-bold tracking-wider text-emerald-300/85 flex items-center gap-1">
-                          <Users className="w-3 h-3 shrink-0" />
-                          <span>{MULTIPLAYER_MODE_SPECS.coop.name}</span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!MULTIPLAYER_ENABLED}
+                      aria-disabled={!MULTIPLAYER_ENABLED}
+                      onMouseEnter={() => {
+                        if (MULTIPLAYER_ENABLED) setMainFocusIdx(1);
+                      }}
+                      onClick={() => {
+                        if (!MULTIPLAYER_ENABLED) return;
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        setMultiplayerOpen(true);
+                      }}
+                      className={`group relative w-full text-left px-5 py-3 bg-[rgba(14,22,28,0.82)] border rounded-sm transition-all flex flex-col gap-2 ${
+                        MULTIPLAYER_ENABLED
+                          ? mainFocusIdx === 1
+                            ? 'border-sky-400 ring-2 ring-sky-400/60 hover:bg-[rgba(20,34,44,0.92)] cursor-pointer'
+                            : 'border-sky-300/40 hover:border-sky-300/80 hover:bg-[rgba(20,34,44,0.92)] cursor-pointer'
+                          : 'border-sky-300/25 opacity-65 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <Users className="w-4 h-4 text-sky-300 shrink-0" />
+                          <div className="font-display text-base font-bold tracking-[0.08em] text-white">
+                            [ MULTIPLAYER ]
+                          </div>
                         </div>
-                        <div className="text-white/55 leading-snug mt-0.5">
-                          {MULTIPLAYER_MODE_SPECS.coop.shortSummary}
+                        {MULTIPLAYER_ENABLED ? (
+                          <span className="text-[10px] font-display font-bold tracking-widest text-sky-200 border border-sky-300/40 bg-sky-400/15 px-2 py-0.5 shrink-0">
+                            LOBBY BETA
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-[10px] font-display font-bold tracking-widest text-sky-200/75 border border-sky-300/25 bg-sky-400/10 px-2 py-0.5 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            <span>EM BREVE</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                        <div className="px-2 py-1 bg-black/30 border border-emerald-400/25 rounded-sm">
+                          <div className="font-display font-bold tracking-wider text-emerald-300 flex items-center gap-1">
+                            <Users className="w-3 h-3 shrink-0" />
+                            <span>{MULTIPLAYER_MODE_SPECS.coop.name}</span>
+                          </div>
+                          <div className="text-white/65 leading-snug mt-0.5">
+                            {MULTIPLAYER_MODE_SPECS.coop.shortSummary}
+                          </div>
+                        </div>
+                        <div className="px-2 py-1 bg-black/30 border border-rose-400/25 rounded-sm">
+                          <div className="font-display font-bold tracking-wider text-rose-300 flex items-center gap-1">
+                            <Swords className="w-3 h-3 shrink-0" />
+                            <span>{MULTIPLAYER_MODE_SPECS.arena.name}</span>
+                          </div>
+                          <div className="text-white/65 leading-snug mt-0.5">
+                            {MULTIPLAYER_MODE_SPECS.arena.shortSummary}
+                          </div>
                         </div>
                       </div>
-                      <div className="px-2 py-1 bg-black/30 border border-rose-400/20 rounded-sm">
-                        <div className="font-display font-bold tracking-wider text-rose-300/85 flex items-center gap-1">
-                          <Swords className="w-3 h-3 shrink-0" />
-                          <span>{MULTIPLAYER_MODE_SPECS.arena.name}</span>
-                        </div>
-                        <div className="text-white/55 leading-snug mt-0.5">
-                          {MULTIPLAYER_MODE_SPECS.arena.shortSummary}
-                        </div>
-                      </div>
-                    </div>
-                  </button>
+                    </button>
+                  </div>
 
                   <button
                     type="button"
@@ -1962,7 +2326,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   </button>
 
                   <div className="relative flex items-center">
-                    {mainFocusIdx === 1 && (
+                    {mainFocusIdx === 2 && (
                       <span
                         aria-hidden="true"
                         className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
@@ -1972,14 +2336,14 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     )}
                     <button
                       type="button"
-                      onMouseEnter={() => setMainFocusIdx(1)}
+                      onMouseEnter={() => setMainFocusIdx(2)}
                       onClick={() => {
                         setHowToPlayOpen(false);
                         setSettingsFocusIdx(0);
                         setSettingsOpen(true);
                       }}
                       className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                        mainFocusIdx === 1
+                        mainFocusIdx === 2
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/30 hover:border-white/55'
                       }`}
@@ -1998,7 +2362,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   </div>
 
                   <div className="relative flex items-center">
-                    {mainFocusIdx === 2 && (
+                    {mainFocusIdx === 3 && (
                       <span
                         aria-hidden="true"
                         className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
@@ -2008,13 +2372,13 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     )}
                     <button
                       type="button"
-                      onMouseEnter={() => setMainFocusIdx(2)}
+                      onMouseEnter={() => setMainFocusIdx(3)}
                       onClick={() => {
                         setHowToPlayOpen(true);
                         setSettingsOpen(false);
                       }}
                       className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                        mainFocusIdx === 2
+                        mainFocusIdx === 3
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/30 hover:border-white/55'
                       }`}
@@ -2334,6 +2698,299 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                 >
                   ENTENDIDO
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MULTIPLAYER LOBBY MODAL (Co-op & Arena via WebSocket) */}
+        {isMenu && multiplayerOpen && (
+          <div className="fixed inset-0 z-30 pointer-events-auto flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
+            <div className="relative w-full max-w-2xl bg-[rgba(12,16,20,0.97)] border-2 border-sky-400/70 shadow-[0_0_45px_rgba(56,189,248,0.2)] rounded-sm overflow-hidden flex flex-col">
+              <div className="px-6 py-4 border-b border-white/12 flex items-center justify-between gap-4 bg-black/45">
+                <div className="flex items-center gap-2.5">
+                  <Users className="w-5 h-5 text-sky-300" />
+                  <div>
+                    <h2 className="font-display text-lg font-extrabold tracking-[0.12em] text-sky-300">
+                      MULTIPLAYER (ETAPA 1 — SALA &amp; LOBBY)
+                    </h2>
+                    <div className="text-[11px] text-white/60">
+                      Conecte via servidor local (`npm run dev:mp`) ou GitHub Codespaces
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-mono-num border rounded-sm ${
+                      mpSnapshot.status === 'connected'
+                        ? 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10'
+                        : mpSnapshot.status === 'connecting'
+                          ? 'text-amber-300 border-amber-400/40 bg-amber-500/10'
+                          : 'text-white/60 border-white/20 bg-white/5'
+                    }`}
+                  >
+                    {mpSnapshot.status === 'connected' ? (
+                      <Wifi className="w-3 h-3" />
+                    ) : (
+                      <WifiOff className="w-3 h-3" />
+                    )}
+                    <span>
+                      {mpSnapshot.status === 'connected'
+                        ? 'CONECTADO'
+                        : mpSnapshot.status === 'connecting'
+                          ? 'CONECTANDO...'
+                          : 'DESCONECTADO'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMultiplayerOpen(false)}
+                    className="p-1.5 text-white/65 hover:text-white cursor-pointer"
+                    aria-label="Fechar Multiplayer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+                {mpSnapshot.error && (
+                  <div className="px-3.5 py-2.5 bg-red-500/15 border border-red-400/50 text-red-200 text-xs rounded-sm">
+                    {mpSnapshot.error}
+                  </div>
+                )}
+
+                {!mpSnapshot.room ? (
+                  <>
+                    {/* Nickname + Optional Server URL */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-display font-bold tracking-[0.12em] text-white/80">
+                          SEU APELIDO
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setMpShowServerField((v) => !v)}
+                          className="text-[10px] font-mono-num text-sky-300/80 hover:text-sky-200 underline cursor-pointer"
+                        >
+                          {mpShowServerField ? 'Ocultar endereço do servidor' : 'Alterar servidor WS'}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={mpNickname}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMpNickname(val);
+                          try {
+                            localStorage.setItem('zarabatanaz_nickname', val);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        placeholder="Ex.: AtiradorPVC"
+                        className="w-full px-3.5 py-2 bg-black/50 border border-white/25 focus:border-sky-400 outline-none text-sm text-white rounded-sm"
+                      />
+                      {mpShowServerField && (
+                        <div className="pt-1">
+                          <label className="text-[10px] font-display font-bold tracking-[0.1em] text-white/60 block mb-1">
+                            ENDEREÇO DO SERVIDOR (OPCIONAL — ÚTIL SE ABRIR PELO GITHUB PAGES)
+                          </label>
+                          <input
+                            type="text"
+                            value={mpServerUrl}
+                            onChange={(e) => setMpServerUrl(e.target.value)}
+                            placeholder="wss://seu-codespace-3000.app.github.dev/ws"
+                            className="w-full px-3 py-1.5 bg-black/50 border border-white/20 focus:border-sky-400 outline-none font-mono-num text-xs text-sky-200 rounded-sm"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Choose Mode for Hosting */}
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-display font-bold tracking-[0.12em] text-white/80">
+                        MODO AO CRIAR SALA (HOST)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(['coop', 'arena'] as MultiplayerMode[]).map((m) => {
+                          const spec = MULTIPLAYER_MODE_SPECS[m];
+                          const selected = mpSelectedMode === m;
+                          const isArena = m === 'arena';
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setMpSelectedMode(m)}
+                              className={`text-left p-3.5 border-2 rounded-sm transition-all cursor-pointer ${
+                                selected
+                                  ? isArena
+                                    ? 'bg-rose-500/15 border-rose-400 shadow-[0_0_16px_rgba(244,63,94,0.2)]'
+                                    : 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.2)]'
+                                  : 'bg-black/35 border-white/15 hover:border-white/35'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 font-display text-sm font-extrabold tracking-wider text-white">
+                                  {isArena ? (
+                                    <Swords className="w-4 h-4 text-rose-300" />
+                                  ) : (
+                                    <Users className="w-4 h-4 text-emerald-300" />
+                                  )}
+                                  <span>{spec.name}</span>
+                                </div>
+                                <span className="text-[9px] font-mono-num px-1.5 py-0.5 bg-black/45 border border-white/15 text-white/75">
+                                  {spec.badge}
+                                </span>
+                              </div>
+                              <p className="mt-1.5 text-[11px] leading-relaxed text-white/70">
+                                {spec.description}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Create vs Join Actions */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/12">
+                      <button
+                        type="button"
+                        disabled={mpSnapshot.status === 'connecting'}
+                        onClick={() =>
+                          onCreateMpRoom(
+                            mpSelectedMode,
+                            mpNickname.trim() || 'Jogador',
+                            mpShowServerField ? mpServerUrl : undefined,
+                          )
+                        }
+                        className="px-4 py-3 bg-sky-400 hover:bg-sky-300 disabled:opacity-50 text-[#0b1014] font-display text-sm font-extrabold tracking-[0.1em] rounded-sm cursor-pointer flex items-center justify-center gap-2"
+                      >
+                        <Users className="w-4 h-4" />
+                        <span>CRIAR SALA ({MULTIPLAYER_MODE_SPECS[mpSelectedMode].name})</span>
+                      </button>
+
+                      <div className="flex items-stretch gap-2">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={mpJoinCode}
+                          onChange={(e) => setMpJoinCode(e.target.value.toUpperCase())}
+                          placeholder="CÓDIGO"
+                          className="w-28 px-3 py-2 bg-black/55 border border-white/25 focus:border-amber-400 outline-none font-mono-num text-sm font-bold tracking-[0.18em] text-amber-300 text-center uppercase rounded-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={mpSnapshot.status === 'connecting' || mpJoinCode.trim().length < 3}
+                          onClick={() =>
+                            onJoinMpRoom(
+                              mpJoinCode.trim().toUpperCase(),
+                              mpNickname.trim() || 'Jogador',
+                              mpShowServerField ? mpServerUrl : undefined,
+                            )
+                          }
+                          className="flex-1 px-4 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#12100c] font-display text-sm font-extrabold tracking-[0.08em] rounded-sm cursor-pointer"
+                        >
+                          ENTRAR
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* ACTIVE ROOM LOBBY */
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-black/45 border border-sky-400/35 rounded-sm">
+                      <div>
+                        <div className="text-[10px] font-display tracking-[0.14em] text-white/60">
+                          CÓDIGO DA SALA · {MULTIPLAYER_MODE_SPECS[mpSnapshot.room.mode].name}
+                        </div>
+                        <div className="font-mono-num text-3xl font-extrabold tracking-[0.22em] text-amber-300 mt-0.5">
+                          {mpSnapshot.room.code}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(mpSnapshot.room?.code || '');
+                          setMpCopied(true);
+                          window.setTimeout(() => setMpCopied(false), 1800);
+                        }}
+                        className="px-3.5 py-2 bg-white/10 hover:bg-white/18 border border-white/25 text-xs font-display font-bold tracking-wider text-white rounded-sm cursor-pointer flex items-center gap-1.5"
+                      >
+                        {mpCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-300" />
+                            <span className="text-emerald-300">COPIADO</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>COPIAR CÓDIGO</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-display font-bold tracking-[0.12em] text-white/75 mb-2">
+                        JOGADORES NA SALA ({mpSnapshot.room.players.length}/8)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {mpSnapshot.room.players.map((p) => (
+                          <div
+                            key={p.id}
+                            className="px-3 py-2 bg-black/40 border border-white/15 rounded-sm flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-3 h-3 rounded-full shrink-0 border border-white/40"
+                                style={{ backgroundColor: p.color }}
+                              />
+                              <span className="text-sm font-semibold text-white truncate">
+                                {p.nickname}
+                                {p.id === mpSnapshot.playerId ? ' (Você)' : ''}
+                              </span>
+                            </div>
+                            {p.isHost && (
+                              <span className="text-[9px] font-display font-bold tracking-widest px-1.5 py-0.5 bg-amber-400/20 border border-amber-400/50 text-amber-300 shrink-0">
+                                HOST
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-white/12 flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={onLeaveMpRoom}
+                        className="px-4 py-2 bg-white/8 hover:bg-red-500/20 border border-white/20 hover:border-red-400/50 text-xs font-display font-bold tracking-wider text-white/80 hover:text-red-200 rounded-sm cursor-pointer"
+                      >
+                        SAIR DA SALA
+                      </button>
+
+                      {mpSnapshot.room.hostId === mpSnapshot.playerId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMultiplayerOpen(false);
+                            onStartMpMatch();
+                          }}
+                          className="px-5 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-[#07140e] font-display text-sm font-extrabold tracking-[0.1em] rounded-sm cursor-pointer flex items-center gap-2"
+                        >
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>INICIAR PARTIDA</span>
+                        </button>
+                      ) : (
+                        <div className="text-xs font-display tracking-wider text-amber-300/90 animate-pulse">
+                          Aguardando o Host iniciar a partida...
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

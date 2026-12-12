@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyHandPose } from './characterModels';
 import { CraftingStage } from './types';
 import { buildSingleHand, createPaperDartMesh, WeaponMaterials } from './weapons';
 
@@ -282,9 +283,11 @@ export class CraftingBenchRig {
 
       this.leftHand.position.set(restLeftX, restLeftY, restLeftZ);
       this.leftHand.rotation.set(0.55, 0.35, -0.35);
+      applyHandPose(this.leftHand, 'open_flat', 0.35);
 
       this.rightHand.position.set(restRightX, restRightY, restRightZ);
       this.rightHand.rotation.set(0.55, -0.35, 0.35);
+      applyHandPose(this.rightHand, 'open_flat', 0.35);
       return;
     }
 
@@ -371,6 +374,8 @@ export class CraftingBenchRig {
           0.04 + Math.sin(theta) * 0.032,
         );
         this.rightHand.rotation.set(0.32, -0.22, 0.25);
+        applyHandPose(this.leftHand, 'craft_pinch', 0.38);
+        applyHandPose(this.rightHand, 'craft_pinch', 0.38);
       } else if (progress < cutsEnd) {
         // Phase 2: Cut #1 slices the BOTTOM folded crease; Cut #2 slices cleanly through the MIDDLE!
         // Strips stay locked in their exact folded positions — NO jumping or stretching!
@@ -439,6 +444,8 @@ export class CraftingBenchRig {
         this.leftHand.rotation.set(0.34, 0.22, -0.26);
         this.rightHand.position.set(scX + 0.056, scY - 0.008, scZ + 0.022);
         this.rightHand.rotation.set(0.42, -0.26, 0.44);
+        applyHandPose(this.leftHand, 'open_flat', 0.38);
+        applyHandPose(this.rightHand, 'craft_scissors', 0.42);
       } else {
         // Phase 3: Store all 4 strips from their EXACT cut positions into the bottom-right pile!
         this.cutLineMat.opacity = 0;
@@ -560,12 +567,16 @@ export class CraftingBenchRig {
             THREE.MathUtils.lerp(0.042, 0.055, ease),
           );
           this.rightHand.rotation.set(0.48, -0.3, 0.32);
+          applyHandPose(this.leftHand, 'open_flat', 0.35);
+          applyHandPose(this.rightHand, 'craft_pinch', 0.35);
         }
       }
       return;
     }
 
     if (stage === 'folding') {
+      applyHandPose(this.leftHand, 'craft_roll', 0.28);
+      applyHandPose(this.rightHand, 'craft_roll', 0.28);
       this.slicingGroup.visible = false;
       this.cutLineMat.opacity = 0;
       this.setScissorsRestPose();

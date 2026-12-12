@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
+import {
+  applyHandPose,
+  createStylizedCharacterAvatar,
+  StylizedCharacterAvatar,
+  updateStylizedCharacterAvatar,
+} from './characterModels';
 import { CraftingBenchRig } from './crafting';
 import {
   BALLOON_ROAM_CELLS,
@@ -28,6 +34,7 @@ import {
   TARGET_SPAWNS,
 } from './maze';
 import { createProceduralTextures, ProceduralTextures } from './textures';
+import { LocalNetworkPlayerPayload } from './multiplayer';
 import {
   ActiveBoostHud,
   ActiveSlotNumber,
@@ -51,9 +58,12 @@ import {
   HudToast,
   MOUTHPIECE_SPECS,
   MouthpieceLevel,
+  MULTIPLAYER_MODE_SPECS,
+  MultiplayerMode,
   RadarBlip,
   RadarSnapshot,
   ReloadSource,
+  RemotePlayerState,
   TARGET_SIZE_SPECS,
   TargetSize,
   WEAPON_SPECS,
@@ -562,6 +572,13 @@ export class GameEngine {
   private radarThrottle = 0;
   private menuOrbitTime = 0;
 
+  // Multiplayer state & remote player avatars
+  private multiplayerMode: MultiplayerMode | null = null;
+  private multiplayerRoomCode: string | null = null;
+  private multiplayerPlayerCount = 0;
+  private remotePlayersGroup = new THREE.Group();
+  private remoteAvatars = new Map<string, StylizedCharacterAvatar>();
+
   constructor(
     container: HTMLElement,
     onHudChange: (state: GameHudState) => void,
@@ -645,6 +662,7 @@ export class GameEngine {
     // Build initial static labyrinth geometry (classic mossy backdrop for Main Menu)
     this.rebuildArenaGeometry('time_attack');
     this.scene.add(this.worldDynamicGroup);
+    this.scene.add(this.remotePlayersGroup);
 
     // Foreground wooden crate diorama shown exclusively in the Main Menu scene
     this.menuDioramaGroup = createMenuCrateDiorama(this.textures.crateMap, this.weaponMats);
@@ -684,6 +702,9 @@ export class GameEngine {
   }
 
   private isCraftingEnabled(): boolean {
+    if (this.multiplayerMode !== null) {
+      return MULTIPLAYER_MODE_SPECS[this.multiplayerMode].craftingEnabled;
+    }
     return this.gameMode === 'free_play';
   }
 
@@ -1305,8 +1326,129 @@ export class GameEngine {
 
   public startGame(mode?: GameMode) {
     this.sound.unlock();
+    this.multiplayerMode = null;
+    this.multiplayerRoomCode = null;
+    this.multiplayerPlayerCount = 0;
+    this.clearRemoteAvatars();
     const targetMode = mode ?? this.gameMode;
     this.beginMatchCountdown(targetMode);
+  }
+
+  public startMultiplayerMatch(
+    mode: MultiplayerMode,
+    roomCode: string,
+    playerCount: number,
+    _seed: number,
+  ) {
+    this.sound.unlock();
+    this.multiplayerMode = mode;
+    this.multiplayerRoomCode = roomCode;
+    this.multiplayerPlayerCount = playerCount;
+    this.clearRemoteAvatars();
+    // Both Co-op & Arena use the open 17x17 courtyard (free_play arena geometry)
+    this.beginMatchCountdown('free_play');
+  }
+
+  public getLocalNetworkState(): LocalNetworkPlayerPayload {
+    const active = this.getActiveWeapon();
+    return {
+      x: Number(this.playerPos.x.toFixed(3)),
+      y: Number((this.camera.position.y || this.eyeHeight).toFixed(3)),
+      z: Number(this.playerPos.z.toFixed(3)),
+      yaw: Number(this.playerYaw.toFixed(3)),
+      pitch: Number(this.playerPitch.toFixed(3)),
+      weaponLevel: active.level,
+      isMelee: this.activeSlot === 1,
+      isSprinting: this.isSprinting,
+      isSliding: this.isSliding,
+      isAiming: this.aimProgress > 0.35,
+    };
+  }
+
+  public setRemotePlayers(players: RemotePlayerState[]) {
+    const activeIds = new Set<string>();
+    for (const p of players) {
+      activeIds.add(p.id);
+      let avatar = this.remoteAvatars.get(p.id);
+      if (!avatar) {
+        avatar = this.createRemoteAvatar(p);
+        this.remoteAvatars.set(p.id, avatar);
+        this.remotePlayersGroup.add(avatar.root);
+      }
+
+      const footY = Math.max(0, p.y - this.eyeHeight);
+      avatar.targetPos.set(p.x, footY, p.z);
+      avatar.targetYaw = p.yaw;
+      avatar.targetPitch = p.pitch;
+      avatar.isSprinting = p.isSprinting;
+      avatar.isSliding = p.isSliding;
+
+      const nextKey = p.isMelee ? 'melee' : `w${p.weaponLevel}`;
+      if (avatar.weaponKey !== nextKey) {
+        if (avatar.weaponMesh) {
+          avatar.weaponPivot.remove(avatar.weaponMesh);
+        }
+        const newMesh = p.isMelee
+          ? createCardboardKarambitModel(this.weaponMats)
+          : createWeaponModel(p.weaponLevel, 'none', this.weaponMats, 0, 0);
+        newMesh.scale.setScalar(p.isMelee ? 1.15 : 0.92);
+        avatar.weaponPivot.add(newMesh);
+        avatar.weaponMesh = newMesh;
+        avatar.weaponKey = nextKey;
+        applyHandPose(avatar.rightHand, p.isMelee ? 'grip_karambit' : 'grip_pipe', 1);
+      }
+    }
+
+    for (const [id, avatar] of Array.from(this.remoteAvatars.entries())) {
+      if (!activeIds.has(id)) {
+        this.remotePlayersGroup.remove(avatar.root);
+        this.remoteAvatars.delete(id);
+      }
+    }
+    if (this.multiplayerMode !== null) {
+      this.multiplayerPlayerCount = players.length + 1;
+    }
+  }
+
+  private clearRemoteAvatars() {
+    for (const avatar of this.remoteAvatars.values()) {
+      this.remotePlayersGroup.remove(avatar.root);
+    }
+    this.remoteAvatars.clear();
+  }
+
+  private createRemoteAvatar(player: RemotePlayerState): StylizedCharacterAvatar {
+    const avatar = createStylizedCharacterAvatar({
+      nickname: player.nickname,
+      shortsColor: player.color || '#437988',
+      mats: this.weaponMats,
+    });
+    const footY = Math.max(0, player.y - this.eyeHeight);
+    avatar.root.position.set(player.x, footY, player.z);
+    avatar.root.rotation.y = player.yaw;
+    avatar.targetPos.set(player.x, footY, player.z);
+    avatar.targetYaw = player.yaw;
+    avatar.targetPitch = player.pitch;
+    avatar.isSprinting = player.isSprinting;
+    avatar.isSliding = player.isSliding;
+
+    const weaponMesh = player.isMelee
+      ? createCardboardKarambitModel(this.weaponMats)
+      : createWeaponModel(player.weaponLevel, 'none', this.weaponMats, 0, 0);
+    weaponMesh.scale.setScalar(player.isMelee ? 1.15 : 0.92);
+    avatar.weaponPivot.add(weaponMesh);
+    avatar.weaponMesh = weaponMesh;
+    avatar.weaponKey = player.isMelee ? 'melee' : `w${player.weaponLevel}`;
+    applyHandPose(avatar.rightHand, player.isMelee ? 'grip_karambit' : 'grip_pipe', 1);
+
+    return avatar;
+  }
+
+  private updateRemotePlayers(dt: number) {
+    if (this.remoteAvatars.size === 0) return;
+    for (const avatar of this.remoteAvatars.values()) {
+      updateStylizedCharacterAvatar(avatar, dt);
+    }
   }
 
   public resumeGame() {
@@ -1327,6 +1469,10 @@ export class GameEngine {
 
   public returnToMenu() {
     this.phase = 'menu';
+    this.multiplayerMode = null;
+    this.multiplayerRoomCode = null;
+    this.multiplayerPlayerCount = 0;
+    this.clearRemoteAvatars();
     this.activeCrate = null;
     this.craftingStage = 'idle';
     this.craftingRig.group.visible = false;
@@ -2576,7 +2722,12 @@ export class GameEngine {
     if (chest.opened) return;
     chest.opened = true;
     chest.glowRing.visible = false;
-    chest.respawnTimer = this.gameMode === 'free_play' ? CHEST_RESPAWN_SECONDS : -1;
+    chest.respawnTimer =
+      this.multiplayerMode !== null
+        ? MULTIPLAYER_MODE_SPECS[this.multiplayerMode].chestRespawnSeconds
+        : this.gameMode === 'free_play'
+          ? CHEST_RESPAWN_SECONDS
+          : -1;
 
     this.sound.playChestOpen();
     this.spawnImpactBurst(new THREE.Vector3(chest.x, 0.55, chest.z), true, 0xfbbf24);
@@ -5703,6 +5854,9 @@ export class GameEngine {
       gamepadConnected: this.gamepadConnected,
       menuShowcaseWeapon: this.menuShowcaseWeapon,
       mouseSensitivity: this.mouseSensitivity,
+      multiplayerMode: this.multiplayerMode,
+      multiplayerRoomCode: this.multiplayerRoomCode,
+      multiplayerPlayerCount: this.multiplayerPlayerCount,
     });
   }
 
@@ -5922,6 +6076,8 @@ export class GameEngine {
         }
       }
     }
+
+    this.updateRemotePlayers(dt);
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;

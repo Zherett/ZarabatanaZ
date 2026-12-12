@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyHandPose, buildArticulatedHand, HandPoseName } from './characterModels';
 import { ProceduralTextures } from './textures';
 import { AmmoHolderKind, BoostKind, BOOST_SPECS, MouthpieceLevel, WEAPON_SPECS, WeaponLevel } from './types';
 
@@ -1372,63 +1373,11 @@ export function createBalloonTargetMesh(
 
 
 /**
- * Builds ONLY the articulated floating hand (no forearm, no arm, no shoulder)
- * cleanly gripping the PVC pipe, curved handle, or crafting paper on crates.
+ * Builds ONLY the articulated 5-finger cartoon hand (no forearm, no arm, no shoulder)
+ * cleanly gripping the PVC pipe, curved handle, Karambit, or crafting paper on crates.
  */
 export function buildSingleHand(isRight: boolean, mats: WeaponMaterials): THREE.Group {
-  const hand = new THREE.Group();
-  const side = isRight ? 1 : -1;
-
-  // Sculpted palm (rounded core + soft palm heel cap — no wrist tube or forearm)
-  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.064, 0.032), mats.skin);
-  palm.position.set(side * 0.015, -0.008, 0.01);
-  palm.castShadow = true;
-  hand.add(palm);
-
-  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.025, 12, 10), mats.skin);
-  heel.scale.set(1.0, 1.12, 0.72);
-  heel.position.set(side * 0.017, -0.028, 0.017);
-  hand.add(heel);
-
-  // 4 Articulated fingers wrapping around the PVC handle/pipe (finger 0 is index finger, independently extensible for Karambit spin!)
-  for (let i = 0; i < 4; i++) {
-    const fingerGroup = new THREE.Group();
-    fingerGroup.name = i === 0 ? 'indexFinger' : `finger_${i}`;
-    fingerGroup.position.set(0, 0.017 - i * 0.015, 0);
-
-    const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.028, 6, 8), mats.skin);
-    finger.rotation.z = Math.PI / 2;
-    finger.position.set(side * -0.004, 0, -0.006);
-    fingerGroup.add(finger);
-
-    // Knuckle wrap
-    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 8), mats.skin);
-    knuckle.position.set(side * 0.017, 0, -0.004);
-    fingerGroup.add(knuckle);
-
-    // Fingertip pad curling inward
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 8, 8), mats.skin);
-    tip.position.set(side * -0.018, 0, -0.001);
-    fingerGroup.add(tip);
-
-    hand.add(fingerGroup);
-  }
-
-  // Optional extended index finger mesh (hidden at rest, pops straight out through the Karambit pommel ring during spin!)
-  const extendedIndex = new THREE.Mesh(new THREE.CapsuleGeometry(0.0076, 0.056, 6, 10), mats.skin);
-  extendedIndex.name = 'extendedIndexFinger';
-  extendedIndex.rotation.z = Math.PI / 2;
-  extendedIndex.position.set(side * -0.012, 0.017, -0.004);
-  extendedIndex.visible = false;
-  hand.add(extendedIndex);
-
-  // Articulated thumb wrapping cleanly on the opposing side
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.028, 6, 8), mats.skin);
-  thumb.position.set(side * 0.008, 0.024, 0.018);
-  thumb.rotation.set(0.42, 0, side * 0.72);
-  hand.add(thumb);
-
-  return hand;
+  return buildArticulatedHand(isRight, mats);
 }
 
 export interface FirstPersonHands {
@@ -1470,16 +1419,16 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
   const slideReleaseLeftRot = new THREE.Euler(0.58, 0.42, -0.88);
 
-  const rightIndexCurled = rightHand.getObjectByName('indexFinger');
-  const rightIndexExtended = rightHand.getObjectByName('extendedIndexFinger');
+  let restRightPose: HandPoseName = 'grip_pipe';
+  let restLeftPose: HandPoseName = 'grip_pipe';
 
   const resetToRestPose = () => {
     rightHand.position.copy(restRightPos);
     rightHand.rotation.copy(restRightRot);
     leftHand.position.copy(restLeftPos);
     leftHand.rotation.copy(restLeftRot);
-    if (rightIndexCurled) rightIndexCurled.visible = true;
-    if (rightIndexExtended) rightIndexExtended.visible = false;
+    applyHandPose(rightHand, restRightPose, 1);
+    applyHandPose(leftHand, restLeftPose, 1);
   };
 
   const configureForWeapon = (level: WeaponLevel) => {
@@ -1489,31 +1438,39 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       // Raw pipe: right hand grips rear pipe, left hand supports forward pipe
       restRightPos.set(0.012, -0.022, -0.14);
       restRightRot.set(0.18, -0.12, 0.15);
+      restRightPose = 'grip_pipe';
 
       restLeftPos.set(-0.014, -0.02, -0.34);
       restLeftRot.set(0.12, 0.16, -0.18);
+      restLeftPose = 'grip_pipe';
     } else if (level === 2) {
       // Rear handle + bare front barrel
       restRightPos.set(0.008, -0.068, -0.115);
       restRightRot.set(-0.18, -0.08, 0.04);
+      restRightPose = 'grip_handle';
 
       restLeftPos.set(-0.012, -0.02, -0.34);
       restLeftRot.set(0.12, 0.18, -0.18);
+      restLeftPose = 'grip_pipe';
     } else if (level === 7) {
       // 5-Barrel PVC Cluster: right hand grips rear angled handle, left hand grips front vertical taped foregrip!
       restRightPos.set(0.008, -0.105, -0.095);
       restRightRot.set(-0.34, -0.08, 0.04);
+      restRightPose = 'grip_handle';
 
       restLeftPos.set(-0.008, -0.104, -0.365);
       restLeftRot.set(0.06, 0.12, -0.06);
+      restLeftPose = 'grip_handle';
     } else {
       // Dual curved handles (L3, L4, L5, L6): both hands firmly gripping handles from underneath
       const frontZ = level === 6 ? -0.43 : -0.355;
       restRightPos.set(0.008, -0.068, -0.115);
       restRightRot.set(-0.18, -0.08, 0.04);
+      restRightPose = 'grip_handle';
 
       restLeftPos.set(-0.008, -0.064, frontZ);
       restLeftRot.set(0.14, 0.1, -0.04);
+      restLeftPose = 'grip_handle';
     }
     resetToRestPose();
   };
@@ -1524,14 +1481,14 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     // Right hand grips the taped handle right next to the pommel finger ring at (0,0,0)
     restRightPos.set(0.006, 0.014, -0.036);
     restRightRot.set(-0.34, -0.18, 0.12);
+    restRightPose = 'grip_karambit';
     resetToRestPose();
   };
 
-  /** Extends the right index finger straight through the Karambit's pommel ring at (0,0,0) while spinning! */
+  /** Extends the real articulated right index finger straight through the Karambit's pommel ring while spinning! */
   const applyKarambitSpinHandPose = (spinT: number) => {
     const t = Math.max(0, Math.min(1, spinT));
     const ease = t * t * (3 - 2 * t);
-    // Shift palm slightly right & back so extended index finger passes dead-center through the ring at (0, 0, 0)!
     rightHand.position.set(
       THREE.MathUtils.lerp(restRightPos.x, 0.022, ease),
       THREE.MathUtils.lerp(restRightPos.y, -0.016, ease),
@@ -1542,9 +1499,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restRightRot.y, -0.04, ease),
       THREE.MathUtils.lerp(restRightRot.z, 0.05, ease),
     );
-    const showExtended = t > 0.15;
-    if (rightIndexCurled) rightIndexCurled.visible = !showExtended;
-    if (rightIndexExtended) rightIndexExtended.visible = showExtended;
+    applyHandPose(rightHand, t > 0.12 ? 'karambit_spin' : 'grip_karambit', 0.45);
   };
 
   const applyLeftHandTarget = (
@@ -1583,16 +1538,20 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restRightRot.y, rightTargetRot.y, rightPoseT),
       THREE.MathUtils.lerp(restRightRot.z, rightTargetRot.z, rightPoseT),
     );
+    applyHandPose(leftHand, leftSupportT > 0.2 ? 'grip_pipe' : restLeftPose, 0.35);
+    applyHandPose(rightHand, rightPoseT > 0.2 ? 'reload_pinch' : restRightPose, 0.35);
   };
 
   const applySlidePose = (slideT: number, keepLeftHandOnWeapon: boolean) => {
     // Right hand ALWAYS stays fixed on the main grip!
     rightHand.position.copy(restRightPos);
     rightHand.rotation.copy(restRightRot);
+    applyHandPose(rightHand, restRightPose, 0.35);
 
     if (keepLeftHandOnWeapon || slideT <= 0.001) {
       leftHand.position.copy(restLeftPos);
       leftHand.rotation.copy(restLeftRot);
+      applyHandPose(leftHand, restLeftPose, 0.35);
       return;
     }
 
@@ -1604,6 +1563,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restLeftRot.y, slideReleaseLeftRot.y, ease),
       THREE.MathUtils.lerp(restLeftRot.z, slideReleaseLeftRot.z, ease),
     );
+    applyHandPose(leftHand, 'open_flat', 0.28);
   };
 
   configureForWeapon(1);

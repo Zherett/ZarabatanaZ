@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHUD } from './components/GameHUD';
 import { GameOverlays } from './components/GameOverlays';
 import { GameEngine } from './game/GameEngine';
+import { getDefaultWsUrl, MultiplayerClient, MultiplayerSnapshot } from './game/multiplayer';
 import {
   ActiveSlotNumber,
   AttachmentKind,
@@ -10,6 +11,7 @@ import {
   GameMode,
   GamepadNavAction,
   GameSettings,
+  MultiplayerMode,
   RadarSnapshot,
   WeaponLevel,
 } from './game/types';
@@ -97,17 +99,58 @@ const INITIAL_HUD: GameHudState = {
   gamepadConnected: false,
   menuShowcaseWeapon: 1,
   mouseSensitivity: 1.0,
+  multiplayerMode: null,
+  multiplayerRoomCode: null,
+  multiplayerPlayerCount: 0,
+};
+
+const INITIAL_MP_SNAPSHOT: MultiplayerSnapshot = {
+  status: 'disconnected',
+  error: null,
+  playerId: null,
+  room: null,
+  serverUrl: getDefaultWsUrl(),
 };
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
   const radarDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
   const fullMapDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
   const lastRadarSnapshotRef = useRef<RadarSnapshot | null>(null);
   const gpNavListenersRef = useRef<Set<(action: GamepadNavAction) => void>>(new Set());
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
+  const [mpSnapshot, setMpSnapshot] = useState<MultiplayerSnapshot>(INITIAL_MP_SNAPSHOT);
+
+  useEffect(() => {
+    const client = new MultiplayerClient({
+      onSnapshotChange: (snap) => setMpSnapshot(snap),
+      onMatchStarted: (mode, seed, room) => {
+        engineRef.current?.startMultiplayerMatch(mode, room.code, room.players.length, seed);
+      },
+      onRemotePlayersChange: (players) => {
+        engineRef.current?.setRemotePlayers(players);
+      },
+    });
+    mpClientRef.current = client;
+    return () => {
+      client.disconnect(true);
+      mpClientRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hud.multiplayerMode) return;
+    const id = window.setInterval(() => {
+      const engine = engineRef.current;
+      const client = mpClientRef.current;
+      if (!engine || !client) return;
+      client.sendLocalPlayerState(engine.getLocalNetworkState());
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [hud.multiplayerMode]);
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -188,7 +231,30 @@ export default function App() {
   }, []);
 
   const handleReturnToMenu = useCallback(() => {
+    mpClientRef.current?.leaveRoom();
     engineRef.current?.returnToMenu();
+  }, []);
+
+  const handleCreateMpRoom = useCallback(
+    (mode: MultiplayerMode, nickname: string, serverUrl?: string) => {
+      mpClientRef.current?.createRoom(mode, nickname, serverUrl);
+    },
+    [],
+  );
+
+  const handleJoinMpRoom = useCallback(
+    (code: string, nickname: string, serverUrl?: string) => {
+      mpClientRef.current?.joinRoom(code, nickname, serverUrl);
+    },
+    [],
+  );
+
+  const handleLeaveMpRoom = useCallback(() => {
+    mpClientRef.current?.leaveRoom();
+  }, []);
+
+  const handleStartMpMatch = useCallback(() => {
+    mpClientRef.current?.startMatch();
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -311,6 +377,11 @@ export default function App() {
 
       <GameOverlays
         hud={hud}
+        mpSnapshot={mpSnapshot}
+        onCreateMpRoom={handleCreateMpRoom}
+        onJoinMpRoom={handleJoinMpRoom}
+        onLeaveMpRoom={handleLeaveMpRoom}
+        onStartMpMatch={handleStartMpMatch}
         onStart={handleStart}
         onResume={handleResume}
         onRestart={handleRestart}
