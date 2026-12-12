@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildAutoRiggedGlbHand } from './handAutoRigger';
 import type { WeaponMaterials } from './weapons';
 
 /**
- * Hidden future-ready configuration for swapping procedural meshes with external .glb rigs.
- * Keep `useExternalGlb: false` while using procedural generation.
+ * Configuration for external .glb models:
+ * - Hand GLB (`public/models/hand-lowpoly.glb`) is enabled & auto-rigged with 16 bones!
+ * - Character GLB hook remains ready for a future character model drop-in.
  */
 export const EXTERNAL_MODEL_CONFIG = {
   useExternalGlb: false,
-  leftHandGlbUrl: '/ZarabatanaZ/models/hand_left.glb',
-  rightHandGlbUrl: '/ZarabatanaZ/models/hand_right.glb',
+  useExternalHandGlb: true,
+  handGlbUrl: '/ZarabatanaZ/models/hand-lowpoly.glb',
   characterGlbUrl: '/ZarabatanaZ/models/character.glb',
 } as const;
 
@@ -34,6 +36,7 @@ export interface FingerJointPair {
 export interface ArticulatedHandRig {
   isRight: boolean;
   root: THREE.Group;
+  currentPose: HandPoseName;
   fingers: {
     thumb: FingerJointPair;
     index: FingerJointPair;
@@ -41,7 +44,7 @@ export interface ArticulatedHandRig {
     ring: FingerJointPair;
     pinky: FingerJointPair;
   };
-  /** Optional external GLB skeleton root if loaded in the future */
+  /** Optional external GLB skeleton root if loaded */
   externalGlbRoot?: THREE.Object3D;
 }
 
@@ -198,6 +201,8 @@ function createArticulatedFinger(
  */
 export function buildArticulatedHand(isRight: boolean, mats: WeaponMaterials): THREE.Group {
   const hand = new THREE.Group();
+  const proceduralGroup = new THREE.Group();
+  hand.add(proceduralGroup);
   const side = isRight ? 1 : -1;
 
   // Smooth rounded cartoon palm (compact & clean, zero protruding wrist/forearm stump!)
@@ -205,13 +210,13 @@ export function buildArticulatedHand(isRight: boolean, mats: WeaponMaterials): T
   palmCore.scale.set(0.96, 0.56, 1.04);
   palmCore.position.set(0, -0.002, 0.006);
   palmCore.castShadow = true;
-  hand.add(palmCore);
+  proceduralGroup.add(palmCore);
 
   // Subtle rounded palm heel (stays compact at z <= 0.024)
   const heel = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), mats.skin);
   heel.scale.set(0.92, 0.62, 0.72);
   heel.position.set(0, -0.003, 0.022);
-  hand.add(heel);
+  proceduralGroup.add(heel);
 
   // Thumb (inner side toward center of body: -side * X)
   const thumb = createArticulatedFinger(mats, {
@@ -221,7 +226,7 @@ export function buildArticulatedHand(isRight: boolean, mats: WeaponMaterials): T
     pos: [-side * 0.025, -0.003, 0.014],
     restRot: [0.08, side * 0.58, side * 0.35],
   });
-  hand.add(thumb.base);
+  proceduralGroup.add(thumb.base);
 
   // 4 fingers across the top edge of the palm (-Z direction)
   const index = createArticulatedFinger(mats, {
@@ -253,17 +258,30 @@ export function buildArticulatedHand(isRight: boolean, mats: WeaponMaterials): T
     restRot: [0, -side * 0.14, 0],
   });
 
-  hand.add(index.base, middle.base, ring.base, pinky.base);
+  proceduralGroup.add(index.base, middle.base, ring.base, pinky.base);
 
   const rig: ArticulatedHandRig = {
     isRight,
     root: hand,
+    currentPose: 'grip_pipe',
     fingers: { thumb, index, middle, ring, pinky },
   };
   hand.userData.rig = rig;
 
-  // Apply default grip pose oriented nicely for weapon/craft
+  // Apply default grip pose immediately on procedural fallback
   applyHandPose(hand, 'grip_pipe', 1);
+
+  // Upgrade seamlessly to the auto-rigged external GLB hand (public/models/hand-lowpoly.glb)
+  if (EXTERNAL_MODEL_CONFIG.useExternalHandGlb) {
+    void buildAutoRiggedGlbHand(isRight, mats.skin).then((glbResult) => {
+      if (!glbResult) return;
+      proceduralGroup.visible = false;
+      hand.add(glbResult.mesh);
+      rig.fingers = glbResult.fingers;
+      rig.externalGlbRoot = glbResult.mesh;
+      applyHandPose(hand, rig.currentPose, 1);
+    });
+  }
 
   return hand;
 }
@@ -292,6 +310,7 @@ function applyFingerTarget(
 export function applyHandPose(hand: THREE.Group, pose: HandPoseName, blend = 0.35) {
   const rig = hand.userData.rig as ArticulatedHandRig | undefined;
   if (!rig) return;
+  rig.currentPose = pose;
   const spec = HAND_POSES[pose];
   const side = rig.isRight ? 1 : -1;
   const t = Math.max(0, Math.min(1, blend));
