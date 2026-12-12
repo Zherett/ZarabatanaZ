@@ -1423,8 +1423,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const restLeftRot = new THREE.Euler();
 
   // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP)
-  const supportLeftPos = new THREE.Vector3(0.004, -0.036, -0.23);
-  const supportLeftRot = new THREE.Euler(0.12, 0.08, 1.42);
+  const supportLeftPos = new THREE.Vector3(0.01, -0.018, -0.24);
+  const supportLeftRot = new THREE.Euler(0.12, -0.48, 1.38);
 
   // Left hand released off the weapon down & outward left for balance during a slide (non-sniper weapons)
   const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
@@ -1451,8 +1451,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restRightRot.set(0.18, -0.12, 0.15);
       restRightPose = 'grip_pipe';
 
-      restLeftPos.set(0.004, -0.034, -0.34);
-      restLeftRot.set(0.08, 0.06, 1.42);
+      restLeftPos.set(0.01, -0.016, -0.36);
+      restLeftRot.set(0.1, -0.52, 1.38);
       restLeftPose = 'grip_pipe';
     } else if (level === 2) {
       // Rear handle + bare front barrel: right hand on rear handle, left hand cradles barrel from UNDERNEATH (palm UP)
@@ -1460,8 +1460,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restRightRot.set(-0.18, -0.08, 0.04);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(0.004, -0.034, -0.34);
-      restLeftRot.set(0.08, 0.06, 1.42);
+      restLeftPos.set(0.01, -0.016, -0.36);
+      restLeftRot.set(0.1, -0.52, 1.38);
       restLeftPose = 'grip_pipe';
     } else if (level === 7) {
       // 5-Barrel PVC Cluster: right hand grips rear angled handle, left hand grips front vertical taped foregrip!
