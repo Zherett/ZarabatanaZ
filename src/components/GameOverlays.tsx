@@ -48,6 +48,7 @@ import {
   WeaponLevel,
   WeaponSlotItem,
 } from '../game/types';
+import { ArsenalCarouselModal } from './ArsenalCarouselModal';
 import { MultiplayerSnapshot } from '../game/multiplayer';
 import {
   DartTargetEmblem,
@@ -794,6 +795,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onRestart,
   onReturnToMenu,
   onToggleMute,
+  onSelectMenuWeapon,
   onChangeSensitivity,
   onUpdateSettings,
   onCloseInventory,
@@ -804,6 +806,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onPlayMenuNavSound,
 }) => {
   const [modeSelectOpen, setModeSelectOpen] = useState(false);
+  const [arsenalOpen, setArsenalOpen] = useState(false);
   const [multiplayerOpen, setMultiplayerOpen] = useState(false);
   const [mpSelectedMode, setMpSelectedMode] = useState<MultiplayerMode>('coop');
   const [mpNickname, setMpNickname] = useState<string>(() => {
@@ -824,7 +827,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   >(null);
   const [capturingGamepadBind, setCapturingGamepadBind] = useState<GamepadAction | null>(null);
 
-  const [mainFocusIdx, setMainFocusIdx] = useState(0); // 0: Jogar, 1: Multiplayer, 2: Configurações, 3: Como Jogar
+  const [mainFocusIdx, setMainFocusIdx] = useState(0); // 0: Jogar, 1: Multiplayer, 2: Arsenal, 3: Configurações, 4: Como Jogar
   const [modeFocusIdx, setModeFocusIdx] = useState(0); // 0: Tempo, 1: Livre, 2: Voltar
   const [pauseFocusIdx, setPauseFocusIdx] = useState(0); // 0: Continuar, 1: Reiniciar, 2: Config, 3: Manual, 4: Menu
   const [endFocusIdx, setEndFocusIdx] = useState(0); // 0: Jogar Novamente, 1: Menu Principal
@@ -976,6 +979,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
       // 3. Main Menu or Mode Select
       if (hud.phase === 'menu') {
+        if (arsenalOpen) return;
         if (multiplayerOpen) {
           if (action === 'back' || action === 'menu') {
             onPlayMenuNavSound(false);
@@ -1008,10 +1012,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         } else {
           if (action === 'up' || action === 'left') {
             onPlayMenuNavSound(false);
-            setMainFocusIdx((prev) => (prev + 3) % 4);
+            setMainFocusIdx((prev) => (prev + 4) % 5);
           } else if (action === 'down' || action === 'right') {
             onPlayMenuNavSound(false);
-            setMainFocusIdx((prev) => (prev + 1) % 4);
+            setMainFocusIdx((prev) => (prev + 1) % 5);
           } else if (action === 'confirm' || action === 'menu') {
             onPlayMenuNavSound(true);
             if (mainFocusIdx === 0) {
@@ -1022,6 +1026,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
               setSettingsOpen(false);
               setMultiplayerOpen(true);
             } else if (mainFocusIdx === 2) {
+              setHowToPlayOpen(false);
+              setSettingsOpen(false);
+              setArsenalOpen(true);
+            } else if (mainFocusIdx === 3) {
               setSettingsFocusIdx(0);
               setSettingsOpen(true);
             } else {
@@ -1766,6 +1774,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
+        {/* ARSENAL 3D CAROUSEL MODAL */}
+        {isMenu && arsenalOpen && (
+          <ArsenalCarouselModal
+            initialWeapon={hud.menuShowcaseWeapon}
+            onClose={() => setArsenalOpen(false)}
+            onSelectMenuWeapon={onSelectMenuWeapon}
+            subscribeGamepadNav={subscribeGamepadNav}
+            onPlayMenuNavSound={onPlayMenuNavSound}
+          />
+        )}
+
         {/* MULTIPLAYER LOBBY MODAL (Co-op & Arena via WebSocket) */}
         {isMenu && multiplayerOpen && (
           <div className="fixed inset-0 z-30 pointer-events-auto flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
@@ -2305,26 +2324,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled
-                    aria-disabled="true"
-                    className="relative w-full text-left px-5 py-3 bg-[rgba(16,18,20,0.74)] border border-white/22 rounded-sm opacity-60 cursor-not-allowed flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="font-display text-base font-bold tracking-[0.08em] text-white/80">
-                        [ ARSENAL &amp; OFICINA ]
-                      </div>
-                      <div className="text-[11px] tracking-[0.1em] text-white/55 mt-0.5">
-                        UPGRADES E EVOLUÇÃO DO CANO
-                      </div>
-                    </div>
-                    <span className="flex items-center gap-1 text-[10px] font-display font-bold tracking-widest text-white/55 border border-white/20 px-2 py-0.5 shrink-0">
-                      <Lock className="w-3 h-3" />
-                      <span>EM BREVE</span>
-                    </span>
-                  </button>
-
                   <div className="relative flex items-center">
                     {mainFocusIdx === 2 && (
                       <span
@@ -2339,11 +2338,49 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       onMouseEnter={() => setMainFocusIdx(2)}
                       onClick={() => {
                         setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        setArsenalOpen(true);
+                      }}
+                      className={`group relative w-full text-left px-5 py-3 bg-[rgba(22,19,16,0.84)] hover:bg-[rgba(36,30,22,0.92)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                        mainFocusIdx === 2
+                          ? 'border-amber-400 ring-2 ring-amber-400/60'
+                          : 'border-amber-300/35 hover:border-amber-300/75'
+                      }`}
+                    >
+                      <TapeStrip className="-top-1.5 right-4 rotate-[24deg]" />
+                      <div>
+                        <div className="font-display text-base font-bold tracking-[0.08em] text-amber-200 group-hover:text-amber-100">
+                          [ ARSENAL &amp; OFICINA ]
+                        </div>
+                        <div className="text-[11px] tracking-[0.1em] text-white/65 mt-0.5">
+                          CARROSSEL 3D · TODAS AS ARMAS
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-display font-bold tracking-widest text-amber-300 border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 shrink-0">
+                        8 ARMAS
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="relative flex items-center">
+                    {mainFocusIdx === 3 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setMainFocusIdx(3)}
+                      onClick={() => {
+                        setHowToPlayOpen(false);
                         setSettingsFocusIdx(0);
                         setSettingsOpen(true);
                       }}
                       className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                        mainFocusIdx === 2
+                        mainFocusIdx === 3
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/30 hover:border-white/55'
                       }`}
@@ -2362,7 +2399,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   </div>
 
                   <div className="relative flex items-center">
-                    {mainFocusIdx === 3 && (
+                    {mainFocusIdx === 4 && (
                       <span
                         aria-hidden="true"
                         className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
@@ -2372,13 +2409,13 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     )}
                     <button
                       type="button"
-                      onMouseEnter={() => setMainFocusIdx(3)}
+                      onMouseEnter={() => setMainFocusIdx(4)}
                       onClick={() => {
                         setHowToPlayOpen(true);
                         setSettingsOpen(false);
                       }}
                       className={`group relative w-full text-left px-5 py-3.5 bg-[rgba(16,18,20,0.8)] hover:bg-[rgba(28,32,36,0.9)] border rounded-sm transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                        mainFocusIdx === 3
+                        mainFocusIdx === 4
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/30 hover:border-white/55'
                       }`}
@@ -2701,6 +2738,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* ARSENAL 3D CAROUSEL MODAL */}
+        {isMenu && arsenalOpen && (
+          <ArsenalCarouselModal
+            initialWeapon={hud.menuShowcaseWeapon}
+            onClose={() => setArsenalOpen(false)}
+            onSelectMenuWeapon={onSelectMenuWeapon}
+            subscribeGamepadNav={subscribeGamepadNav}
+            onPlayMenuNavSound={onPlayMenuNavSound}
+          />
         )}
 
         {/* MULTIPLAYER LOBBY MODAL (Co-op & Arena via WebSocket) */}
