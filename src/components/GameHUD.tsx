@@ -31,7 +31,7 @@ import {
 
 interface GameHUDProps {
   hud: GameHudState;
-  radar: RadarSnapshot | null;
+  onRegisterRadarDraw: (drawFn: ((snapshot: RadarSnapshot) => void) | null) => void;
   onToggleMute: () => void;
   onReturnToMenu: () => void;
   onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
@@ -166,7 +166,7 @@ const SlidingLegTestSprite: React.FC<{ progress: number }> = ({ progress }) => {
 
 export const GameHUD: React.FC<GameHUDProps> = ({
   hud,
-  radar,
+  onRegisterRadarDraw,
   onToggleMute,
   onReturnToMenu,
   onSelectWeaponSlot,
@@ -186,15 +186,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     }
   }, [hud.phase, hud.craftingEnabled]);
 
-  if (hud.phase !== 'playing' && hud.phase !== 'crafting') return null;
+  if (hud.phase !== 'playing' && hud.phase !== 'crafting' && hud.phase !== 'countdown') return null;
 
   const isCrafting = hud.phase === 'crafting';
+  const isCountdown = hud.phase === 'countdown';
   const spec = WEAPON_SPECS[hud.weaponLevel];
   const bocalSpec = MOUTHPIECE_SPECS[hud.mouthpieceLevel];
   const holderSpec = AMMO_HOLDER_SPECS[hud.ammoHolder];
   const bagSpec = BAG_SPECS[hud.bagLevel];
-  const isAiming = !isCrafting && hud.aimProgress > 0.35;
-  const isSniperScoped = !isCrafting && spec.hasScope && hud.aimProgress > 0.82;
+  const isAiming = !isCrafting && !isCountdown && hud.aimProgress > 0.35;
+  const sniperScopeOpacity =
+    !isCrafting && !isCountdown && spec.hasScope
+      ? Math.min(1, Math.max(0, (hud.aimProgress - 0.62) / 0.26))
+      : 0;
+  const isSniperScoped = sniperScopeOpacity > 0.02;
+  const showScreenCrosshair = hud.settings.aimStyle === 'crosshair';
   const crosshairOpacity = Math.min(1, Math.max(0, (hud.aimProgress - 0.3) / 0.5));
   const dartSpaceAvailable = Math.max(0, hud.reserveMax - hud.reserveDarts);
   const reserveFull = dartSpaceAvailable <= 0;
@@ -216,17 +222,59 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <SlidingLegTestSprite progress={hud.slideProgress} />
       )}
 
-      {/* SNIPER OPTICAL SCOPE OVERLAY (Level 6 at full zoom) */}
+      {/* MATCH START COUNTDOWN OVERLAY (5s with scoring tips in Time Attack / 3s clean in Free Play) */}
+      {isCountdown && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[rgba(6,10,14,0.42)] px-6 text-center">
+          <div className="font-display text-xs font-extrabold tracking-[0.22em] text-amber-300 mb-2">
+            {hud.gameMode === 'time_attack'
+              ? 'MODO TEMPO · PREPARE-SE'
+              : 'MODO LIVRE · PREPARE-SE'}
+          </div>
+          <div className="font-display text-8xl md:text-9xl font-black text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)] leading-none tabular-nums">
+            {Math.max(1, Math.ceil(hud.countdownSeconds))}
+          </div>
+
+          {hud.gameMode === 'time_attack' && (
+            <div className="mt-6 max-w-lg px-5 py-4 bg-[rgba(10,14,18,0.88)] border border-amber-400/55 shadow-2xl text-left space-y-2">
+              <div className="font-display text-xs font-extrabold tracking-[0.16em] text-amber-300">
+                SISTEMA DE PONTUAÇÃO DINÂMICA
+              </div>
+              <ul className="space-y-1.5 text-xs text-white/85 leading-relaxed">
+                <li>
+                  • <strong className="text-white">3 Tamanhos de Alvo:</strong> Grande (
+                  <span className="text-white/75 font-mono-num">1.0x</span>), Médio (
+                  <span className="text-cyan-300 font-mono-num">1.45x</span>) e Pequeno (
+                  <span className="text-amber-300 font-mono-num">2.0x</span>).
+                </li>
+                <li>
+                  • <strong className="text-white">Bônus por Distância:</strong> quanto{' '}
+                  <strong className="text-emerald-300">mais longe</strong> o disparo, maior a
+                  pontuação (até <span className="font-mono-num text-emerald-300">3.0x</span>).
+                  Tiros muito de perto rendem menos pontos.
+                </li>
+                <li>
+                  • <strong className="text-white">No Centro (Bullseye):</strong> combine acerto
+                  central com distância e alvos menores para pontuações máximas!
+                </li>
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SNIPER OPTICAL SCOPE OVERLAY (Smooth fade-in, tactile optical kick & live rangefinder!) */}
       {isSniperScoped && (
         <div
-          className="absolute inset-0 transition-opacity duration-100"
+          className="absolute inset-0"
           style={{
+            opacity: sniperScopeOpacity,
+            transform: `scale(${1 + hud.sniperKick * 0.045}) translateY(${-hud.sniperKick * 10}px)`,
             background:
-              'radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(6, 10, 14, 0.88) 41%, rgba(3, 6, 9, 0.98) 54%)',
+              'radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(6, 10, 14, 0.90) 41%, rgba(3, 6, 9, 0.98) 54%)',
           }}
         >
           <div className="absolute inset-0 flex items-center justify-center">
-            <div className="relative w-[68vmin] h-[68vmin] rounded-full border border-white/35">
+            <div className="relative w-[68vmin] h-[68vmin] rounded-full border border-white/40">
               <div className="absolute left-0 right-0 top-1/2 h-[1px] bg-white/50 -translate-y-1/2" />
               <div className="absolute top-0 bottom-0 left-1/2 w-[1px] bg-white/50 -translate-x-1/2" />
               {[-22, -14, -7, 7, 14, 22].map((pct) => (
@@ -241,14 +289,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 </React.Fragment>
               ))}
-              <div className="absolute top-1/2 left-1/2 w-1.5 h-1.5 rounded-full bg-red-500 -translate-x-1/2 -translate-y-1/2" />
+              <div className="absolute top-1/2 left-1/2 w-1.5 h-1.5 rounded-full bg-red-500 -translate-x-1/2 -translate-y-1/2 shadow-[0_0_6px_rgba(239,68,68,0.9)]" />
+
+              {/* Live Sniper Rangefinder Readout */}
+              <div className="absolute bottom-[13%] left-1/2 -translate-x-1/2 px-2.5 py-0.5 bg-black/55 border border-white/20 font-mono-num text-[11px] tracking-widest text-cyan-200/95">
+                {hud.sniperRangeMeters !== null
+                  ? `DIST ${hud.sniperRangeMeters.toFixed(1)} M`
+                  : 'DIST ---'}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* CENTER CROSSHAIR — Active ONLY when aiming (bringing blowgun to mouth) */}
-      {isAiming && !isSniperScoped && (
+      {/* CENTER CROSSHAIR — Shown ONLY when Aim Style = Padrão (hidden in Mira da Arma / Iron Sights) */}
+      {isAiming && !isSniperScoped && showScreenCrosshair && (
         <div
           className="absolute inset-0 flex items-center justify-center"
           style={{ opacity: crosshairOpacity }}
@@ -698,62 +753,65 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         )}
       </div>
 
-      {/* ACTIVE CHEST BOOSTS BAR (Top-Center — visible in BOTH gameplay and Crafting Bench!) */}
-      {hud.activeBoosts.length > 0 && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 flex items-center gap-2">
-          {hud.activeBoosts.map((b) => {
-            const bSpec = BOOST_SPECS[b.kind];
-            const colorClasses =
-              b.kind === 'stamina'
-                ? 'border-emerald-400/75 text-emerald-300 bg-[rgba(10,24,16,0.86)]'
-                : b.kind === 'combat'
-                  ? 'border-cyan-400/75 text-cyan-300 bg-[rgba(10,20,28,0.86)]'
-                  : 'border-amber-400/80 text-amber-300 bg-[rgba(28,22,10,0.88)]';
-            return (
-              <div
-                key={b.kind}
-                className={`px-2.5 py-1 border flex items-center gap-1.5 text-xs font-display font-bold tracking-wider shadow-lg ${colorClasses}`}
-              >
-                {b.kind === 'stamina' ? (
-                  <Zap className="w-3.5 h-3.5 shrink-0" />
-                ) : b.kind === 'combat' ? (
-                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Scissors className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span className="text-[10px]">{bSpec.shortName}</span>
-                <span className="font-mono-num text-[11px] text-white/95">
-                  {formatTimer(b.remainingSeconds)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* TOP-CENTER STACK: Active Chest Boosts + Toast Notification (automatically offset below Telemetry bar if enabled!) */}
+      <div
+        className={`absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 ${
+          hud.settings.showTelemetry ? 'top-11' : 'top-4'
+        }`}
+      >
+        {hud.activeBoosts.length > 0 && (
+          <div className="flex items-center gap-2">
+            {hud.activeBoosts.map((b) => {
+              const bSpec = BOOST_SPECS[b.kind];
+              const colorClasses =
+                b.kind === 'stamina'
+                  ? 'border-emerald-400/75 text-emerald-300 bg-[rgba(10,24,16,0.86)]'
+                  : b.kind === 'combat'
+                    ? 'border-cyan-400/75 text-cyan-300 bg-[rgba(10,20,28,0.86)]'
+                    : 'border-amber-400/80 text-amber-300 bg-[rgba(28,22,10,0.88)]';
+              return (
+                <div
+                  key={b.kind}
+                  className={`px-2.5 py-1 border flex items-center gap-1.5 text-xs font-display font-bold tracking-wider shadow-lg ${colorClasses}`}
+                >
+                  {b.kind === 'stamina' ? (
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                  ) : b.kind === 'combat' ? (
+                    <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Scissors className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="text-[10px]">{bSpec.shortName}</span>
+                  <span className="font-mono-num text-[11px] text-white/95">
+                    {formatTimer(b.remainingSeconds)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-      {/* TOAST NOTIFICATION (Top-Center, below boosts if active) */}
-      {hud.toast && (
-        <div
-          key={hud.toast.id}
-          className={`absolute left-1/2 -translate-x-1/2 px-4 py-2 bg-[rgba(8,12,16,0.88)] border border-white/20 text-sm font-medium tracking-wide max-w-[540px] text-center ${
-            hud.activeBoosts.length > 0 ? 'top-14' : 'top-6'
-          }`}
-        >
-          <span
-            className={
-              hud.toast.accent === 'gold'
-                ? 'text-amber-300'
-                : hud.toast.accent === 'cyan'
-                  ? 'text-cyan-300'
-                  : hud.toast.accent === 'red'
-                    ? 'text-red-300'
-                    : 'text-white/95'
-            }
+        {hud.toast && (
+          <div
+            key={hud.toast.id}
+            className="px-4 py-2 bg-[rgba(8,12,16,0.88)] border border-white/20 text-sm font-medium tracking-wide max-w-[560px] text-center"
           >
-            {hud.toast.text}
-          </span>
-        </div>
-      )}
+            <span
+              className={
+                hud.toast.accent === 'gold'
+                  ? 'text-amber-300'
+                  : hud.toast.accent === 'cyan'
+                    ? 'text-cyan-300'
+                    : hud.toast.accent === 'red'
+                      ? 'text-red-300'
+                      : 'text-white/95'
+              }
+            >
+              {hud.toast.text}
+            </span>
+          </div>
+        )}
+      </div>
 
       {/* CRAFTING WORKBENCH CONTROLS */}
       {isCrafting && (
@@ -945,10 +1003,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* BOTTOM-LEFT CIRCULAR RADAR MINIMAP */}
+      {/* BOTTOM-LEFT CIRCULAR RADAR MINIMAP (High-FPS Direct Canvas Renderer!) */}
       {!isCrafting && (
         <div className="absolute bottom-5 left-6">
-          <RadarMinimap radar={radar} />
+          <RadarMinimap
+            onRegisterDraw={onRegisterRadarDraw}
+            initialLabel={
+              hud.gameMode === 'free_play' ? 'PÁTIO DE TIJOLOS · LIVRE' : 'LABIRINTO · MODO TEMPO'
+            }
+          />
         </div>
       )}
 

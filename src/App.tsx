@@ -55,6 +55,19 @@ const INITIAL_HUD: GameHudState = {
   aimProgress: 0,
   reloadProgress: 0,
   holderRefillProgress: 0,
+  countdownSeconds: 0,
+  sniperRangeMeters: null,
+  sniperKick: 0,
+  telemetry: {
+    fps: 60,
+    frameMs: 16.7,
+    speedMs: 0,
+    posX: 0,
+    posZ: 0,
+    activeDarts: 0,
+    activeParticles: 0,
+    isSoftwareGl: false,
+  },
   activeBoosts: [],
   settings: { ...DEFAULT_GAME_SETTINGS },
   score: 0,
@@ -80,9 +93,9 @@ const INITIAL_HUD: GameHudState = {
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const radarDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
-  const [radar, setRadar] = useState<RadarSnapshot | null>(null);
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -91,15 +104,28 @@ export default function App() {
     const engine = new GameEngine(
       container,
       (nextHud) => setHud(nextHud),
-      (nextRadar) => setRadar(nextRadar),
+      (nextRadar) => {
+        radarDrawRef.current?.(nextRadar);
+      },
     );
     engineRef.current = engine;
+    if (radarDrawRef.current) {
+      engine.setRadarDrawCallback(radarDrawRef.current);
+    }
 
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  const handleRegisterRadarDraw = useCallback(
+    (drawFn: ((snapshot: RadarSnapshot) => void) | null) => {
+      radarDrawRef.current = drawFn;
+      engineRef.current?.setRadarDrawCallback(drawFn);
+    },
+    [],
+  );
 
   const handleStart = useCallback((mode: GameMode) => {
     engineRef.current?.startGame(mode);
@@ -164,14 +190,61 @@ export default function App() {
     engineRef.current?.exitCrafting();
   }, []);
 
+  const accuracyPct =
+    hud.shotsFired > 0 ? Math.round((hud.shotsHit / hud.shotsFired) * 100) : 0;
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0d1216]">
       {/* Isolated WebGL canvas mount — never re-rendered by React HUD updates */}
       <div ref={canvasMountRef} className="w-full h-full" />
 
+      {/* GLOBAL TOP-CENTER TELEMETRY BAR (Off by default; toggled in Settings) */}
+      {hud.settings.showTelemetry && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none select-none px-3 py-1 bg-[rgba(6,10,14,0.82)] border border-cyan-400/35 font-mono-num text-[11px] text-white/90 flex items-center gap-2.5 whitespace-nowrap shadow-lg">
+          <span>
+            FPS{' '}
+            <strong
+              className={
+                hud.telemetry.fps >= 50
+                  ? 'text-emerald-300'
+                  : hud.telemetry.fps >= 30
+                    ? 'text-amber-300'
+                    : 'text-red-400'
+              }
+            >
+              {hud.telemetry.fps}
+            </strong>
+          </span>
+          <span className="text-white/25">|</span>
+          <span className="text-white/75">{hud.telemetry.frameMs.toFixed(1)}ms</span>
+          <span className="text-white/25">|</span>
+          <span>
+            VEL <strong className="text-cyan-300">{hud.telemetry.speedMs.toFixed(1)}</strong> m/s
+          </span>
+          <span className="text-white/25">|</span>
+          <span className="text-white/75">
+            POS ({hud.telemetry.posX.toFixed(0)}, {hud.telemetry.posZ.toFixed(0)})
+          </span>
+          <span className="text-white/25">|</span>
+          <span>
+            PREC <strong className="text-amber-300">{accuracyPct}%</strong>
+          </span>
+          <span className="text-white/25">|</span>
+          <span className="text-white/65">
+            PROJ {hud.telemetry.activeDarts} · PART {hud.telemetry.activeParticles}
+          </span>
+          {hud.telemetry.isSoftwareGl && (
+            <>
+              <span className="text-white/25">|</span>
+              <span className="text-amber-300 font-bold">SW-GL</span>
+            </>
+          )}
+        </div>
+      )}
+
       <GameHUD
         hud={hud}
-        radar={radar}
+        onRegisterRadarDraw={handleRegisterRadarDraw}
         onToggleMute={handleToggleMute}
         onReturnToMenu={handleReturnToMenu}
         onSelectWeaponSlot={handleSelectWeaponSlot}

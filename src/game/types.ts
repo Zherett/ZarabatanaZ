@@ -140,7 +140,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     aimFov: 28,
     swayAmount: 0.0016,
     moveSwayMultiplier: 0.65,
-    aimSpeed: 5.8,
+    aimSpeed: 8.0,
     reloadTime: 1.45,
     dartSpeed: 88,
     gravityScale: 0.055,
@@ -311,12 +311,41 @@ export interface WeaponSlotItem {
 
 export type GamePhase =
   | 'menu'
+  | 'countdown'
   | 'playing'
   | 'crafting'
   | 'inventory'
   | 'paused'
   | 'victory'
   | 'out_of_ammo';
+
+export type TargetSize = 'large' | 'medium' | 'small';
+
+export interface TargetSizeSpec {
+  size: TargetSize;
+  label: string;
+  radiusScale: number;
+  scoreMult: number;
+}
+
+export const TARGET_SIZE_SPECS: Record<TargetSize, TargetSizeSpec> = {
+  large: { size: 'large', label: 'Grande', radiusScale: 1.0, scoreMult: 1.0 },
+  medium: { size: 'medium', label: 'Médio', radiusScale: 0.72, scoreMult: 1.45 },
+  small: { size: 'small', label: 'Pequeno', radiusScale: 0.48, scoreMult: 2.0 },
+};
+
+export type AimStyle = 'crosshair' | 'weapon_sight';
+
+export interface TelemetrySnapshot {
+  fps: number;
+  frameMs: number;
+  speedMs: number;
+  posX: number;
+  posZ: number;
+  activeDarts: number;
+  activeParticles: number;
+  isSoftwareGl: boolean;
+}
 
 export type WeaponPosture = 'idle' | 'aiming' | 'reloading' | 'refilling_holder';
 
@@ -326,6 +355,9 @@ export type SprintMode = 'hold' | 'toggle';
 
 export interface GameSettings {
   sprintMode: SprintMode;
+  keepSprintAfterSlide: boolean;
+  aimStyle: AimStyle;
+  showTelemetry: boolean;
   autoLootPaper: boolean;
   autoLootAttachments: boolean;
   autoLootDarts: boolean;
@@ -335,6 +367,9 @@ export interface GameSettings {
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   sprintMode: 'hold',
+  keepSprintAfterSlide: true,
+  aimStyle: 'crosshair',
+  showTelemetry: false,
   autoLootPaper: true,
   autoLootAttachments: true,
   autoLootDarts: true,
@@ -452,6 +487,10 @@ export interface GameHudState {
   aimProgress: number; // 0..1
   reloadProgress: number; // 0..1
   holderRefillProgress: number; // 0..1 when holding R to refill quiver/drum
+  countdownSeconds: number; // > 0 during 'countdown' phase (5s Time Attack, 3s Free Play)
+  sniperRangeMeters: number | null;
+  sniperKick: number; // 0..1 optical scope kick impulse
+  telemetry: TelemetrySnapshot;
   activeBoosts: ActiveBoostHud[];
   settings: GameSettings;
   score: number;

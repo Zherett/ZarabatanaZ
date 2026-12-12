@@ -45,6 +45,8 @@ import {
   RadarBlip,
   RadarSnapshot,
   ReloadSource,
+  TARGET_SIZE_SPECS,
+  TargetSize,
   WEAPON_SPECS,
   WeaponLevel,
   WeaponPosture,
@@ -91,6 +93,10 @@ function loadSavedSettings(): GameSettings {
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
       sprintMode: parsed.sprintMode === 'toggle' ? 'toggle' : 'hold',
+      keepSprintAfterSlide:
+        typeof parsed.keepSprintAfterSlide === 'boolean' ? parsed.keepSprintAfterSlide : true,
+      aimStyle: parsed.aimStyle === 'weapon_sight' ? 'weapon_sight' : 'crosshair',
+      showTelemetry: typeof parsed.showTelemetry === 'boolean' ? parsed.showTelemetry : false,
       autoLootPaper: typeof parsed.autoLootPaper === 'boolean' ? parsed.autoLootPaper : true,
       autoLootAttachments:
         typeof parsed.autoLootAttachments === 'boolean' ? parsed.autoLootAttachments : true,
@@ -112,7 +118,9 @@ interface FloatingTarget {
   baseX: number;
   baseY: number;
   baseZ: number;
+  baseRadius: number;
   radius: number;
+  sizeTier: TargetSize;
   moveAxis: 'none' | 'x' | 'z';
   moveAmp: number;
   moveSpeed: number;
@@ -185,6 +193,7 @@ interface ActivePickup {
 
 interface FlyingDart {
   mesh: THREE.Group;
+  originPos: THREE.Vector3;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   gravity: number;
@@ -298,14 +307,26 @@ export class GameEngine {
   private staminaRegenDelay = 0;
   private isSprinting = false;
   private sprintToggledOn = false;
+  private blockSprintUntilRelease = false;
   private isSliding = false;
   private slideTimer = 0;
-  private readonly slideDuration = 0.85;
+  private readonly slideDuration = 0.98;
   private slideCooldown = 0;
   private slideProgress = 0; // 0..1 smooth blend for crouch, tilt, hands & test leg sprite
   private slideDirX = 0;
   private slideDirZ = -1;
   private slideDustTimer = 0;
+  private currentSpeedMs = 0;
+
+  // Match start countdown, Sniper feel/rangefinder & live telemetry
+  private countdownTimer = 0;
+  private lastCountdownBeep = -1;
+  private sniperKick = 0;
+  private sniperPitchRecoil = 0;
+  private sniperRangeMeters: number | null = null;
+  private smoothedFps = 60;
+  private smoothedFrameMs = 16.7;
+  private radarDrawCallback: ((snapshot: RadarSnapshot) => void) | null = null;
 
   // Player preferences & chest-exclusive temporary boosts
   private settings: GameSettings = loadSavedSettings();
@@ -668,11 +689,16 @@ export class GameEngine {
     this.staminaRegenDelay = 0;
     this.isSprinting = false;
     this.sprintToggledOn = false;
+    this.blockSprintUntilRelease = false;
     this.isSliding = false;
     this.slideTimer = 0;
     this.slideCooldown = 0;
     this.slideProgress = 0;
     this.slideDustTimer = 0;
+    this.currentSpeedMs = 0;
+    this.sniperKick = 0;
+    this.sniperPitchRecoil = 0;
+    this.sniperRangeMeters = null;
     this.boostTimers = { stamina: 0, combat: 0, craft: 0 };
     this.reloadKeyDown = false;
     this.reloadKeyHoldTime = 0;
@@ -741,7 +767,20 @@ export class GameEngine {
     });
 
     const targetDefs = mode === 'free_play' ? FREE_TARGET_SPAWNS : TARGET_SPAWNS;
+    // Balanced shuffled distribution of all 3 dynamic target sizes across the map!
+    const sizePool: TargetSize[] = targetDefs.map((_, i) =>
+      i % 3 === 0 ? 'large' : i % 3 === 1 ? 'medium' : 'small',
+    );
+    for (let i = sizePool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = sizePool[i];
+      sizePool[i] = sizePool[j];
+      sizePool[j] = tmp;
+    }
+
     targetDefs.forEach((def, idx) => {
+      const sizeTier = sizePool[idx];
+      const sizeScale = TARGET_SIZE_SPECS[sizeTier].radiusScale;
       const cell = cellToWorld(def.col, def.row);
       let tx = cell.x;
       let tz = cell.z;
@@ -764,6 +803,7 @@ export class GameEngine {
 
       const group = new THREE.Group();
       group.position.set(tx, def.height, tz);
+      group.scale.setScalar(sizeScale);
       if (def.wallMount) {
         group.rotation.y = fixedYaw;
       }
@@ -812,7 +852,9 @@ export class GameEngine {
         baseX: tx,
         baseY: def.height,
         baseZ: tz,
-        radius: def.radius,
+        baseRadius: def.radius,
+        radius: def.radius * sizeScale,
+        sizeTier,
         moveAxis: def.moveAxis,
         moveAmp: def.moveAmp,
         moveSpeed: def.moveSpeed,
@@ -956,24 +998,35 @@ export class GameEngine {
 
   // --- Public UI Controls ---
 
-  public startGame(mode?: GameMode) {
-    this.sound.unlock();
-    const targetMode = mode ?? this.gameMode;
+  /** Registers an imperative high-FPS canvas renderer for the minimap (bypasses React state completely!) */
+  public setRadarDrawCallback(fn: ((snapshot: RadarSnapshot) => void) | null) {
+    this.radarDrawCallback = fn;
+    if (fn) {
+      this.emitRadar();
+    }
+  }
+
+  private beginMatchCountdown(targetMode: GameMode) {
     this.resetWorldEntities(targetMode);
     this.camera.fov = 75;
     this.camera.updateProjectionMatrix();
-    this.phase = 'playing';
+    this.camera.position.set(this.playerPos.x, this.eyeHeight, this.playerPos.z);
+    this.camera.rotation.set(0, this.playerYaw, 0, 'YXZ');
+    this.phase = 'countdown';
+    this.countdownTimer = targetMode === 'time_attack' ? 5.0 : 3.0;
+    this.lastCountdownBeep = Math.ceil(this.countdownTimer);
     this.lastCursorX = null;
     this.lastCursorY = null;
+    this.sound.playCountdownTick(false);
     this.requestPointerLock();
-    this.showToast(
-      targetMode === 'free_play'
-        ? 'Modo Livre iniciado! Explore o pátio de tijolos, estoure balões e crie dardos.'
-        : 'Modo Tempo iniciado! Destrua os 15 alvos no menor tempo e abra baús pelo mapa.',
-      'cyan',
-    );
     this.emitHud();
     this.emitRadar();
+  }
+
+  public startGame(mode?: GameMode) {
+    this.sound.unlock();
+    const targetMode = mode ?? this.gameMode;
+    this.beginMatchCountdown(targetMode);
   }
 
   public resumeGame() {
@@ -989,17 +1042,7 @@ export class GameEngine {
 
   public restartGame() {
     this.sound.unlock();
-    this.resetWorldEntities(this.gameMode);
-    this.camera.fov = 75;
-    this.camera.updateProjectionMatrix();
-    this.phase = 'playing';
-    this.requestPointerLock();
-    this.showToast(
-      this.gameMode === 'free_play' ? 'Pátio de treino reiniciado!' : 'Labirinto reiniciado — Boa caçada!',
-      'cyan',
-    );
-    this.emitHud();
-    this.emitRadar();
+    this.beginMatchCountdown(this.gameMode);
   }
 
   public returnToMenu() {
@@ -1407,6 +1450,9 @@ export class GameEngine {
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      this.blockSprintUntilRelease = false;
+    }
     if (e.code === 'KeyR') {
       if (this.phase === 'playing' && this.reloadKeyDown && !this.reloadKeyHandled) {
         // Quick tap on R -> reload weapon chamber (prioritizing side holder!)
@@ -1665,6 +1711,12 @@ export class GameEngine {
     this.shotsFired += 1;
     this.recoilKick = 1.0;
 
+    if (spec.hasScope) {
+      // Tactile optical scope kick + gentle vertical camera punch on 70cm Sniper!
+      this.sniperKick = 1.0;
+      this.sniperPitchRecoil = 0.022;
+    }
+
     const barrelOffsetX = spec.isDoubleBarrel
       ? this.doubleBarrelIndex === 0
         ? -0.0122
@@ -1689,16 +1741,20 @@ export class GameEngine {
     this.spawnBlowParticles(muzzleWorld, _forward, 10, 1.0);
     this.spawnBlowParticles(breechWorld, _forward, 5, 0.55);
 
-    const swayError = spec.swayAmount * 0.4;
+    const isPrecisionSight =
+      (spec.hasScope && this.aimProgress > 0.62) ||
+      (this.settings.aimStyle === 'weapon_sight' && this.aimProgress > 0.65);
+    const swayError = isPrecisionSight ? spec.swayAmount * 0.08 : spec.swayAmount * 0.4;
     const launchDir = _forward.clone();
     launchDir.x += Math.sin(this.swayTime * 1.9) * swayError;
     launchDir.y += Math.cos(this.swayTime * 2.3) * swayError;
     launchDir.normalize();
 
+    // Zero vertical parallax when using Sniper Scope or Weapon Iron Sights!
     const startPos = this.camera.position
       .clone()
       .addScaledVector(launchDir, 0.58)
-      .add(new THREE.Vector3(0, -0.035, 0));
+      .add(new THREE.Vector3(0, isPrecisionSight ? -0.004 : -0.032, 0));
 
     const dartMesh = createPaperDartMesh(this.weaponMats, 1.35);
     dartMesh.position.copy(startPos);
@@ -1710,6 +1766,7 @@ export class GameEngine {
     const bocal = MOUTHPIECE_SPECS[active.mouthpieceLevel];
     this.flyingDarts.push({
       mesh: dartMesh,
+      originPos: this.camera.position.clone(),
       pos: startPos,
       vel: launchDir.multiplyScalar(spec.dartSpeed * bocal.speedMult),
       gravity: 9.81 * spec.gravityScale * bocal.gravityMult,
@@ -1909,9 +1966,34 @@ export class GameEngine {
     chest.revealDuration = 2.9;
   }
 
+  private pickRandomBoostKind(): BoostKind {
+    const pool: BoostKind[] = this.isCraftingEnabled()
+      ? ['stamina', 'combat', 'craft']
+      : ['stamina', 'combat'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  private spawnBoostPickup(x: number, z: number, popFromX?: number, popFromZ?: number): BoostKind {
+    const kind = this.pickRandomBoostKind();
+    const bSpec = BOOST_SPECS[kind];
+    const visualKind: PickupVisualKind =
+      kind === 'stamina'
+        ? 'boost_stamina'
+        : kind === 'combat'
+          ? 'boost_combat'
+          : 'boost_craft';
+    const mins = Math.round(bSpec.durationSeconds / 60);
+    this.spawnDynamicPickup(visualKind, x, z, {
+      label: `${bSpec.name} (${mins} min)`,
+      popFromX,
+      popFromZ,
+    });
+    return kind;
+  }
+
   /**
    * Opens a hollow supply chest: animates lid, reveals the 3D loot rising out of the cavity,
-   * and grants or drops randomized rewards (Bag upgrade, Ammo, Paper/Strips, Weapon, or Attachments).
+   * and grants or drops randomized rewards (Boosts 45%, Bag, Ammo, Paper/Strips, Weapon, or Attachments).
    */
   private openSupplyChest(chest: ActiveChest) {
     if (chest.opened) return;
@@ -1940,12 +2022,9 @@ export class GameEngine {
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
-    if (roll < 0.24) {
-      // Loot Type 0: Chest-Exclusive Temporary Boost! (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
-      const boostPool: BoostKind[] = this.isCraftingEnabled()
-        ? ['stamina', 'combat', 'craft']
-        : ['stamina', 'combat'];
-      const chosen = boostPool[Math.floor(Math.random() * boostPool.length)];
+    if (roll < 0.45) {
+      // Loot Type 0 (45% highest rate!): Temporary Boost (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
+      const chosen = this.pickRandomBoostKind();
       this.grantBoost(chosen);
       const bSpec = BOOST_SPECS[chosen];
       const visualKind: PickupVisualKind =
@@ -1957,7 +2036,7 @@ export class GameEngine {
       this.spawnChestReveal(chest, visualKind);
       const mins = Math.round(bSpec.durationSeconds / 60);
       this.showToast(`Baú aberto! ${bSpec.name} ativado (${mins} min)!`, 'cyan');
-    } else if (this.bagLevel < 3 && roll < 0.36) {
+    } else if (this.bagLevel < 3 && roll < 0.56) {
       // Loot Type A: Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       const bSpec = BAG_SPECS[this.bagLevel];
@@ -1966,7 +2045,7 @@ export class GameEngine {
         `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
       );
-    } else if (roll < 0.62) {
+    } else if (roll < 0.74) {
       // Loot Type B: Ammo bundle (+3 or +4 darts)
       const amount = 3 + Math.floor(Math.random() * 2);
       const res = this.addDartsToPlayer(amount);
@@ -1996,7 +2075,7 @@ export class GameEngine {
         });
         this.showToast(`Baú aberto! +${amount} Dardos deixados à frente (bolsa cheia)`, 'gold');
       }
-    } else if (this.isCraftingEnabled() && roll < 0.72) {
+    } else if (this.isCraftingEnabled() && roll < 0.81) {
       // Loot Type C (Modo Livre): Paper sheet or cut paper strips
       const giveSheet = Math.random() < 0.5;
       if (giveSheet) {
@@ -2033,7 +2112,7 @@ export class GameEngine {
           this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
         }
       }
-    } else if (roll < 0.86) {
+    } else if (roll < 0.91) {
       // Loot Type D: Weapon (Levels 2..6) popping right out of the hollow chest
       const candidates: WeaponLevel[] = [2, 3, 4, 5, 6];
       const lvl = candidates[Math.floor(Math.random() * candidates.length)];
@@ -2344,6 +2423,20 @@ export class GameEngine {
       }
       this.sound.playPaperRustle();
       this.showToast(`+${added} Tiras de Papel (${this.paperStrips}/${maxStrips})`, 'gold');
+    } else if (
+      p.kind === 'boost_stamina' ||
+      p.kind === 'boost_combat' ||
+      p.kind === 'boost_craft'
+    ) {
+      const bKind: BoostKind =
+        p.kind === 'boost_stamina' ? 'stamina' : p.kind === 'boost_combat' ? 'combat' : 'craft';
+      p.collected = true;
+      p.group.visible = false;
+      this.grantBoost(bKind);
+      const bSpec = BOOST_SPECS[bKind];
+      const mins = Math.round(bSpec.durationSeconds / 60);
+      this.sound.playPickup('quiver');
+      this.showToast(`${bSpec.name} ativado (${mins} min)!`, 'cyan');
     } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
       if (p.mouthpieceLevel === active.mouthpieceLevel) {
         this.showHint(`Esta arma já está equipada com ${MOUTHPIECE_SPECS[p.mouthpieceLevel].shortName}.`, 1.5);
@@ -2393,7 +2486,7 @@ export class GameEngine {
     if (this.phase !== 'playing') return;
     if (this.isSliding || this.slideCooldown > 0) return;
     if (!this.isGrounded || !this.isSprinting) return;
-    if (this.staminaExhausted || this.stamina < 18) return;
+    if (this.staminaExhausted || this.stamina < 12) return;
 
     // Lock slide direction from current WASD movement vector (or forward facing fallback)
     let moveZ = 0;
@@ -2423,12 +2516,11 @@ export class GameEngine {
     this.isSliding = true;
     this.slideTimer = 0;
     this.slideDustTimer = 0;
-    this.aimToggle = false;
 
-    // Initial extra stamina burst cost for sliding on top of sprint (reduced by -45% with Stamina Boost!)
+    // Lighter initial slide stamina cost (-6 base; -45% with Stamina Boost) so chaining slides feels fluid!
     const staminaCostMult = this.hasBoost('stamina') ? 0.55 : 1.0;
-    this.stamina = Math.max(0, this.stamina - 10 * staminaCostMult);
-    this.staminaRegenDelay = 0.55;
+    this.stamina = Math.max(0, this.stamina - 6 * staminaCostMult);
+    this.staminaRegenDelay = 0.42;
     if (this.stamina <= 0.1) {
       this.stamina = 0;
       this.staminaExhausted = true;
@@ -2496,29 +2588,43 @@ export class GameEngine {
     const staminaRegenMult = this.hasBoost('stamina') ? 1.35 : 1.0;
 
     let speedNorm = 0;
+    let measuredSpeed = 0;
 
     if (this.isSliding) {
       this.isSprinting = false;
-      this.sprintToggledOn = false;
       this.slideTimer += dt;
       this.slideDustTimer += dt;
 
-      // Extra continuous stamina consumption during slide (reduced by Stamina Boost!)
-      this.stamina = Math.max(0, this.stamina - 38 * staminaDrainMult * dt);
-      this.staminaRegenDelay = 0.52;
+      // Lighter continuous stamina drain during slide (18/s base, -45% with Stamina Boost)
+      this.stamina = Math.max(0, this.stamina - 18 * staminaDrainMult * dt);
+      this.staminaRegenDelay = 0.42;
+
+      const finishSlide = (hitWall: boolean, exhausted: boolean) => {
+        this.isSliding = false;
+        this.slideCooldown = 0.24;
+        if (exhausted || hitWall || !this.settings.keepSprintAfterSlide) {
+          this.sprintToggledOn = false;
+          if (!this.settings.keepSprintAfterSlide && shiftHeld) {
+            this.blockSprintUntilRelease = true;
+          }
+        } else if (moving && !aiming) {
+          // Keep sprint flowing smoothly right out of the slide!
+          if (this.settings.sprintMode === 'toggle') {
+            this.sprintToggledOn = true;
+          }
+        }
+      };
 
       if (this.stamina <= 0.1) {
         this.stamina = 0;
         this.staminaExhausted = true;
-        this.isSliding = false;
-        this.slideCooldown = 0.28;
+        finishSlide(false, true);
       } else if (this.slideTimer >= this.slideDuration || !this.isGrounded) {
-        this.isSliding = false;
-        this.slideCooldown = 0.28;
+        finishSlide(false, false);
       } else {
         const u = Math.min(1, this.slideTimer / this.slideDuration);
-        // Fast initial slide burst (8.5 m/s) decelerating smoothly across the floor down to 3.0 m/s
-        const slideSpeed = THREE.MathUtils.lerp(8.5, 3.0, Math.pow(u, 0.85));
+        // Longer, punchier slide burst (9.6 m/s -> 3.4 m/s across 0.98s!)
+        const slideSpeed = THREE.MathUtils.lerp(9.6, 3.4, Math.pow(u, 0.82));
 
         // Subtle lateral steer allowance while sliding
         const sinY = Math.sin(this.playerYaw);
@@ -2544,6 +2650,7 @@ export class GameEngine {
         this.playerPos.x = resolved.x;
         this.playerPos.z = resolved.z;
 
+        measuredSpeed = actualMoved / Math.max(0.001, dt);
         speedNorm = slideSpeed / 5.2;
 
         if (this.slideDustTimer >= 0.075) {
@@ -2553,8 +2660,7 @@ export class GameEngine {
 
         // Stop slide early if slamming directly into a wall
         if (actualMoved < slideSpeed * dt * 0.22) {
-          this.isSliding = false;
-          this.slideCooldown = 0.28;
+          finishSlide(true, false);
         }
       }
     } else {
@@ -2562,13 +2668,17 @@ export class GameEngine {
       if (this.settings.sprintMode === 'toggle' && (!moving || aiming || this.staminaExhausted || this.stamina <= 0)) {
         this.sprintToggledOn = false;
       }
-      const wantSprint = this.settings.sprintMode === 'toggle' ? this.sprintToggledOn : shiftHeld;
+      const wantSprint =
+        this.settings.sprintMode === 'toggle'
+          ? this.sprintToggledOn
+          : shiftHeld && !this.blockSprintUntilRelease;
       const canSprint = moving && wantSprint && !aiming && !this.staminaExhausted && this.stamina > 0;
       this.isSprinting = canSprint;
 
       if (canSprint) {
-        this.stamina = Math.max(0, this.stamina - 24 * staminaDrainMult * dt);
-        this.staminaRegenDelay = 0.42;
+        // Reduced sprint stamina drain (15/s base; -45% with Stamina Boost!)
+        this.stamina = Math.max(0, this.stamina - 15 * staminaDrainMult * dt);
+        this.staminaRegenDelay = 0.36;
         if (this.stamina <= 0.1) {
           this.stamina = 0;
           this.staminaExhausted = true;
@@ -2579,9 +2689,9 @@ export class GameEngine {
         if (this.staminaRegenDelay > 0) {
           this.staminaRegenDelay = Math.max(0, this.staminaRegenDelay - dt);
         } else if (this.stamina < 100) {
-          // Snappy stamina recovery (+35% faster with Stamina Boost!)
-          this.stamina = Math.min(100, this.stamina + 24 * staminaRegenMult * dt);
-          if (this.staminaExhausted && this.stamina >= 24) {
+          // Brisk stamina recovery (26/s base; +35% faster with Stamina Boost!)
+          this.stamina = Math.min(100, this.stamina + 26 * staminaRegenMult * dt);
+          if (this.staminaExhausted && this.stamina >= 20) {
             this.staminaExhausted = false;
           }
         }
@@ -2592,8 +2702,8 @@ export class GameEngine {
         moveX /= len;
         moveZ /= len;
 
-        const walkSpeed = THREE.MathUtils.lerp(3.55, 2.25, this.aimProgress);
-        const currentSpeed = this.isSprinting ? 6.35 : walkSpeed;
+        const walkSpeed = THREE.MathUtils.lerp(3.65, 2.3, this.aimProgress);
+        const currentSpeed = this.isSprinting ? 7.35 : walkSpeed;
         const sinY = Math.sin(this.playerYaw);
         const cosY = Math.cos(this.playerYaw);
 
@@ -2609,6 +2719,7 @@ export class GameEngine {
         const actualMoved = Math.hypot(resolved.x - this.playerPos.x, resolved.z - this.playerPos.z);
         this.playerPos.x = resolved.x;
         this.playerPos.z = resolved.z;
+        measuredSpeed = actualMoved / Math.max(0.001, dt);
 
         // In Toggle Sprint mode, bumping head-on into a wall stops the auto-sprint cleanly
         if (
@@ -2622,7 +2733,7 @@ export class GameEngine {
 
         speedNorm = currentSpeed / 5.2;
         if (this.isGrounded) {
-          const bobRate = this.isSprinting ? 12.6 : this.aimProgress > 0.5 ? 5.6 : 7.6;
+          const bobRate = this.isSprinting ? 13.4 : this.aimProgress > 0.5 ? 5.6 : 7.6;
           this.walkBobTime += dt * bobRate;
 
           const curSin = Math.sin(this.walkBobTime);
@@ -2640,6 +2751,12 @@ export class GameEngine {
         );
       }
     }
+
+    this.currentSpeedMs = measuredSpeed;
+
+    // Smooth decay of tactile Sniper pitch punch & optical kick
+    this.sniperKick = THREE.MathUtils.damp(this.sniperKick, 0, 12, dt);
+    this.sniperPitchRecoil = THREE.MathUtils.damp(this.sniperPitchRecoil, 0, 11, dt);
 
     // Smooth crouch/slide camera & visual transition (0 = standing, 1 = full slide)
     this.slideProgress = THREE.MathUtils.damp(
@@ -2672,14 +2789,19 @@ export class GameEngine {
     const slideRumble = this.isSliding ? Math.sin(this.slideTimer * 36) * 0.008 : 0;
     const headBobY = this.isSliding ? slideRumble : Math.sin(this.walkBobTime * 2) * bobAmp;
     const slideEyeDrop = this.slideProgress * 0.76; // 1.68m -> 0.92m low slide camera!
-    const camRoll = this.slideProgress * 0.075; // Subtle ~4.3 deg side lean
+    const camRoll = this.slideProgress * 0.075 * (1 - this.aimProgress * 0.65);
 
     this.camera.position.set(
       this.playerPos.x,
       this.eyeHeight - slideEyeDrop + this.playerY + headBobY,
       this.playerPos.z,
     );
-    this.camera.rotation.set(this.playerPitch, this.playerYaw, camRoll, 'YXZ');
+    this.camera.rotation.set(
+      THREE.MathUtils.clamp(this.playerPitch + this.sniperPitchRecoil, -Math.PI / 2.25, Math.PI / 2.25),
+      this.playerYaw,
+      camRoll,
+      'YXZ',
+    );
 
     return speedNorm;
   }
@@ -2942,24 +3064,29 @@ export class GameEngine {
       }
     } else {
       this.reloadDartMesh.visible = false;
-      if (this.slideProgress > 0.005) {
-        // Right hand stays fixed on weapon; left hand releases weapon EXCEPT on Sniper (hasScope)
-        this.hands.applySlidePose(this.slideProgress, spec.hasScope);
+      const slideHandBlend = this.slideProgress * Math.max(0, 1 - this.aimProgress * 1.45);
+      if (slideHandBlend > 0.005) {
+        // Right hand stays fixed on weapon; left hand releases weapon EXCEPT on Sniper or when aiming during slide!
+        this.hands.applySlidePose(slideHandBlend, spec.hasScope);
       } else {
         this.hands.resetToRestPose();
       }
-      const wantAim = !this.isSliding && (this.rightMouseDown || this.aimToggle);
+      // Allow aiming during slide (with reduced ADS speed below!)
+      const wantAim = this.rightMouseDown || this.aimToggle;
       this.posture = wantAim ? 'aiming' : 'idle';
     }
 
     const combatBoostAdsMult = this.hasBoost('combat') ? 1.35 : 1.0;
-    const effectiveAimSpeed = spec.aimSpeed * holderSpec.aimSpeedMult * combatBoostAdsMult;
+    // Reduced aim-down-sights speed while sliding (-55%)
+    const slideAimMult = this.isSliding ? 0.45 : 1.0;
+    const effectiveAimSpeed = spec.aimSpeed * holderSpec.aimSpeedMult * combatBoostAdsMult * slideAimMult;
     const targetAim = this.posture === 'aiming' ? 1 : 0;
     this.aimProgress = THREE.MathUtils.damp(this.aimProgress, targetAim, effectiveAimSpeed, dt);
 
-    // Smooth FOV zoom transition (with dynamic sprint & slide FOV boost!)
+    // Smooth FOV zoom transition (with dynamic sprint, slide & sniper optical kick!)
     const motionFovBonus = Math.max(this.isSprinting ? 4.5 : 0, this.slideProgress * 8.0);
-    const targetFov = THREE.MathUtils.lerp(75 + motionFovBonus, spec.aimFov, this.aimProgress);
+    const sniperKickFov = spec.hasScope ? this.sniperKick * 3.8 : 0;
+    const targetFov = THREE.MathUtils.lerp(75 + motionFovBonus, spec.aimFov + sniperKickFov, this.aimProgress);
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 14, dt);
       this.camera.updateProjectionMatrix();
@@ -2974,14 +3101,23 @@ export class GameEngine {
     const idleRotY = 0.28;
     const idleRotZ = -0.14;
 
+    // Weapon Sight ("Mira da Arma" / Iron Sights) aligns physical sight/barrel dead-center with camera!
+    const useIronSights = this.settings.aimStyle === 'weapon_sight' && !spec.hasScope;
     const aimX = 0.0;
-    const aimY = spec.hasScope ? -0.072 : -0.056;
-    const aimZ = spec.hasScope ? -0.045 : -0.02;
+    const aimY = spec.hasScope
+      ? -0.068
+      : useIronSights
+        ? spec.hasFrontSight
+          ? -0.0215
+          : -0.0185
+        : -0.056;
+    const aimZ = spec.hasScope ? -0.042 : useIronSights ? -0.014 : -0.02;
+    const aimRotX = useIronSights ? (spec.hasFrontSight ? 0.006 : 0.01) : 0;
 
     let px = THREE.MathUtils.lerp(idleX, aimX, this.aimProgress);
     let py = THREE.MathUtils.lerp(idleY, aimY, this.aimProgress);
     let pz = THREE.MathUtils.lerp(idleZ, aimZ, this.aimProgress);
-    let rx = THREE.MathUtils.lerp(idleRotX, 0, this.aimProgress);
+    let rx = THREE.MathUtils.lerp(idleRotX, aimRotX, this.aimProgress);
     let ry = THREE.MathUtils.lerp(idleRotY, 0, this.aimProgress);
     let rz = THREE.MathUtils.lerp(idleRotZ, 0, this.aimProgress);
 
@@ -3014,12 +3150,23 @@ export class GameEngine {
     }
 
     if (this.currentWeaponGroup) {
-      const hideForScope = spec.hasScope && this.aimProgress > 0.86 && this.posture !== 'reloading';
+      const hideForScope =
+        spec.hasScope &&
+        this.aimProgress > 0.78 &&
+        this.posture !== 'reloading' &&
+        this.posture !== 'refilling_holder';
       this.currentWeaponGroup.visible = !hideForScope;
       this.hands.group.visible = !hideForScope;
     }
 
-    const swayMult = 1 + moveSpeedNorm * spec.moveSwayMultiplier;
+    // Live Sniper Rangefinder (computes distance to target/balloon/wall under reticle)
+    if (spec.hasScope && this.aimProgress > 0.58) {
+      this.sniperRangeMeters = this.computeSniperRangeMeters();
+    } else {
+      this.sniperRangeMeters = null;
+    }
+
+    const swayMult = (1 + moveSpeedNorm * spec.moveSwayMultiplier) * (useIronSights ? 0.55 : 1.0);
     const swayX = Math.sin(this.swayTime * 1.85) * spec.swayAmount * swayMult;
     const swayY = Math.cos(this.swayTime * 2.4) * spec.swayAmount * 0.8 * swayMult;
 
@@ -3031,24 +3178,87 @@ export class GameEngine {
     this.weaponPivot.rotation.set(rx + kickRotX, ry + swayX * 0.6, rz);
   }
 
+  /** Fast analytical rangefinder along camera forward ray for the Sniper optical scope */
+  private computeSniperRangeMeters(): number | null {
+    this.camera.getWorldDirection(_forward);
+    const ox = this.camera.position.x;
+    const oy = this.camera.position.y;
+    const oz = this.camera.position.z;
+    const dx = _forward.x;
+    const dy = _forward.y;
+    const dz = _forward.z;
+
+    let bestDist = 65;
+    let found = false;
+
+    // 1. Check distance to alive targets
+    for (const t of this.targets) {
+      if (t.state !== 'alive') continue;
+      const vx = t.group.position.x - ox;
+      const vy = t.group.position.y - oy;
+      const vz = t.group.position.z - oz;
+      const proj = vx * dx + vy * dy + vz * dz;
+      if (proj <= 0.5 || proj >= bestDist) continue;
+      const perpSq = vx * vx + vy * vy + vz * vz - proj * proj;
+      if (perpSq <= (t.radius + 0.12) * (t.radius + 0.12)) {
+        bestDist = proj;
+        found = true;
+      }
+    }
+
+    // 2. Check distance to alive balloons
+    for (const b of this.balloons) {
+      if (b.state !== 'alive') continue;
+      const vx = b.group.position.x - ox;
+      const vy = b.group.position.y - oy;
+      const vz = b.group.position.z - oz;
+      const proj = vx * dx + vy * dy + vz * dz;
+      if (proj <= 0.5 || proj >= bestDist) continue;
+      const perpSq = vx * vx + vy * vy + vz * vz - proj * proj;
+      if (perpSq <= (b.radius + 0.12) * (b.radius + 0.12)) {
+        bestDist = proj;
+        found = true;
+      }
+    }
+
+    // 3. March against walls/floor up to bestDist
+    const grid = this.getCurrentGrid();
+    for (let d = 1.0; d < bestDist; d += 0.45) {
+      const px = ox + dx * d;
+      const py = oy + dy * d;
+      const pz = oz + dz * d;
+      if (py <= 0.05 || isPointInsideWall(px, py, pz, grid)) {
+        return d;
+      }
+    }
+
+    return found ? bestDist : null;
+  }
+
   private updateTargets(dt: number, elapsed: number) {
     const dartDropChance = this.gameMode === 'time_attack' ? 0.30 : 0.25;
 
     for (const t of this.targets) {
       if (t.state === 'destroyed') {
-        // In Modo Livre, destroyed targets respawn after TARGET_RESPAWN_SECONDS once the player moves away!
+        // In Modo Livre, destroyed targets respawn in a DIFFERENT size tier once the player moves away!
         if (this.gameMode === 'free_play') {
           if (t.respawnTimer > 0) {
             t.respawnTimer -= dt;
           } else {
             const distToPlayer = Math.hypot(this.playerPos.x - t.baseX, this.playerPos.z - t.baseZ);
             if (distToPlayer > 11.0) {
-              // Remove any previously stuck darts & bring target smoothly back!
               t.stuckDarts.forEach((sd) => t.group.remove(sd));
               t.stuckDarts = [];
+              const otherSizes = (['large', 'medium', 'small'] as TargetSize[]).filter(
+                (s) => s !== t.sizeTier,
+              );
+              const nextSize = otherSizes[Math.floor(Math.random() * otherSizes.length)];
+              const nextScale = TARGET_SIZE_SPECS[nextSize].radiusScale;
+              t.sizeTier = nextSize;
+              t.radius = t.baseRadius * nextScale;
               t.state = 'alive';
               t.group.visible = true;
-              t.group.scale.setScalar(1);
+              t.group.scale.setScalar(nextScale);
               t.discMat.emissiveIntensity = 0;
               t.group.position.set(t.baseX, t.baseY, t.baseZ);
               if (t.wallMount) t.group.rotation.y = t.fixedYaw;
@@ -3085,8 +3295,9 @@ export class GameEngine {
         const flash = Math.max(0, 1 - t.hitTimer * 3.0);
         t.discMat.emissive.setHex(0xffe082);
         t.discMat.emissiveIntensity = flash * 1.4;
+        const sizeScale = TARGET_SIZE_SPECS[t.sizeTier].radiusScale;
         const shrink = t.hitTimer > 0.24 ? Math.max(0.01, 1 - (t.hitTimer - 0.24) / 0.14) : 1;
-        t.group.scale.setScalar(shrink);
+        t.group.scale.setScalar(shrink * sizeScale);
 
         if (t.hitTimer >= 0.38) {
           t.state = 'destroyed';
@@ -3097,6 +3308,17 @@ export class GameEngine {
 
           if (Math.random() < dartDropChance) {
             this.spawnTargetDartDrop(t.group.position.x, t.group.position.y, t.group.position.z);
+          }
+
+          // 12% chance for normal targets to drop a glowing 3D Boost canister on the floor!
+          if (Math.random() < 0.12) {
+            const dropPos = resolveMazeCollision(
+              t.group.position.x,
+              t.group.position.z,
+              0.42,
+              this.getCurrentGrid(),
+            );
+            this.spawnBoostPickup(dropPos.x, dropPos.z, t.group.position.x, t.group.position.z);
           }
 
           if (this.gameMode === 'time_attack') {
@@ -3389,7 +3611,11 @@ export class GameEngine {
   private handleBalloonPop(balloon: RoamingBalloon, dart: FlyingDart) {
     this.shotsHit += 1;
     this.targetsDestroyedCount += 1;
-    this.score += 75;
+    const shotDist = dart.originPos.distanceTo(balloon.group.position);
+    const distMult =
+      shotDist < 8 ? Math.max(0.6, shotDist / 8) : Math.min(2.6, 1.0 + (shotDist - 8) * 0.07);
+    const points = Math.max(25, Math.round(75 * distMult));
+    this.score += points;
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.28;
     this.sound.playBalloonPop();
@@ -3402,6 +3628,20 @@ export class GameEngine {
 
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
+
+    // Independent 28% chance for popped balloons to drop a glowing 3D Boost canister!
+    let boostDropName: string | null = null;
+    if (Math.random() < 0.28) {
+      const bAngle = Math.random() * Math.PI * 2;
+      const bSpot = resolveMazeCollision(
+        balloon.x + Math.cos(bAngle) * 0.72,
+        balloon.z + Math.sin(bAngle) * 0.72,
+        0.38,
+        this.getCurrentGrid(),
+      );
+      const bKind = this.spawnBoostPickup(bSpot.x, bSpot.z, balloon.x, balloon.z);
+      boostDropName = BOOST_SPECS[bKind].shortName;
+    }
 
     // Additional chance to drop bonus loot (paper strips, paper sheet, or an accessory/bag)
     const bonusRoll = Math.random();
@@ -3421,14 +3661,14 @@ export class GameEngine {
         popFromX: balloon.x,
         popFromZ: balloon.z,
       });
-      bonusLabel = '+2 Tiras no chão';
+      bonusLabel = '+2 Tiras';
     } else if (bonusRoll < 0.40) {
       this.spawnDynamicPickup('paper_sheet', bonusSpot.x, bonusSpot.z, {
         label: 'FOLHA DE PAPEL (+1)',
         popFromX: balloon.x,
         popFromZ: balloon.z,
       });
-      bonusLabel = '+1 Folha no chão';
+      bonusLabel = '+1 Folha';
     } else if (bonusRoll < 0.52) {
       const accRoll = Math.random();
       if (this.bagLevel < 3 && accRoll < 0.22) {
@@ -3437,21 +3677,21 @@ export class GameEngine {
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
-        bonusLabel = 'Bolsa no chão';
+        bonusLabel = 'Bolsa';
       } else if (accRoll < 0.48) {
         this.spawnDynamicPickup('quiver', bonusSpot.x, bonusSpot.z, {
           label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)',
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
-        bonusLabel = 'Porta-Dardos (+3) no chão';
+        bonusLabel = 'Porta-Dardos (+3)';
       } else if (accRoll < 0.74) {
         this.spawnDynamicPickup('drum', bonusSpot.x, bonusSpot.z, {
           label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
-        bonusLabel = 'Tambor (+6) no chão';
+        bonusLabel = 'Tambor (+6)';
       } else {
         const tiers: Exclude<MouthpieceLevel, 0>[] = [1, 2, 3];
         const tier = tiers[Math.floor(Math.random() * tiers.length)];
@@ -3461,14 +3701,15 @@ export class GameEngine {
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
-        bonusLabel = `${MOUTHPIECE_SPECS[tier].shortName} no chão`;
+        bonusLabel = MOUTHPIECE_SPECS[tier].shortName;
       }
     }
 
+    const extras = [boostDropName ? `Boost ${boostDropName}` : null, bonusLabel].filter(Boolean);
     this.showToast(
-      bonusLabel
-        ? `BALÃO ESTOURADO! +75 pts · Dardo + ${bonusLabel}!`
-        : 'BALÃO ESTOURADO! +75 pts · Dardo recuperável caiu!',
+      extras.length > 0
+        ? `BALÃO! +${points} pts (${shotDist.toFixed(1)}m) · Dardo + ${extras.join(' + ')}!`
+        : `BALÃO ESTOURADO! +${points} pts (${shotDist.toFixed(1)}m) · Dardo caiu!`,
       'gold',
     );
     this.emitHud();
@@ -3481,9 +3722,17 @@ export class GameEngine {
     radialDist: number,
   ) {
     this.shotsHit += 1;
-    const normR = radialDist / target.radius;
+    const normR = radialDist / Math.max(0.05, target.radius);
     const isBullseye = normR <= 0.32;
-    const points = isBullseye ? 100 : normR <= 0.65 ? 50 : 25;
+    const basePoints = isBullseye ? 100 : normR <= 0.65 ? 60 : 30;
+
+    // Dynamic Distance × Target Size scoring system!
+    const shotDist = dart.originPos.distanceTo(worldHitPoint);
+    const distMult =
+      shotDist < 8 ? Math.max(0.5, shotDist / 8) : Math.min(3.0, 1.0 + (shotDist - 8) * 0.08);
+    const sizeSpec = TARGET_SIZE_SPECS[target.sizeTier];
+    const points = Math.max(10, Math.round(basePoints * distMult * sizeSpec.scoreMult));
+
     this.score += points;
     if (isBullseye) this.bullseyes += 1;
 
@@ -3505,7 +3754,7 @@ export class GameEngine {
     target.spinSpeed = isBullseye ? 18 : 13;
 
     this.showToast(
-      isBullseye ? `NO CENTRO! +${points} pts` : `ALVO ATINGIDO! +${points} pts`,
+      `${isBullseye ? 'NO CENTRO!' : 'ALVO ATINGIDO!'} +${points} pts · ${sizeSpec.label} (${sizeSpec.scoreMult}x) · ${shotDist.toFixed(1)}m`,
       isBullseye ? 'gold' : 'default',
     );
     this.emitHud();
@@ -3669,6 +3918,17 @@ export class GameEngine {
               ? `[${keyLbl}]${this.settings.autoLootPaper ? ' ou passe por cima' : ''}: ${p.label}`
               : `Limite de tiras atingido (${this.paperStrips}/${this.getPaperStripsMax()})`;
           promptTone = this.paperStrips < this.getPaperStripsMax() ? 'item' : 'worse';
+        }
+      } else if (
+        p.kind === 'boost_stamina' ||
+        p.kind === 'boost_combat' ||
+        p.kind === 'boost_craft'
+      ) {
+        if (popSettled && dist <= 1.32) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt = `[${keyLbl}] ou passe por cima: ${p.label}`;
+          promptTone = 'better';
         }
       } else {
         if (
@@ -3969,6 +4229,19 @@ export class GameEngine {
         this.posture === 'refilling_holder'
           ? Math.min(1, this.holderRefillTimer / Math.max(0.15, this.holderRefillDuration))
           : 0,
+      countdownSeconds: this.phase === 'countdown' ? Math.max(0, this.countdownTimer) : 0,
+      sniperRangeMeters: this.sniperRangeMeters,
+      sniperKick: this.sniperKick,
+      telemetry: {
+        fps: Math.round(this.smoothedFps),
+        frameMs: Number(this.smoothedFrameMs.toFixed(1)),
+        speedMs: Number(this.currentSpeedMs.toFixed(1)),
+        posX: Number(this.playerPos.x.toFixed(1)),
+        posZ: Number(this.playerPos.z.toFixed(1)),
+        activeDarts: this.flyingDarts.length,
+        activeParticles: this.particles.length,
+        isSoftwareGl: this.isSoftwareGl,
+      },
       activeBoosts,
       settings: { ...this.settings },
       score: this.score,
@@ -4009,7 +4282,7 @@ export class GameEngine {
       }
     }
 
-    this.onRadarChange({
+    const snapshot: RadarSnapshot = {
       playerX: this.playerPos.x,
       playerZ: this.playerPos.z,
       playerYaw: this.playerYaw,
@@ -4018,7 +4291,12 @@ export class GameEngine {
       blips,
       areaLabel:
         this.gameMode === 'free_play' ? 'PÁTIO DE TIJOLOS · LIVRE' : 'LABIRINTO · MODO TEMPO',
-    });
+    };
+    if (this.radarDrawCallback) {
+      this.radarDrawCallback(snapshot);
+    } else {
+      this.onRadarChange(snapshot);
+    }
   }
 
   // --- Main Render Loop with Software-WebGL afterDraw Pacing ---
@@ -4044,8 +4322,14 @@ export class GameEngine {
     if (this.disposed) return;
 
     const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+    const rawDt = Math.max(0.0005, (now - this.lastFrameTime) / 1000);
+    const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.lastFrameTime = now;
+
+    // Smooth real-time telemetry (FPS & frame time in ms)
+    const instFps = Math.min(240, 1 / rawDt);
+    this.smoothedFps = this.smoothedFps * 0.9 + instFps * 0.1;
+    this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + rawDt * 1000 * 0.1;
 
     if (this.phase === 'menu') {
       this.menuOrbitTime += dt * 0.45;
@@ -4063,6 +4347,41 @@ export class GameEngine {
       this.weaponPivot.visible = false;
       this.craftingRig.group.visible = false;
       this.updateTargets(dt, now / 1000);
+    } else if (this.phase === 'countdown') {
+      this.menuDioramaGroup.visible = false;
+      this.weaponPivot.visible = true;
+      this.craftingRig.group.visible = false;
+      this.countdownTimer -= dt;
+      const secLeft = Math.ceil(this.countdownTimer);
+      if (secLeft > 0 && secLeft < this.lastCountdownBeep) {
+        this.lastCountdownBeep = secLeft;
+        this.sound.playCountdownTick(false);
+      }
+
+      this.updateWeaponStateMachine(dt, 0);
+      this.updateTargets(dt, now / 1000);
+      this.updateBalloons(dt, now / 1000);
+      this.updateChests(dt, now / 1000);
+      this.emitRadar();
+
+      if (this.countdownTimer <= 0) {
+        this.countdownTimer = 0;
+        this.phase = 'playing';
+        this.sound.playCountdownTick(true);
+        this.showToast(
+          this.gameMode === 'free_play'
+            ? 'VAI! Explore o pátio, estoure balões e crie dardos.'
+            : 'VAI! Destrua os 15 alvos — mais longe e menor = mais pontos!',
+          'cyan',
+        );
+        this.emitHud();
+      } else {
+        this.hudThrottle += dt;
+        if (this.hudThrottle >= 0.05) {
+          this.hudThrottle = 0;
+          this.emitHud();
+        }
+      }
     } else if (this.phase === 'crafting') {
       this.menuDioramaGroup.visible = false;
       this.weaponPivot.visible = false;
@@ -4120,11 +4439,8 @@ export class GameEngine {
         this.hudThrottle = 0;
         this.emitHud();
       }
-      this.radarThrottle += dt;
-      if (this.radarThrottle >= 0.065) {
-        this.radarThrottle = 0;
-        this.emitRadar();
-      }
+      // Direct high-FPS canvas minimap draw every frame (zero React re-renders!)
+      this.emitRadar();
     } else if (this.phase === 'inventory') {
       this.menuDioramaGroup.visible = false;
       this.weaponPivot.visible = true;
@@ -4136,8 +4452,22 @@ export class GameEngine {
           this.emitHud();
         }
       }
+      if (this.settings.showTelemetry) {
+        this.hudThrottle += dt;
+        if (this.hudThrottle >= 0.25) {
+          this.hudThrottle = 0;
+          this.emitHud();
+        }
+      }
     } else {
       this.menuDioramaGroup.visible = false;
+      if (this.settings.showTelemetry) {
+        this.hudThrottle += dt;
+        if (this.hudThrottle >= 0.25) {
+          this.hudThrottle = 0;
+          this.emitHud();
+        }
+      }
     }
 
     const w = this.container.clientWidth || window.innerWidth;

@@ -726,7 +726,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
     return () => window.removeEventListener('keydown', handleCapture, true);
   }, [capturingBind, onUpdateSettings]);
 
-  if (hud.phase === 'playing' || hud.phase === 'crafting') return null;
+  if (hud.phase === 'playing' || hud.phase === 'crafting' || hud.phase === 'countdown') return null;
 
   if (hud.phase === 'inventory') {
     return (
@@ -864,6 +864,85 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   {hud.settings.sprintMode === 'toggle'
                     ? 'Aperte Shift para correr até acabar estamina, parar ou bater na parede.'
                     : 'Segure Shift enquanto anda para correr.'}
+                </div>
+
+                {/* Keep sprint after sliding */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ keepSprintAfterSlide: !hud.settings.keepSprintAfterSlide })
+                  }
+                  className="mt-2.5 w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                >
+                  <span className="text-white/80 text-left">Manter corrida após deslizar</span>
+                  <span
+                    className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                      hud.settings.keepSprintAfterSlide
+                        ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                        : 'bg-white/10 border border-white/20 text-white/50'
+                    }`}
+                  >
+                    {hud.settings.keepSprintAfterSlide ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Aim Style (Standard Crosshair vs Weapon Iron Sights) */}
+              <div className="pt-3 border-t border-white/12">
+                <div className="text-xs text-white/80 mb-2">Estilo de mira</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ aimStyle: 'crosshair' })}
+                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                      hud.settings.aimStyle === 'crosshair'
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                    }`}
+                  >
+                    MIRA PADRÃO
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ aimStyle: 'weapon_sight' })}
+                    className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                      hud.settings.aimStyle === 'weapon_sight'
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                        : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                    }`}
+                  >
+                    MIRA DA ARMA
+                  </button>
+                </div>
+                <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                  {hud.settings.aimStyle === 'weapon_sight'
+                    ? 'Remove o retículo branco da tela e alinha o cano / alça de mira da própria arma.'
+                    : 'Exibe o retículo branco padrão no centro da tela ao mirar.'}
+                </div>
+              </div>
+
+              {/* Telemetry Toggle (Off by default) */}
+              <div className="pt-3 border-t border-white/12">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ showTelemetry: !hud.settings.showTelemetry })
+                  }
+                  className="w-full py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                >
+                  <span className="text-white/80 text-left">Telemetria (FPS e Status)</span>
+                  <span
+                    className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                      hud.settings.showTelemetry
+                        ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-300'
+                        : 'bg-white/10 border border-white/20 text-white/50'
+                    }`}
+                  >
+                    {hud.settings.showTelemetry ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+                <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                  Exibe FPS, tempo de quadro, velocidade e posição no topo central.
                 </div>
               </div>
 

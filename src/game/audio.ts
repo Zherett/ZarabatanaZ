@@ -64,32 +64,50 @@ export class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(isSniper ? 0.62 : 0.52, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.065);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isSniper ? 0.2 : 0.15));
+    gain.gain.linearRampToValueAtTime(isSniper ? 0.72 : 0.52, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(isSniper ? 0.24 : 0.18, now + 0.075);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isSniper ? 0.25 : 0.15));
 
     noise.connect(bandpass);
     bandpass.connect(highpass);
     highpass.connect(gain);
     gain.connect(ctx.destination);
     noise.start(now);
-    noise.stop(now + 0.24);
+    noise.stop(now + 0.28);
 
-    // 2. Crisp PVC muzzle "pop" transient as paper cone exits the 20mm bore
+    // 2. Crisp PVC muzzle "pop" transient (deeper resonant punch on 70cm Sniper)
     const popOsc = ctx.createOscillator();
     popOsc.type = 'triangle';
-    popOsc.frequency.setValueAtTime(isSniper ? 310 : 390, now);
-    popOsc.frequency.exponentialRampToValueAtTime(115, now + 0.055);
+    popOsc.frequency.setValueAtTime(isSniper ? 260 : 390, now);
+    popOsc.frequency.exponentialRampToValueAtTime(isSniper ? 78 : 115, now + (isSniper ? 0.09 : 0.055));
 
     const popGain = ctx.createGain();
     popGain.gain.setValueAtTime(0.001, now);
-    popGain.gain.linearRampToValueAtTime(0.32, now + 0.006);
-    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    popGain.gain.linearRampToValueAtTime(isSniper ? 0.44 : 0.32, now + 0.006);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + (isSniper ? 0.1 : 0.065));
 
     popOsc.connect(popGain);
     popGain.connect(ctx.destination);
     popOsc.start(now);
-    popOsc.stop(now + 0.07);
+    popOsc.stop(now + 0.11);
+
+    // 3. Extra sub-air thump on Sniper (70cm pressurized tube resonance)
+    if (isSniper) {
+      const subOsc = ctx.createOscillator();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(145, now);
+      subOsc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+
+      const subGain = ctx.createGain();
+      subGain.gain.setValueAtTime(0.001, now);
+      subGain.gain.linearRampToValueAtTime(0.28, now + 0.008);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+      subOsc.connect(subGain);
+      subGain.connect(ctx.destination);
+      subOsc.start(now);
+      subOsc.stop(now + 0.16);
+    }
   }
 
   /** Hollow empty tube puff when blowing without a dart */
@@ -648,6 +666,30 @@ export class SoundEngine {
     tg.connect(ctx.destination);
     thump.start(now);
     thump.stop(now + 0.17);
+  }
+
+  /** Crisp tactical countdown tick (and bright rising chime on GO!) */
+  public playCountdownTick(isGo: boolean) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = isGo ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isGo ? 880 : 520, now);
+    if (isGo) {
+      osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.12);
+    }
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isGo ? 0.22 : 0.14, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.24 : 0.11));
+
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + (isGo ? 0.26 : 0.13));
   }
 }
 
