@@ -507,6 +507,8 @@ export class GameEngine {
   private reloadTimer = 0;
   private reloadDuration = 0.82;
   private reloadDartsTarget = 1;
+  private reloadCommittedCount = 0;
+  private reloadStartBarrelIndex = 0;
   private reloadSoundStep = 0;
   private reloadSource: ReloadSource = 'bag';
   private reloadKeyDown = false;
@@ -2175,6 +2177,9 @@ export class GameEngine {
 
     this.posture = 'reloading';
     this.reloadDartsTarget = needed;
+    this.reloadCommittedCount = 0;
+    this.reloadStartBarrelIndex =
+      spec.capacity > 1 ? (this.doubleBarrelIndex + active.loadedDarts) % spec.capacity : 0;
     this.reloadDuration = Math.max(0.38, baseDur * holderMult * boostMult);
     this.reloadTimer = 0;
     this.reloadSoundStep = 0;
@@ -2539,8 +2544,14 @@ export class GameEngine {
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  private spawnBoostPickup(x: number, z: number, popFromX?: number, popFromZ?: number): BoostKind {
-    const kind = this.pickRandomBoostKind();
+  private spawnBoostPickup(
+    x: number,
+    z: number,
+    popFromX?: number,
+    popFromZ?: number,
+    forcedKind?: BoostKind,
+  ): BoostKind {
+    const kind = forcedKind ?? this.pickRandomBoostKind();
     const bSpec = BOOST_SPECS[kind];
     const visualKind: PickupVisualKind =
       kind === 'stamina'
@@ -3956,22 +3967,47 @@ export class GameEngine {
 
       const innerSpan = Math.max(0.001, 0.84 - 0.16);
       const innerNorm = THREE.MathUtils.clamp((progress - 0.16) / innerSpan, 0, 1);
-      const isSecondDart = this.reloadDartsTarget === 2 && innerNorm >= 0.5;
-      const cycleProg = this.reloadDartsTarget === 2 ? (innerNorm * 2) % 1 : innerNorm;
+      const totalCycles = Math.max(1, this.reloadDartsTarget);
+      const cycleFloat = innerNorm * totalCycles;
+      const cycleIdx = Math.min(totalCycles - 1, Math.floor(cycleFloat));
+      const cycleProg = Math.min(0.9999, cycleFloat - cycleIdx);
 
-      const barrelX = spec.isDoubleBarrel ? (isSecondDart ? 0.0122 : -0.0122) : 0;
+      // Compute the exact individual hole (X, Y) for THIS dart in sequential order!
+      let barrelX = 0;
+      let barrelY = 0;
+      if (spec.isFiveBarrel) {
+        const holeIdx = (this.reloadStartBarrelIndex + cycleIdx) % 5;
+        barrelX = FIVE_BARREL_OFFSETS[holeIdx].x;
+        barrelY = FIVE_BARREL_OFFSETS[holeIdx].y;
+      } else if (spec.isDoubleBarrel) {
+        const holeIdx = (this.reloadStartBarrelIndex + cycleIdx) % 2;
+        barrelX = holeIdx === 0 ? -0.0122 : 0.0122;
+        barrelY = 0;
+      }
 
-      if (this.reloadSoundStep === 0 && innerNorm >= 0.28) {
-        this.reloadSoundStep = 1;
+      // Play tactile insertion sound on every individual dart cycle!
+      if (this.reloadSoundStep <= cycleIdx && cycleProg >= 0.6) {
+        this.reloadSoundStep = cycleIdx + 1;
         this.sound.playReloadInsert();
-      } else if (this.reloadDartsTarget === 2 && this.reloadSoundStep === 1 && innerNorm >= 0.76) {
-        this.reloadSoundStep = 2;
-        this.sound.playReloadInsert();
+      }
+
+      // Commit each dart individually as it finishes sliding into its own barrel hole!
+      const completedCycles = Math.min(
+        totalCycles,
+        Math.floor(cycleFloat + 0.08),
+      );
+      while (this.reloadCommittedCount < completedCycles) {
+        const loadedOne = this.consumeDartsForReload(1);
+        if (loadedOne > 0) {
+          active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + loadedOne);
+        }
+        this.reloadCommittedCount += 1;
+        this.emitHud();
       }
 
       let dartVisible = false;
       let dartX = barrelX;
-      let dartY = 0;
+      let dartY = barrelY;
       let dartZ = 0.22;
       let dartRotX = 0;
       let dartRotY = 0;
@@ -3991,20 +4027,20 @@ export class GameEngine {
             dartRotX = THREE.MathUtils.lerp(-Math.PI / 2, -0.45, ease);
             dartRotY = 0;
           } else if (cycleProg < 0.54) {
-            // Whip dart back to rear breech aligned with barrel
+            // Whip dart back to rear breech aligned with this barrel hole
             const t = (cycleProg - 0.26) / 0.28;
             const ease = 1 - Math.pow(1 - t, 2);
             dartX = THREE.MathUtils.lerp(sideX, barrelX, ease);
-            dartY = THREE.MathUtils.lerp(0.088, 0.0, ease);
+            dartY = THREE.MathUtils.lerp(0.088, barrelY, ease);
             dartZ = THREE.MathUtils.lerp(-0.19, 0.105, ease);
             dartRotX = THREE.MathUtils.lerp(-0.45, 0, ease);
             dartRotY = THREE.MathUtils.lerp(0.28, 0, ease);
           } else {
-            // Push cleanly into rear breech
+            // Push cleanly into rear breech hole
             const t = Math.min(1, (cycleProg - 0.54) / 0.44);
             const smooth = t * t * (3 - 2 * t);
             dartX = barrelX;
-            dartY = 0;
+            dartY = barrelY;
             dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
           }
           _reloadHandPos.set(dartX + 0.022, dartY - 0.012, dartZ + 0.028);
@@ -4022,25 +4058,25 @@ export class GameEngine {
             dartZ = THREE.MathUtils.lerp(-0.22, -0.11, ease);
             dartRotY = 0.1;
           } else if (cycleProg < 0.54) {
-            // Swing back into rear breech
+            // Swing back into rear breech hole
             const t = (cycleProg - 0.26) / 0.28;
             const ease = 1 - Math.pow(1 - t, 2);
             dartX = THREE.MathUtils.lerp(drumX, barrelX, ease);
-            dartY = THREE.MathUtils.lerp(0.016, 0.0, ease);
+            dartY = THREE.MathUtils.lerp(0.016, barrelY, ease);
             dartZ = THREE.MathUtils.lerp(-0.11, 0.105, ease);
             dartRotY = THREE.MathUtils.lerp(0.1, 0, ease);
           } else {
-            // Push cleanly into rear breech
+            // Push cleanly into rear breech hole
             const t = Math.min(1, (cycleProg - 0.54) / 0.44);
             const smooth = t * t * (3 - 2 * t);
             dartX = barrelX;
-            dartY = 0;
+            dartY = barrelY;
             dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
           }
           _reloadHandPos.set(dartX + 0.022, dartY - 0.012, dartZ + 0.03);
           _reloadHandRot.set(0.32, -0.5, 0.42);
         } else {
-          // BAG reload: right hand drops DOWN off-screen to grab a dart from the backpack/pocket, then rises & inserts!
+          // BAG reload: right hand drops DOWN off-screen to grab a dart, then rises & inserts into exact hole (barrelX, barrelY)!
           if (cycleProg < 0.28) {
             const t = cycleProg / 0.28;
             const ease = t * t * (3 - 2 * t);
@@ -4056,7 +4092,7 @@ export class GameEngine {
             const easeOut = 1 - Math.pow(1 - t, 2);
             dartVisible = true;
             dartX = THREE.MathUtils.lerp(barrelX + 0.14, barrelX, easeOut);
-            dartY = THREE.MathUtils.lerp(-0.22, 0.0, easeOut);
+            dartY = THREE.MathUtils.lerp(-0.22, barrelY, easeOut);
             dartZ = THREE.MathUtils.lerp(0.24, 0.105, easeOut);
             dartRotY = THREE.MathUtils.lerp(-0.46, 0, easeOut);
             _reloadHandPos.set(dartX + 0.022, dartY - 0.012, Math.max(0.022, dartZ + 0.032));
@@ -4066,7 +4102,7 @@ export class GameEngine {
             const smooth = t * t * (3 - 2 * t);
             dartVisible = true;
             dartX = barrelX;
-            dartY = 0;
+            dartY = barrelY;
             dartZ = THREE.MathUtils.lerp(0.105, -0.048, smooth);
             dartRotY = 0;
             _reloadHandPos.set(dartX + 0.022, dartY - 0.012, Math.max(0.022, dartZ + 0.032));
@@ -4074,7 +4110,7 @@ export class GameEngine {
           }
         }
       } else {
-        _reloadHandPos.set(barrelX + 0.04, -0.04, 0.08);
+        _reloadHandPos.set(barrelX + 0.04, barrelY - 0.04, 0.08);
         _reloadHandRot.set(0.32, -0.45, 0.35);
       }
 
@@ -4084,9 +4120,13 @@ export class GameEngine {
       this.hands.applyReloadPose(reloadEase, reloadEase, _reloadHandPos, _reloadHandRot);
 
       if (progress >= 1) {
-        // Deduct from active weapon's own holder first, then personal bag!
-        const actuallyLoaded = this.consumeDartsForReload(this.reloadDartsTarget);
-        active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + actuallyLoaded);
+        // Commit any final dart not yet committed during the last cycle
+        const remaining = Math.max(0, this.reloadDartsTarget - this.reloadCommittedCount);
+        if (remaining > 0) {
+          const actuallyLoaded = this.consumeDartsForReload(remaining);
+          active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + actuallyLoaded);
+        }
+        this.reloadCommittedCount = 0;
         this.reloadDartMesh.visible = false;
         this.hands.resetToRestPose();
         const wantAim = !this.isSliding && (this.rightMouseDown || this.aimToggle);
@@ -4699,19 +4739,17 @@ export class GameEngine {
       0.38,
       this.getCurrentGrid(),
     );
-    let dropLabel = 'Dardo';
-    if (Math.random() < 0.45) {
-      const bKind = this.spawnBoostPickup(bonusSpot.x, bonusSpot.z, safeDrop.x, safeDrop.z);
-      dropLabel = `Dardo + Boost ${BOOST_SPECS[bKind].shortName}`;
-    } else {
-      this.spawnDynamicPickup('ammo', bonusSpot.x, bonusSpot.z, {
-        ammoAmount: 3,
-        label: 'DARDOS DO DRONE (+3)',
-        popFromX: safeDrop.x,
-        popFromZ: safeDrop.z,
-      });
-      dropLabel = 'Dardo + 3 Dardos';
-    }
+    // 100% GUARANTEED Buff drop from every downed drone — rotating randomly across all 3 buffs!
+    const allThreeBoosts: BoostKind[] = ['stamina', 'combat', 'craft'];
+    const chosenBoost = allThreeBoosts[Math.floor(Math.random() * allThreeBoosts.length)];
+    const bKind = this.spawnBoostPickup(
+      bonusSpot.x,
+      bonusSpot.z,
+      safeDrop.x,
+      safeDrop.z,
+      chosenBoost,
+    );
+    const dropLabel = `Dardo + Boost ${BOOST_SPECS[bKind].shortName}`;
 
     this.showToast(
       `DRONE ABATIDO! +${points} pts (${shotDist.toFixed(1)}m) · ${dropLabel}! (Respawn ${DRONE_RESPAWN_SECONDS}s)`,

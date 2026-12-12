@@ -293,8 +293,10 @@ export class CraftingBenchRig {
       this.foldingStrip.visible = false;
       this.craftedDart.visible = false;
 
-      // Sheet vertical center layout: 4 horizontal strips stacked vertically to form an upright A4 sheet
-      const baseStripY = (idx: number) => (1.5 - idx) * STRIP_H + 0.02;
+      // Sheet vertical layout centered at midY = -0.015 so folding the bottom half UP keeps the folded half-sheet
+      // centered cleanly on the crate with the fold crease at the BOTTOM (y = midY) and the middle cut at (midY + STRIP_H)!
+      const midY = -0.015;
+      const baseStripY = (idx: number) => (1.5 - idx) * STRIP_H + midY;
 
       const scissorRestX = 0.165;
       const scissorRestY = 0.015;
@@ -302,74 +304,83 @@ export class CraftingBenchRig {
       const scissorRestRotZ = 0.44;
       const cutStartX = STRIP_W * 0.5 + 0.068;
       const cutEndX = -STRIP_W * 0.5 + 0.015;
-      const midY = 0.02;
-      const bottomFoldCutY = baseStripY(2) - STRIP_H * 0.5; // Bottom crease cut
-      const middleCutY = baseStripY(2) + STRIP_H * 0.05; // Middle split cut
+      const bottomCreaseCutY = midY + 0.002; // Cut #1: cuts along the BOTTOM folded crease!
+      const middleSplitCutY = midY + STRIP_H; // Cut #2: splits the folded sheet cleanly in the MIDDLE into 4 strips!
 
-      // UNIFIED FOLD -> CUT BOTTOM -> CUT MIDDLE -> STACK CHOREOGRAPHY
-      // Without boost: deliberate fold, bottom cut, middle cut, and calm staggered stacking.
-      // With Craft Boost: brisk rapid fold, rapid cuts, and instant all-4-at-once sweep to the stack!
-      const foldEnd = craftBoostActive ? 0.22 : 0.26;
+      // Exact folded resting Y & Z for each of the 4 strips after the bottom half (2 & 3) folds cleanly UP onto top half (1 & 0):
+      // Strip 0 (top-outer) & Strip 3 (folded onto 0) share y = midY + 1.5*STRIP_H
+      // Strip 1 (top-inner) & Strip 2 (folded onto 1) share y = midY + 0.5*STRIP_H
+      const foldedY = (idx: number) =>
+        idx === 0 || idx === 3 ? midY + 1.5 * STRIP_H : midY + 0.5 * STRIP_H;
+      const foldedZ = (idx: number) => (idx < 2 ? 0.006 : 0.0092);
+
+      // UNIFIED RIGID-HINGE FOLD -> CUT BOTTOM CREASE -> CUT MIDDLE -> STACK CHOREOGRAPHY
+      // Zero teleporting, zero Venetian-blind splitting, zero stretching after fold!
+      const foldEnd = craftBoostActive ? 0.22 : 0.28;
       const cutsEnd = craftBoostActive ? 0.76 : 0.74;
 
       if (progress < foldEnd) {
-        // Phase 1: Drop sheet & fold top half (strips 0 & 1) neatly down onto bottom half (strips 2 & 3)
+        // Phase 1: Drop upright sheet & rigidly hinge bottom half (strips 2 & 3) UP around crease y = midY onto top half (strips 1 & 0)
         const t = progress / foldEnd;
-        const dropT = Math.min(1, t / 0.28);
+        const dropT = Math.min(1, t / 0.25);
         const dropEase = 1 - Math.pow(1 - dropT, 3);
         const foldT = THREE.MathUtils.clamp((t - 0.22) / 0.78, 0, 1);
         const foldEase = foldT * foldT * (3 - 2 * foldT);
+        const theta = foldEase * Math.PI; // 0 = flat sheet -> PI = cleanly folded in half!
 
         if (!this.foldSoundPlayed && foldT > 0.15) {
           this.foldSoundPlayed = true;
           callbacks.onPlayPaperFold();
         }
 
-        const dropZ = THREE.MathUtils.lerp(0.11, 0.006, dropEase);
+        const dropZ = THREE.MathUtils.lerp(0.1, 0.006, dropEase);
         for (let i = 0; i < 4; i++) {
           this.sliceStrips[i].visible = true;
           this.sliceStrips[i].scale.set(1, 1, 1);
           this.sliceBackings[i].visible = false;
           if (i < 2) {
-            const targetY = baseStripY(3 - i);
-            this.sliceStrips[i].position.set(
-              0,
-              THREE.MathUtils.lerp(baseStripY(i), targetY, foldEase),
-              dropZ + Math.sin(foldEase * Math.PI) * 0.048 + foldEase * 0.004,
-            );
-            this.sliceStrips[i].rotation.set(foldEase * Math.PI, 0, 0);
-          } else {
+            // Top half stays flat on crate
             this.sliceStrips[i].position.set(0, baseStripY(i), dropZ);
             this.sliceStrips[i].rotation.set(0, 0, 0);
+          } else {
+            // Bottom half (i=2 lever 0.5*H, i=3 lever 1.5*H) rotates RIGIDLY as one piece around hinge y = midY!
+            const lever = (i - 1.5) * STRIP_H;
+            this.sliceStrips[i].position.set(
+              0,
+              midY - lever * Math.cos(theta),
+              dropZ + lever * Math.sin(theta) + foldEase * 0.0032,
+            );
+            this.sliceStrips[i].rotation.set(-theta, 0, 0);
           }
         }
 
         this.cutLineMat.opacity = 0;
         this.setScissorsRestPose();
 
-        // Both hands press & fold the top half down neatly
+        // Both hands lift the bottom edge & press it smoothly up onto the top half
         this.leftHand.position.set(
-          THREE.MathUtils.lerp(restLeftX, -0.105, foldEase),
-          THREE.MathUtils.lerp(restLeftY, midY - 0.025, foldEase),
-          0.036,
+          THREE.MathUtils.lerp(restLeftX, -0.105, dropEase),
+          THREE.MathUtils.lerp(midY - 0.08, midY + 0.04, foldEase),
+          0.038 + Math.sin(theta) * 0.032,
         );
         this.leftHand.rotation.set(0.32, 0.22, -0.25);
 
         this.rightHand.position.set(
-          THREE.MathUtils.lerp(restRightX, 0.105, foldEase),
-          THREE.MathUtils.lerp(restRightY, midY + 0.065 - foldEase * 0.095, foldEase),
-          0.042,
+          THREE.MathUtils.lerp(restRightX, 0.105, dropEase),
+          THREE.MathUtils.lerp(midY - 0.08, midY + 0.04, foldEase),
+          0.04 + Math.sin(theta) * 0.032,
         );
         this.rightHand.rotation.set(0.32, -0.22, 0.25);
       } else if (progress < cutsEnd) {
-        // Phase 2: Cut #1 = bottom crease cut (corta a parte de baixo); Cut #2 = middle cut (corta no meio)!
+        // Phase 2: Cut #1 slices the BOTTOM folded crease; Cut #2 slices cleanly through the MIDDLE!
+        // Strips stay locked in their exact folded positions — NO jumping or stretching!
         const cutNorm = (progress - foldEnd) / (cutsEnd - foldEnd); // 0..1 across 2 cuts
         const cutIdx = cutNorm < 0.5 ? 0 : 1;
         const localT = (cutNorm * 2) % 1;
 
         const hopFrac = craftBoostActive ? 0.12 : 0.22;
         let scX = cutStartX;
-        let scY = cutIdx === 0 ? bottomFoldCutY : middleCutY;
+        let scY = cutIdx === 0 ? bottomCreaseCutY : middleSplitCutY;
         let scZ = 0.018;
         let cutFrac = 0;
         let jawOpen = 0.3;
@@ -378,7 +389,7 @@ export class CraftingBenchRig {
           const hopT = localT / hopFrac;
           const hopEase = hopT * hopT * (3 - 2 * hopT);
           scX = THREE.MathUtils.lerp(cutEndX, cutStartX, hopEase);
-          scY = THREE.MathUtils.lerp(bottomFoldCutY, middleCutY, hopEase);
+          scY = THREE.MathUtils.lerp(bottomCreaseCutY, middleSplitCutY, hopEase);
           scZ = 0.018 + Math.sin(hopEase * Math.PI) * 0.028;
           jawOpen = hopT < 0.5 ? 0.04 : THREE.MathUtils.lerp(0.04, 0.32, (hopT - 0.5) / 0.5);
         } else {
@@ -390,26 +401,28 @@ export class CraftingBenchRig {
           cutFrac = THREE.MathUtils.clamp(sliceT, 0, 1);
           const sweepEase = cutFrac * cutFrac * (3 - 2 * cutFrac);
           scX = THREE.MathUtils.lerp(cutStartX, cutEndX, sweepEase);
-          scY = cutIdx === 0 ? bottomFoldCutY : middleCutY;
+          scY = cutIdx === 0 ? bottomCreaseCutY : middleSplitCutY;
           scZ = 0.019;
           const snipWave = Math.abs(Math.cos(cutFrac * Math.PI * (craftBoostActive ? 2 : 1.5)));
           jawOpen = THREE.MathUtils.lerp(0.03, 0.33, snipWave);
         }
 
-        const sepAmt = cutIdx === 0 ? cutFrac * 0.012 : 0.012 + cutFrac * 0.014;
+        // Only separate the upper pair (0 & 3) slightly upward AFTER Cut #2 passes through the middle!
+        const midSplitEase =
+          cutIdx === 1 ? THREE.MathUtils.clamp((cutFrac - 0.45) / 0.55, 0, 1) : 0;
+        const midGap = midSplitEase * midSplitEase * (3 - 2 * midSplitEase) * 0.016;
+
         for (let i = 0; i < 4; i++) {
+          const isUpperPair = i === 0 || i === 3;
           this.sliceStrips[i].visible = true;
-          this.sliceStrips[i].rotation.set(0, 0, 0);
+          // Preserve exact folded orientation (i >= 2 stays at -Math.PI = flush face-down on top of i < 2!)
+          this.sliceStrips[i].rotation.set(i < 2 ? 0 : -Math.PI, 0, 0);
           this.sliceStrips[i].scale.set(1, 1, 1);
-          this.sliceBackings[i].visible = cutIdx === 1 || cutFrac > 0.55;
-          const slotOffset =
-            cutIdx === 0
-              ? (i % 2 === 0 ? 0.008 : -0.008) * cutFrac
-              : (1.5 - i) * sepAmt;
+          this.sliceBackings[i].visible = cutIdx === 1 && midSplitEase > 0.2;
           this.sliceStrips[i].position.set(
             0,
-            midY - 0.02 + slotOffset,
-            0.006 + i * 0.0028,
+            foldedY(i) + (isUpperPair ? midGap : 0),
+            foldedZ(i),
           );
         }
 
@@ -422,14 +435,15 @@ export class CraftingBenchRig {
         this.cutLineMesh.scale.set(Math.max(0.03, cutFrac), 1, 1);
         this.cutLineMat.opacity = cutFrac > 0.02 ? Math.sin(cutFrac * Math.PI) * 0.92 : 0;
 
-        this.leftHand.position.set(-0.132, scY + 0.01, 0.032);
+        this.leftHand.position.set(-0.132, scY + 0.015, 0.032);
         this.leftHand.rotation.set(0.34, 0.22, -0.26);
         this.rightHand.position.set(scX + 0.056, scY - 0.008, scZ + 0.022);
         this.rightHand.rotation.set(0.42, -0.26, 0.44);
       } else {
-        // Phase 3: Store all 4 strips into the bottom-right pile (fast unified sweep with boost, calm staggered without!)
+        // Phase 3: Store all 4 strips from their EXACT cut positions into the bottom-right pile!
         this.cutLineMat.opacity = 0;
         const p3 = (progress - cutsEnd) / (1 - cutsEnd);
+        const startYFor = (i: number) => foldedY(i) + (i === 0 || i === 3 ? 0.016 : 0);
 
         if (craftBoostActive) {
           this.setScissorsRestPose();
@@ -443,10 +457,14 @@ export class CraftingBenchRig {
             this.sliceStrips[i].visible = true;
             this.sliceStrips[i].position.set(
               THREE.MathUtils.lerp(0, endX, ease),
-              THREE.MathUtils.lerp(midY - 0.02 + (1.5 - i) * 0.024, endY, ease),
-              THREE.MathUtils.lerp(0.008 + i * 0.0028, endZ, ease) + Math.sin(ease * Math.PI) * 0.05,
+              THREE.MathUtils.lerp(startYFor(i), endY, ease),
+              THREE.MathUtils.lerp(foldedZ(i), endZ, ease) + Math.sin(ease * Math.PI) * 0.05,
             );
-            this.sliceStrips[i].rotation.set(0, 0, THREE.MathUtils.lerp(0, Math.PI / 2, ease));
+            this.sliceStrips[i].rotation.set(
+              THREE.MathUtils.lerp(i < 2 ? 0 : -Math.PI, 0, ease),
+              0,
+              THREE.MathUtils.lerp(0, Math.PI / 2, ease),
+            );
             this.sliceStrips[i].scale.set(
               THREE.MathUtils.lerp(1, 0.88, ease),
               THREE.MathUtils.lerp(1, 0.92, ease),
@@ -457,20 +475,20 @@ export class CraftingBenchRig {
 
           this.leftHand.position.set(
             THREE.MathUtils.lerp(-0.12, restLeftX, ease),
-            THREE.MathUtils.lerp(0, restLeftY, ease),
+            THREE.MathUtils.lerp(midY + 0.04, restLeftY, ease),
             THREE.MathUtils.lerp(0.036, restLeftZ, ease),
           );
           this.rightHand.position.set(
             THREE.MathUtils.lerp(0.04, STACK_BASE_X + 0.03, ease),
-            THREE.MathUtils.lerp(-0.01, STACK_BASE_Y - 0.03, ease),
+            THREE.MathUtils.lerp(midY + 0.04, STACK_BASE_Y - 0.03, ease),
             THREE.MathUtils.lerp(0.045, restRightZ, ease),
           );
-        } else if (p3 < 0.30) {
-          // Calmly park scissors back on crate
-          const putT = p3 / 0.30;
+        } else if (p3 < 0.28) {
+          // Calmly park scissors back on crate while cut strips rest cleanly in place
+          const putT = p3 / 0.28;
           const putEase = putT * putT * (3 - 2 * putT);
           const scX = THREE.MathUtils.lerp(cutEndX, scissorRestX, putEase);
-          const scY = THREE.MathUtils.lerp(middleCutY, scissorRestY, putEase);
+          const scY = THREE.MathUtils.lerp(middleSplitCutY, scissorRestY, putEase);
           const scZ =
             THREE.MathUtils.lerp(0.019, scissorRestZ, putEase) +
             Math.sin(putEase * Math.PI) * 0.03;
@@ -484,22 +502,22 @@ export class CraftingBenchRig {
 
           for (let i = 0; i < 4; i++) {
             this.sliceStrips[i].visible = true;
-            this.sliceStrips[i].position.set(0, midY - 0.02 + (1.5 - i) * 0.026, 0.007 + i * 0.0024);
-            this.sliceStrips[i].rotation.set(0, 0, 0);
+            this.sliceStrips[i].position.set(0, startYFor(i), foldedZ(i));
+            this.sliceStrips[i].rotation.set(i < 2 ? 0 : -Math.PI, 0, 0);
             this.sliceStrips[i].scale.set(1, 1, 1);
             this.sliceBackings[i].visible = true;
           }
 
           this.leftHand.position.set(
             THREE.MathUtils.lerp(-0.132, restLeftX, putEase * 0.5),
-            THREE.MathUtils.lerp(0, restLeftY, putEase * 0.5),
+            THREE.MathUtils.lerp(midY + 0.04, restLeftY, putEase * 0.5),
             THREE.MathUtils.lerp(0.032, restLeftZ, putEase * 0.5),
           );
           this.rightHand.position.set(scX + 0.048, scY - 0.015, scZ + 0.026);
         } else {
-          // Staggered unhurried placement of the 4 strips into the stack
+          // Staggered smooth placement of all 4 strips into the bottom-right vertical pile
           this.setScissorsRestPose();
-          const stackNorm = (p3 - 0.30) / 0.70;
+          const stackNorm = (p3 - 0.28) / 0.72;
           for (let i = 0; i < 4; i++) {
             const staggerStart = i * 0.14;
             const localT = THREE.MathUtils.clamp((stackNorm - staggerStart) / 0.56, 0, 1);
@@ -512,10 +530,14 @@ export class CraftingBenchRig {
             this.sliceStrips[i].visible = true;
             this.sliceStrips[i].position.set(
               THREE.MathUtils.lerp(0, endX, ease),
-              THREE.MathUtils.lerp(midY - 0.02 + (1.5 - i) * 0.026, endY, ease),
-              THREE.MathUtils.lerp(0.007 + i * 0.0024, endZ, ease) + Math.sin(ease * Math.PI) * 0.052,
+              THREE.MathUtils.lerp(startYFor(i), endY, ease),
+              THREE.MathUtils.lerp(foldedZ(i), endZ, ease) + Math.sin(ease * Math.PI) * 0.052,
             );
-            this.sliceStrips[i].rotation.set(0, 0, THREE.MathUtils.lerp(0, Math.PI / 2, ease));
+            this.sliceStrips[i].rotation.set(
+              THREE.MathUtils.lerp(i < 2 ? 0 : -Math.PI, 0, ease),
+              0,
+              THREE.MathUtils.lerp(0, Math.PI / 2, ease),
+            );
             this.sliceStrips[i].scale.set(
               THREE.MathUtils.lerp(1, 0.88, ease),
               THREE.MathUtils.lerp(1, 0.92, ease),

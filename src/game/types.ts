@@ -2,6 +2,47 @@ export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type GameMode = 'time_attack' | 'free_play';
 
+export type MultiplayerMode = 'coop' | 'arena';
+
+/** Feature gate while multiplayer networking (host/lobby/sync) is under construction */
+export const MULTIPLAYER_ENABLED = false;
+
+export interface MultiplayerModeSpec {
+  id: MultiplayerMode;
+  name: string;
+  badge: string;
+  shortSummary: string;
+  description: string;
+  craftingEnabled: boolean;
+  pvpEnabled: boolean;
+  chestRespawnSeconds: number;
+}
+
+export const MULTIPLAYER_MODE_SPECS: Record<MultiplayerMode, MultiplayerModeSpec> = {
+  coop: {
+    id: 'coop',
+    name: 'CO-OP',
+    badge: 'HOST + AMIGOS',
+    shortSummary: 'Host cria a sala • coletam recursos e pontuam juntos',
+    description:
+      'Um jogador cria o host, os amigos entram na sala e todos coletam recursos, fabricam dardos e pontuam juntos em equipe.',
+    craftingEnabled: true,
+    pvpEnabled: false,
+    chestRespawnSeconds: 36,
+  },
+  arena: {
+    id: 'arena',
+    name: 'ARENA',
+    badge: 'TODOS CONTRA TODOS',
+    shortSummary: 'Sem craft • balas em baús rápidos, chão e balões',
+    description:
+      'Todos contra todos! Sem craft — todas as balas vêm de baús com respawn mais rápido, chão, balões e drones.',
+    craftingEnabled: false,
+    pvpEnabled: true,
+    chestRespawnSeconds: 16,
+  },
+};
+
 export interface WeaponSpec {
   level: WeaponLevel;
   name: string;

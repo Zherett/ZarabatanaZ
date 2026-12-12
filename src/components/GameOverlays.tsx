@@ -14,6 +14,8 @@ import {
   RotateCcw,
   Scissors,
   Settings,
+  Swords,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -34,6 +36,8 @@ import {
   GamepadNavAction,
   GameSettings,
   MOUTHPIECE_SPECS,
+  MULTIPLAYER_ENABLED,
+  MULTIPLAYER_MODE_SPECS,
   WEAPON_SPECS,
   WeaponLevel,
   WeaponSlotItem,
@@ -1894,6 +1898,48 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       <PaperDartDiagonalIcon className="w-7 h-7 text-white shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                     </button>
                   </div>
+
+                  {/* MULTIPLAYER BUTTON (Inaccessible while Co-op & Arena modes are in development) */}
+                  <button
+                    type="button"
+                    disabled={!MULTIPLAYER_ENABLED}
+                    aria-disabled={!MULTIPLAYER_ENABLED}
+                    title="Multiplayer (Co-op e Arena) — em desenvolvimento"
+                    className="relative w-full text-left px-5 py-3 bg-[rgba(14,22,28,0.76)] border border-sky-300/25 rounded-sm opacity-65 cursor-not-allowed flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-sky-300/80 shrink-0" />
+                        <div className="font-display text-base font-bold tracking-[0.08em] text-white/85">
+                          [ MULTIPLAYER ]
+                        </div>
+                      </div>
+                      <span className="flex items-center gap-1 text-[10px] font-display font-bold tracking-widest text-sky-200/75 border border-sky-300/25 bg-sky-400/10 px-2 py-0.5 shrink-0">
+                        <Lock className="w-3 h-3" />
+                        <span>EM BREVE</span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="px-2 py-1 bg-black/30 border border-emerald-400/20 rounded-sm">
+                        <div className="font-display font-bold tracking-wider text-emerald-300/85 flex items-center gap-1">
+                          <Users className="w-3 h-3 shrink-0" />
+                          <span>{MULTIPLAYER_MODE_SPECS.coop.name}</span>
+                        </div>
+                        <div className="text-white/55 leading-snug mt-0.5">
+                          {MULTIPLAYER_MODE_SPECS.coop.shortSummary}
+                        </div>
+                      </div>
+                      <div className="px-2 py-1 bg-black/30 border border-rose-400/20 rounded-sm">
+                        <div className="font-display font-bold tracking-wider text-rose-300/85 flex items-center gap-1">
+                          <Swords className="w-3 h-3 shrink-0" />
+                          <span>{MULTIPLAYER_MODE_SPECS.arena.name}</span>
+                        </div>
+                        <div className="text-white/55 leading-snug mt-0.5">
+                          {MULTIPLAYER_MODE_SPECS.arena.shortSummary}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
 
                   <button
                     type="button"
