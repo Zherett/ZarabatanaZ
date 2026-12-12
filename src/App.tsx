@@ -198,6 +198,10 @@ export default function App() {
     engineRef.current?.playMenuNavSound(isConfirm);
   }, []);
 
+  const handleSetArsenalOpen = useCallback((open: boolean) => {
+    engineRef.current?.setBackgroundRenderPaused(open);
+  }, []);
+
   const handleRegisterRadarDraw = useCallback(
     (drawFn: ((snapshot: RadarSnapshot) => void) | null) => {
       radarDrawRef.current = drawFn;
@@ -396,6 +400,7 @@ export default function App() {
         subscribeGamepadNav={handleSubscribeGamepadNav}
         onSuspendGamepadNav={handleSuspendGamepadNav}
         onPlayMenuNavSound={handlePlayMenuNavSound}
+        onArsenalOpenChange={handleSetArsenalOpen}
       />
     </main>
   );

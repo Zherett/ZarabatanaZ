@@ -4,8 +4,8 @@ export type GameMode = 'time_attack' | 'free_play';
 
 export type MultiplayerMode = 'coop' | 'arena';
 
-/** Feature gate for Multiplayer (Co-op & Arena) */
-export const MULTIPLAYER_ENABLED = true;
+/** Feature gate for Multiplayer (Co-op & Arena) — locked while under development */
+export const MULTIPLAYER_ENABLED = false;
 
 export type MultiplayerConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 

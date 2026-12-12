@@ -80,6 +80,7 @@ interface GameOverlaysProps {
   subscribeGamepadNav: (listener: (action: GamepadNavAction) => void) => () => void;
   onSuspendGamepadNav: (suspended: boolean) => void;
   onPlayMenuNavSound: (isConfirm?: boolean) => void;
+  onArsenalOpenChange: (open: boolean) => void;
 }
 
 function formatTime(totalSeconds: number): string {
@@ -804,6 +805,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   subscribeGamepadNav,
   onSuspendGamepadNav,
   onPlayMenuNavSound,
+  onArsenalOpenChange,
 }) => {
   const [modeSelectOpen, setModeSelectOpen] = useState(false);
   const [arsenalOpen, setArsenalOpen] = useState(false);
@@ -839,6 +841,12 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
     onSuspendGamepadNav(capturingGamepadBind !== null);
     return () => onSuspendGamepadNav(false);
   }, [capturingGamepadBind, onSuspendGamepadNav]);
+
+  // Pause heavy background 3D scene while Arsenal 3D Carousel is open so the GPU stays 60 FPS
+  useEffect(() => {
+    onArsenalOpenChange(arsenalOpen && hud.phase === 'menu');
+    return () => onArsenalOpenChange(false);
+  }, [arsenalOpen, hud.phase, onArsenalOpenChange]);
 
   // Reset modal focus & close submenus cleanly when phase transitions
   useEffect(() => {
@@ -1010,18 +1018,27 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
             }
           }
         } else {
+          const stepMainFocus = (dir: -1 | 1) => {
+            setMainFocusIdx((prev) => {
+              let next = (prev + dir + 5) % 5;
+              if (!MULTIPLAYER_ENABLED && next === 1) {
+                next = (next + dir + 5) % 5;
+              }
+              return next;
+            });
+          };
           if (action === 'up' || action === 'left') {
             onPlayMenuNavSound(false);
-            setMainFocusIdx((prev) => (prev + 4) % 5);
+            stepMainFocus(-1);
           } else if (action === 'down' || action === 'right') {
             onPlayMenuNavSound(false);
-            setMainFocusIdx((prev) => (prev + 1) % 5);
+            stepMainFocus(1);
           } else if (action === 'confirm' || action === 'menu') {
             onPlayMenuNavSound(true);
             if (mainFocusIdx === 0) {
               setModeFocusIdx(0);
               setModeSelectOpen(true);
-            } else if (mainFocusIdx === 1) {
+            } else if (mainFocusIdx === 1 && MULTIPLAYER_ENABLED) {
               setHowToPlayOpen(false);
               setSettingsOpen(false);
               setMultiplayerOpen(true);

@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ChevronLeft, ChevronRight, RotateCcw, Sparkles } from 'lucide-react';
 import { createProceduralTextures } from '../game/textures';
 import { GamepadNavAction, WEAPON_SPECS, WeaponLevel } from '../game/types';
@@ -234,18 +233,19 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
     const container = stageRef.current;
     if (!container) return;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: window.devicePixelRatio <= 1.5,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMappingExposure = 1.15;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(
       42,
@@ -256,14 +256,17 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
     camera.position.set(0, 0.34, 1.92);
     camera.lookAt(0, 0.14, 0);
 
-    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x3b3328, 1.0);
+    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x3b3328, 1.25);
     scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xffe9c4, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xffe9c4, 2.0);
     keyLight.position.set(2.2, 3.4, 2.8);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.75);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.9);
     rimLight.position.set(-2.5, 1.2, -2.0);
     scene.add(rimLight);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
+    fillLight.position.set(0, -1.5, 2.0);
+    scene.add(fillLight);
 
     // Glowing Pedestal Disc + Outer Ring
     const pedestalGroup = new THREE.Group();
@@ -297,7 +300,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
     pedestalGroup.add(innerRing);
     scene.add(pedestalGroup);
 
-    const textures = createProceduralTextures(renderer.capabilities.getMaxAnisotropy());
+    const textures = createProceduralTextures(2);
     const mats = createWeaponMaterials(textures);
 
     // Pre-build all 8 weapon groups so switching carousel slots is instantaneous with 0 stutter!

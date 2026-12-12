@@ -571,6 +571,7 @@ export class GameEngine {
   private hudThrottle = 0;
   private radarThrottle = 0;
   private menuOrbitTime = 0;
+  private backgroundRenderPaused = false;
 
   // Multiplayer state & remote player avatars
   private multiplayerMode: MultiplayerMode | null = null;
@@ -1301,6 +1302,10 @@ export class GameEngine {
   /** Temporarily suspends menu navigation events while capturing a gamepad button remap */
   public setGamepadNavSuspended(suspended: boolean) {
     this.gamepadNavSuspended = suspended;
+  }
+
+  public setBackgroundRenderPaused(paused: boolean) {
+    this.backgroundRenderPaused = paused;
   }
 
   public playMenuNavSound(isConfirm = false) {
@@ -6079,12 +6084,14 @@ export class GameEngine {
 
     this.updateRemotePlayers(dt);
 
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-    this.renderer.setScissorTest(false);
-    this.renderer.setViewport(0, 0, w, h);
-    this.renderer.clear();
-    this.renderer.render(this.scene, this.camera);
+    if (!this.backgroundRenderPaused) {
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = this.container.clientHeight || window.innerHeight;
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
