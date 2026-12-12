@@ -708,8 +708,18 @@ export function createMouthpieceMesh(
   return group;
 }
 
+/** 5-barrel pentagonal cluster offsets (x, y) in meters for Level 7 Cano Quíntuplo */
+export const FIVE_BARREL_OFFSETS: readonly { x: number; y: number }[] = [0, 1, 2, 3, 4].map((i) => {
+  const angle = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+  const ringR = 0.0175;
+  return {
+    x: Math.cos(angle) * ringR,
+    y: Math.sin(angle) * ringR,
+  };
+});
+
 /**
- * Builds one of the 6 authentic PVC blowgun weapon models + optional Porta-Dardos (+3) / Tambor (+6) + optional Bocal mod.
+ * Builds one of the 7 authentic PVC blowgun weapon models + optional Porta-Dardos (+3) / Tambor (+6) + optional Bocal mod.
  */
 export function createWeaponModel(
   level: WeaponLevel,
@@ -723,7 +733,99 @@ export function createWeaponModel(
   const radius = 0.0112; // 22mm OD (matches 20mm Brazilian PVC pipe)
   const len = spec.lengthMeters;
 
-  if (spec.isDoubleBarrel) {
+  if (spec.isFiveBarrel) {
+    // Level 7: 5-Barrel PVC Cluster Blowgun (matching the reference photo on the green cutting mat!)
+    const tubeR = 0.0094;
+    for (const off of FIVE_BARREL_OFFSETS) {
+      const pipe = createHollowPvcTube(len, tubeR, mats);
+      pipe.position.set(off.x, off.y, 0);
+      root.add(pipe);
+    }
+
+    // Central core manifold stub at rear & front inside the 5-barrel bundle
+    const coreRearGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.075, 14);
+    coreRearGeo.rotateX(Math.PI / 2);
+    const coreRear = new THREE.Mesh(coreRearGeo, mats.pvc);
+    coreRear.position.set(0, 0, -0.055);
+    root.add(coreRear);
+
+    // 3 circular PVC spacer collars wrapped tightly with black vinyl electrical tape!
+    const collarZList = [-0.095, -0.255, -0.415];
+    for (const cz of collarZList) {
+      const collarGeo = new THREE.CylinderGeometry(0.0315, 0.0315, 0.036, 22);
+      collarGeo.rotateX(Math.PI / 2);
+      const collar = new THREE.Mesh(collarGeo, mats.pvc);
+      collar.position.set(0, 0, cz);
+      collar.castShadow = true;
+      root.add(collar);
+
+      const tapeCollarGeo = new THREE.CylinderGeometry(0.0328, 0.0328, 0.024, 22);
+      tapeCollarGeo.rotateX(Math.PI / 2);
+      const tapeCollar = new THREE.Mesh(tapeCollarGeo, mats.tape);
+      tapeCollar.position.set(0, 0, cz);
+      root.add(tapeCollar);
+    }
+
+    // Lower parallel PVC support bar running underneath the 5-barrel bundle (linked by 90° elbows!)
+    const railY = -0.052;
+    const railLen = 0.33;
+    const railGeo = new THREE.CylinderGeometry(0.0102, 0.0102, railLen, 14);
+    railGeo.rotateX(Math.PI / 2);
+    const rail = new THREE.Mesh(railGeo, mats.pvc);
+    rail.position.set(0, railY, -0.26);
+    rail.castShadow = true;
+    root.add(rail);
+
+    // Rear & front 90° PVC elbows joining the lower rail up into the 5-barrel cluster
+    for (const ez of [-0.095, -0.425]) {
+      const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.038, 12), mats.pvc);
+      riser.position.set(0, -0.035, ez);
+      root.add(riser);
+
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 10), mats.pvc);
+      elbow.position.set(0, railY, ez);
+      root.add(elbow);
+    }
+
+    // Rear angled/curved PVC pistol grip lashed with black electrical tape to the rear underside!
+    const rearGripGroup = new THREE.Group();
+    rearGripGroup.position.set(0, railY - 0.008, -0.115);
+    const rearStub = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.055, 14), mats.pvc);
+    rearStub.rotation.x = Math.PI / 2;
+    rearStub.position.set(0, -0.012, -0.025);
+    rearGripGroup.add(rearStub);
+
+    const rearCurved = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0135, 0.095, 14), mats.pvc);
+    rearCurved.position.set(0, -0.048, 0.022);
+    rearCurved.rotation.x = 0.44;
+    rearCurved.castShadow = true;
+    rearGripGroup.add(rearCurved);
+
+    // Heavy black electrical tape lashing rear grip onto lower rail
+    for (const tz of [-0.012, 0.012]) {
+      const lash = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.044, 0.02), mats.tape);
+      lash.position.set(0, -0.006, tz);
+      rearGripGroup.add(lash);
+    }
+    root.add(rearGripGroup);
+
+    // Front vertical PVC foregrip with black tape at the T-joint and grip wrap!
+    const frontGripGroup = new THREE.Group();
+    frontGripGroup.position.set(0, railY, -0.365);
+    const tJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.036, 14), mats.tape);
+    tJoint.rotation.x = Math.PI / 2;
+    frontGripGroup.add(tJoint);
+
+    const vGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.013, 0.098, 14), mats.pvc);
+    vGrip.position.set(0, -0.052, 0);
+    vGrip.castShadow = true;
+    frontGripGroup.add(vGrip);
+
+    const vGripTape = new THREE.Mesh(new THREE.CylinderGeometry(0.0134, 0.0136, 0.052, 14), mats.tape);
+    vGripTape.position.set(0, -0.055, 0);
+    frontGripGroup.add(vGripTape);
+    root.add(frontGripGroup);
+  } else if (spec.isDoubleBarrel) {
     // Level 5: Two parallel 20mm brown PVC barrels side by side
     const leftPipe = createHollowPvcTube(len, radius, mats);
     leftPipe.position.x = -0.0122;
@@ -756,12 +858,12 @@ export function createWeaponModel(
     }
   }
 
-  // Handles
-  if (level >= 2) {
+  // Handles (Level 7 builds its own bespoke lower rail + vertical foregrip + rear taped handle above!)
+  if (level >= 2 && !spec.isFiveBarrel) {
     const rearGrip = createCurvedHandle(-0.135, true, spec.isDoubleBarrel, mats);
     root.add(rearGrip);
   }
-  if (level >= 3) {
+  if (level >= 3 && !spec.isFiveBarrel) {
     const frontZ = level === 6 ? -0.42 : -0.345;
     const frontGrip = createCurvedHandle(frontZ, false, spec.isDoubleBarrel, mats);
     root.add(frontGrip);
@@ -872,7 +974,7 @@ export function createWeaponModel(
   }
 
   // Optional side-mounted Porta-Dardos (+3) or Tambor Improvisado (+6) on the LEFT side (-X)
-  if (ammoHolder === 'quiver') {
+  if (spec.supportsAttachments && ammoHolder === 'quiver') {
     const quiver = createQuiverMesh(mats, holderDarts ?? 3);
     const xPos = spec.isDoubleBarrel ? -0.036 : -0.024;
     quiver.position.set(xPos, 0.002, -0.235);
@@ -887,7 +989,7 @@ export function createWeaponModel(
       strap.position.set(-0.01, 0.001, tz);
       root.add(strap);
     }
-  } else if (ammoHolder === 'drum') {
+  } else if (spec.supportsAttachments && ammoHolder === 'drum') {
     const drum = createDrumHolderMesh(mats, holderDarts ?? 6);
     const xPos = spec.isDoubleBarrel ? -0.049 : -0.037;
     drum.position.set(xPos, -0.006, -0.235);
@@ -905,7 +1007,7 @@ export function createWeaponModel(
   }
 
   // Optional rear-mounted Bocal (Mouthpiece) mod for stronger blow seal & less dart drop
-  if (mouthpieceLevel !== 0) {
+  if (spec.supportsAttachments && mouthpieceLevel !== 0) {
     const bocal = createMouthpieceMesh(mouthpieceLevel, spec.isDoubleBarrel, mats);
     bocal.position.set(0, 0, 0.001);
     root.add(bocal);
@@ -1288,23 +1390,37 @@ export function buildSingleHand(isRight: boolean, mats: WeaponMaterials): THREE.
   heel.position.set(side * 0.017, -0.028, 0.017);
   hand.add(heel);
 
-  // 4 Curled fingers wrapping around the PVC handle/pipe
+  // 4 Articulated fingers wrapping around the PVC handle/pipe (finger 0 is index finger, independently extensible for Karambit spin!)
   for (let i = 0; i < 4; i++) {
+    const fingerGroup = new THREE.Group();
+    fingerGroup.name = i === 0 ? 'indexFinger' : `finger_${i}`;
+    fingerGroup.position.set(0, 0.017 - i * 0.015, 0);
+
     const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.028, 6, 8), mats.skin);
     finger.rotation.z = Math.PI / 2;
-    finger.position.set(side * -0.004, 0.017 - i * 0.015, -0.006);
-    hand.add(finger);
+    finger.position.set(side * -0.004, 0, -0.006);
+    fingerGroup.add(finger);
 
     // Knuckle wrap
     const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 8), mats.skin);
-    knuckle.position.set(side * 0.017, 0.017 - i * 0.015, -0.004);
-    hand.add(knuckle);
+    knuckle.position.set(side * 0.017, 0, -0.004);
+    fingerGroup.add(knuckle);
 
     // Fingertip pad curling inward
     const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 8, 8), mats.skin);
-    tip.position.set(side * -0.018, 0.017 - i * 0.015, -0.001);
-    hand.add(tip);
+    tip.position.set(side * -0.018, 0, -0.001);
+    fingerGroup.add(tip);
+
+    hand.add(fingerGroup);
   }
+
+  // Optional extended index finger mesh (hidden at rest, pops straight out through the Karambit pommel ring during spin!)
+  const extendedIndex = new THREE.Mesh(new THREE.CapsuleGeometry(0.0076, 0.056, 6, 10), mats.skin);
+  extendedIndex.name = 'extendedIndexFinger';
+  extendedIndex.rotation.z = Math.PI / 2;
+  extendedIndex.position.set(side * -0.012, 0.017, -0.004);
+  extendedIndex.visible = false;
+  hand.add(extendedIndex);
 
   // Articulated thumb wrapping cleanly on the opposing side
   const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.028, 6, 8), mats.skin);
@@ -1321,6 +1437,7 @@ export interface FirstPersonHands {
   leftHand: THREE.Group;
   configureForWeapon: (level: WeaponLevel) => void;
   configureForKarambit: () => void;
+  applyKarambitSpinHandPose: (spinT: number) => void;
   applyReloadPose: (
     leftSupportT: number,
     rightPoseT: number,
@@ -1353,11 +1470,16 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
   const slideReleaseLeftRot = new THREE.Euler(0.58, 0.42, -0.88);
 
+  const rightIndexCurled = rightHand.getObjectByName('indexFinger');
+  const rightIndexExtended = rightHand.getObjectByName('extendedIndexFinger');
+
   const resetToRestPose = () => {
     rightHand.position.copy(restRightPos);
     rightHand.rotation.copy(restRightRot);
     leftHand.position.copy(restLeftPos);
     leftHand.rotation.copy(restLeftRot);
+    if (rightIndexCurled) rightIndexCurled.visible = true;
+    if (rightIndexExtended) rightIndexExtended.visible = false;
   };
 
   const configureForWeapon = (level: WeaponLevel) => {
@@ -1377,6 +1499,13 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
 
       restLeftPos.set(-0.012, -0.02, -0.34);
       restLeftRot.set(0.12, 0.18, -0.18);
+    } else if (level === 7) {
+      // 5-Barrel PVC Cluster: right hand grips rear angled handle, left hand grips front vertical taped foregrip!
+      restRightPos.set(0.008, -0.105, -0.095);
+      restRightRot.set(-0.34, -0.08, 0.04);
+
+      restLeftPos.set(-0.008, -0.104, -0.365);
+      restLeftRot.set(0.06, 0.12, -0.06);
     } else {
       // Dual curved handles (L3, L4, L5, L6): both hands firmly gripping handles from underneath
       const frontZ = level === 6 ? -0.43 : -0.355;
@@ -1396,6 +1525,26 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     restRightPos.set(0.006, 0.014, -0.036);
     restRightRot.set(-0.34, -0.18, 0.12);
     resetToRestPose();
+  };
+
+  /** Extends the right index finger straight through the Karambit's pommel ring at (0,0,0) while spinning! */
+  const applyKarambitSpinHandPose = (spinT: number) => {
+    const t = Math.max(0, Math.min(1, spinT));
+    const ease = t * t * (3 - 2 * t);
+    // Shift palm slightly right & back so extended index finger passes dead-center through the ring at (0, 0, 0)!
+    rightHand.position.set(
+      THREE.MathUtils.lerp(restRightPos.x, 0.022, ease),
+      THREE.MathUtils.lerp(restRightPos.y, -0.016, ease),
+      THREE.MathUtils.lerp(restRightPos.z, 0.006, ease),
+    );
+    rightHand.rotation.set(
+      THREE.MathUtils.lerp(restRightRot.x, -0.08, ease),
+      THREE.MathUtils.lerp(restRightRot.y, -0.04, ease),
+      THREE.MathUtils.lerp(restRightRot.z, 0.05, ease),
+    );
+    const showExtended = t > 0.15;
+    if (rightIndexCurled) rightIndexCurled.visible = !showExtended;
+    if (rightIndexExtended) rightIndexExtended.visible = showExtended;
   };
 
   const applyLeftHandTarget = (
@@ -1465,6 +1614,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     leftHand,
     configureForWeapon,
     configureForKarambit,
+    applyKarambitSpinHandPose,
     applyReloadPose,
     applyLeftHandTarget,
     applySlidePose,
@@ -1959,4 +2109,118 @@ export function createCardboardKarambitModel(mats: WeaponMaterials): THREE.Group
   }
 
   return root;
+}
+
+/**
+ * Tactical flying quadcopter drone target patrolling high above the arena:
+ * matte charcoal chassis, bright cyan/amber optical eye, 4 angled boom arms,
+ * 4 spinning rotor blades, and glowing nav LEDs.
+ */
+export function createFlyingDroneMesh(): {
+  group: THREE.Group;
+  rotors: THREE.Object3D[];
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [];
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x262c34,
+    roughness: 0.45,
+    metalness: 0.52,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.35,
+    metalness: 0.3,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 1.5,
+    roughness: 0.15,
+  });
+  const rotorMat = new THREE.MeshStandardMaterial({
+    color: 0x111519,
+    roughness: 0.5,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const ledRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const ledGreenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  disposables.push(bodyMat, accentMat, eyeMat, rotorMat, ledRedMat, ledGreenMat);
+
+  // Central octagonal/compact quadcopter chassis
+  const coreGeo = new THREE.BoxGeometry(0.36, 0.14, 0.42);
+  const topCapGeo = new THREE.BoxGeometry(0.28, 0.06, 0.32);
+  const eyeGeo = new THREE.SphereGeometry(0.062, 14, 12);
+  const armGeo = new THREE.BoxGeometry(0.055, 0.036, 0.42);
+  const motorGeo = new THREE.CylinderGeometry(0.048, 0.052, 0.065, 12);
+  const guardGeo = new THREE.TorusGeometry(0.165, 0.012, 8, 22);
+  guardGeo.rotateX(Math.PI / 2);
+  const bladeGeo = new THREE.BoxGeometry(0.29, 0.008, 0.036);
+  const ledGeo = new THREE.SphereGeometry(0.022, 8, 8);
+  disposables.push(coreGeo, topCapGeo, eyeGeo, armGeo, motorGeo, guardGeo, bladeGeo, ledGeo);
+
+  const core = new THREE.Mesh(coreGeo, bodyMat);
+  core.castShadow = true;
+  group.add(core);
+
+  const topCap = new THREE.Mesh(topCapGeo, accentMat);
+  topCap.position.y = 0.09;
+  group.add(topCap);
+
+  // Glowing front camera gimbal eye
+  const eye = new THREE.Mesh(eyeGeo, eyeMat);
+  eye.position.set(0, -0.02, 0.21);
+  group.add(eye);
+
+  // 4 Diagonal arms + motor pods + rotor guards + spinning twin-blade rotors
+  const rotors: THREE.Object3D[] = [];
+  const corners: [number, number][] = [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ];
+
+  corners.forEach(([sx, sz], idx) => {
+    const angle = Math.atan2(sx, sz);
+    const arm = new THREE.Mesh(armGeo, bodyMat);
+    arm.position.set(sx * 0.24, 0.01, sz * 0.24);
+    arm.rotation.y = angle;
+    group.add(arm);
+
+    const mx = sx * 0.39;
+    const mz = sz * 0.39;
+
+    const motor = new THREE.Mesh(motorGeo, bodyMat);
+    motor.position.set(mx, 0.03, mz);
+    group.add(motor);
+
+    const guard = new THREE.Mesh(guardGeo, accentMat);
+    guard.position.set(mx, 0.055, mz);
+    group.add(guard);
+
+    const rotorGroup = new THREE.Group();
+    rotorGroup.position.set(mx, 0.068, mz);
+    const b1 = new THREE.Mesh(bladeGeo, rotorMat);
+    const b2 = new THREE.Mesh(bladeGeo, rotorMat);
+    b2.rotation.y = Math.PI / 2;
+    rotorGroup.add(b1, b2);
+    group.add(rotorGroup);
+    rotors.push(rotorGroup);
+
+    const led = new THREE.Mesh(ledGeo, sz > 0 ? ledGreenMat : ledRedMat);
+    led.position.set(mx, -0.015, mz);
+    group.add(led);
+    void idx;
+  });
+
+  return {
+    group,
+    rotors,
+    dispose: () => disposables.forEach((d) => d.dispose()),
+  };
 }

@@ -176,7 +176,7 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
       const sinY = Math.sin(radar.playerYaw);
 
       for (const blip of radar.blips) {
-        if (blip.type !== 'target' && blip.type !== 'crate') continue;
+        if (blip.type !== 'target' && blip.type !== 'crate' && blip.type !== 'drone') continue;
         const dx = blip.x - radar.playerX;
         const dz = blip.z - radar.playerZ;
         const rx = dx * cosY - dz * sinY;
@@ -198,6 +198,19 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
           ctx.beginPath();
           ctx.moveTo(x0 + 1, y0 + s - 1);
           ctx.lineTo(x0 + s - 1, y0 + 1);
+          ctx.stroke();
+        } else if (blip.type === 'drone') {
+          // Cyan diamond blip for patrolling flying drones
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(px, py - 5);
+          ctx.lineTo(px + 5, py);
+          ctx.lineTo(px, py + 5);
+          ctx.lineTo(px - 5, py);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1;
           ctx.stroke();
         } else {
           ctx.fillStyle = '#ef4444';
@@ -247,6 +260,201 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
         className="px-2.5 py-0.5 bg-[rgba(4,22,34,0.72)] border border-cyan-400/35 text-[11px] font-display font-semibold tracking-wider text-cyan-200/95"
       >
         {initialLabel}
+      </div>
+    </div>
+  );
+};
+
+interface FullArenaMapOverlayProps {
+  onRegisterDraw: (drawFn: ((snapshot: RadarSnapshot) => void) | null) => void;
+  areaLabel: string;
+}
+
+const FULL_MAP_SIZE = 440;
+
+/**
+ * Full-arena tactical map overlay toggled via [M]:
+ * shows the entire 17x17 labyrinth (tall & low jumpable walls), live player position/direction,
+ * crafting crates, active targets (Modo Tempo), and patrolling flying drones!
+ */
+export const FullArenaMapOverlay: React.FC<FullArenaMapOverlayProps> = ({
+  onRegisterDraw,
+  areaLabel,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const draw = (radar: RadarSnapshot) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const rows = radar.grid.length;
+      const cols = radar.grid[0].length;
+      const pad = 16;
+      const usable = FULL_MAP_SIZE - pad * 2;
+      const cellPx = usable / Math.max(rows, cols);
+      const worldToMap = (wx: number, wz: number) => ({
+        x: pad + (wx / radar.cellSize) * cellPx,
+        y: pad + (wz / radar.cellSize) * cellPx,
+      });
+
+      ctx.clearRect(0, 0, FULL_MAP_SIZE, FULL_MAP_SIZE);
+      ctx.fillStyle = 'rgba(5, 16, 24, 0.92)';
+      ctx.fillRect(0, 0, FULL_MAP_SIZE, FULL_MAP_SIZE);
+
+      // Subtle tactical grid lines
+      ctx.strokeStyle = 'rgba(56, 217, 245, 0.08)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= cols; i++) {
+        const x = pad + i * cellPx;
+        ctx.beginPath();
+        ctx.moveTo(x, pad);
+        ctx.lineTo(x, pad + rows * cellPx);
+        ctx.stroke();
+      }
+      for (let r = 0; r <= rows; r++) {
+        const y = pad + r * cellPx;
+        ctx.beginPath();
+        ctx.moveTo(pad, y);
+        ctx.lineTo(pad + cols * cellPx, y);
+        ctx.stroke();
+      }
+
+      // Draw tall walls (1) and low jumpable walls (2)
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = radar.grid[r][c];
+          if (cell !== 1 && cell !== 2) continue;
+          const x = pad + c * cellPx;
+          const y = pad + r * cellPx;
+          if (cell === 2) {
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+          } else {
+            ctx.fillStyle = 'rgba(56, 217, 245, 0.34)';
+            ctx.strokeStyle = 'rgba(125, 240, 255, 0.65)';
+          }
+          ctx.lineWidth = 1;
+          ctx.fillRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+          ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+        }
+      }
+
+      // Draw blips (targets, crates, flying drones)
+      for (const blip of radar.blips) {
+        const p = worldToMap(blip.x, blip.z);
+        if (blip.type === 'crate') {
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(p.x - 5, p.y - 5, 10, 10);
+          ctx.strokeStyle = '#1f1205';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(p.x - 5, p.y - 5, 10, 10);
+        } else if (blip.type === 'drone') {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - 6.5);
+          ctx.lineTo(p.x + 6.5, p.y);
+          ctx.lineTo(p.x, p.y + 6.5);
+          ctx.lineTo(p.x - 6.5, p.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        } else if (blip.type === 'target') {
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Draw live player vision cone & directional arrow
+      const pp = worldToMap(radar.playerX, radar.playerZ);
+      const lookX = -Math.sin(radar.playerYaw);
+      const lookZ = -Math.cos(radar.playerYaw);
+      const ang = Math.atan2(lookZ, lookX);
+
+      ctx.save();
+      ctx.translate(pp.x, pp.y);
+      ctx.rotate(ang);
+      const cone = ctx.createRadialGradient(0, 0, 2, 0, 0, 44);
+      cone.addColorStop(0, 'rgba(103, 232, 249, 0.45)');
+      cone.addColorStop(1, 'rgba(103, 232, 249, 0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 44, -0.5, 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.lineTo(-6, 5.5);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, -5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    onRegisterDraw(draw);
+    return () => {
+      onRegisterDraw(null);
+    };
+  }, [onRegisterDraw]);
+
+  return (
+    <div className="fixed inset-0 z-25 pointer-events-none flex items-center justify-center bg-[rgba(4,8,12,0.52)] p-4">
+      <div className="bg-[rgba(6,16,24,0.95)] border-2 border-cyan-400/65 shadow-2xl p-4 flex flex-col items-center gap-3">
+        <div className="w-full flex items-center justify-between gap-4 border-b border-cyan-400/25 pb-2">
+          <div>
+            <div className="font-display text-[10px] font-bold tracking-[0.18em] text-cyan-300">
+              MAPA TÁTICO COMPLETO
+            </div>
+            <div className="font-display text-sm font-extrabold tracking-wider text-white">
+              {areaLabel}
+            </div>
+          </div>
+          <span className="px-2.5 py-1 bg-cyan-500/15 border border-cyan-400/45 font-mono-num text-[11px] font-bold text-cyan-200">
+            [M] FECHAR
+          </span>
+        </div>
+
+        <canvas
+          ref={canvasRef}
+          width={FULL_MAP_SIZE}
+          height={FULL_MAP_SIZE}
+          className="block w-[min(440px,76vmin)] h-[min(440px,76vmin)] border border-cyan-400/30"
+        />
+
+        <div className="w-full flex flex-wrap items-center justify-center gap-3.5 text-[10px] font-display tracking-wider text-white/80">
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 bg-white inline-block" /> VOCÊ
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 bg-cyan-400/65 border border-cyan-300 inline-block" /> MURO ALTO
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 bg-amber-400/50 border border-amber-300 inline-block" /> MURO BAIXO
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 bg-sky-400 rotate-45 inline-block" /> DRONE
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 bg-amber-500 inline-block" /> CAIXOTE
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" /> ALVO
+          </span>
+        </div>
       </div>
     </div>
   );

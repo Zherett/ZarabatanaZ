@@ -11,6 +11,7 @@ import {
   CHEST_SPAWNS_TIME,
   CRATE_WORKBENCHES,
   CrateWorkbenchDef,
+  DRONE_PATROL_CELLS,
   FREE_TARGET_SPAWNS,
   getGridForMode,
   getSupportGroundY,
@@ -20,6 +21,7 @@ import {
   PICKUP_SPAWNS_FREE,
   PICKUP_SPAWNS_TIME,
   PLAYER_SPAWN,
+  RANDOM_WEAPON_SPAWN_CELLS,
   resolveMazeCollision,
   resolvePlatformBoxesCollision,
   SolidPlatformBox,
@@ -66,6 +68,7 @@ import {
   createCrumpledDartMesh,
   createFirstPersonHands,
   createFloorPaperSheetMesh,
+  createFlyingDroneMesh,
   createItemShowcaseMesh,
   createLootChestMesh,
   createMenuCrateDiorama,
@@ -74,6 +77,7 @@ import {
   createWeaponMaterials,
   createWeaponModel,
   FirstPersonHands,
+  FIVE_BARREL_OFFSETS,
   PickupVisualKind,
   updatePickupComparisonArrow,
   WeaponMaterials,
@@ -92,7 +96,60 @@ const _reloadHandRot = new THREE.Euler();
 const TARGET_RESPAWN_SECONDS = 18;
 const CHEST_RESPAWN_SECONDS = TARGET_RESPAWN_SECONDS * 2; // 36s (double target respawn time!)
 const BALLOON_RESPAWN_SECONDS = 14;
+const DRONE_RESPAWN_SECONDS = 34;
 const SETTINGS_STORAGE_KEY = 'zarabatanaz_settings_v1';
+const HIDDEN_SLIDE_TUNING_KEY = 'zarabatanaz_slide_tuning_v1';
+
+interface HiddenSlideTuning {
+  slideDuration: number;
+  slideStartSpeed: number;
+  slideEndSpeed: number;
+  prevSlideDuration: number;
+  prevSlideStartSpeed: number;
+  prevSlideEndSpeed: number;
+}
+
+const DEFAULT_HIDDEN_SLIDE_TUNING: HiddenSlideTuning = {
+  // Slightly shorter slide reach (~9% reduction) while covertly keeping previous baseline saved
+  slideDuration: 0.90,
+  slideStartSpeed: 9.0,
+  slideEndSpeed: 3.15,
+  prevSlideDuration: 0.98,
+  prevSlideStartSpeed: 9.6,
+  prevSlideEndSpeed: 3.4,
+};
+
+function loadHiddenSlideTuning(): HiddenSlideTuning {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_SLIDE_TUNING_KEY);
+    if (!raw) {
+      window.localStorage.setItem(HIDDEN_SLIDE_TUNING_KEY, JSON.stringify(DEFAULT_HIDDEN_SLIDE_TUNING));
+      return { ...DEFAULT_HIDDEN_SLIDE_TUNING };
+    }
+    const p = JSON.parse(raw) as Partial<HiddenSlideTuning>;
+    const merged: HiddenSlideTuning = {
+      slideDuration:
+        typeof p.slideDuration === 'number'
+          ? THREE.MathUtils.clamp(p.slideDuration, 0.55, 1.35)
+          : DEFAULT_HIDDEN_SLIDE_TUNING.slideDuration,
+      slideStartSpeed:
+        typeof p.slideStartSpeed === 'number'
+          ? THREE.MathUtils.clamp(p.slideStartSpeed, 6.5, 12.0)
+          : DEFAULT_HIDDEN_SLIDE_TUNING.slideStartSpeed,
+      slideEndSpeed:
+        typeof p.slideEndSpeed === 'number'
+          ? THREE.MathUtils.clamp(p.slideEndSpeed, 2.2, 5.5)
+          : DEFAULT_HIDDEN_SLIDE_TUNING.slideEndSpeed,
+      prevSlideDuration: DEFAULT_HIDDEN_SLIDE_TUNING.prevSlideDuration,
+      prevSlideStartSpeed: DEFAULT_HIDDEN_SLIDE_TUNING.prevSlideStartSpeed,
+      prevSlideEndSpeed: DEFAULT_HIDDEN_SLIDE_TUNING.prevSlideEndSpeed,
+    };
+    window.localStorage.setItem(HIDDEN_SLIDE_TUNING_KEY, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return { ...DEFAULT_HIDDEN_SLIDE_TUNING };
+  }
+}
 
 function loadSavedSettings(): GameSettings {
   try {
@@ -113,6 +170,14 @@ function loadSavedSettings(): GameSettings {
       interactKey: typeof parsed.interactKey === 'string' && parsed.interactKey ? parsed.interactKey : 'KeyE',
       inventoryKey: typeof parsed.inventoryKey === 'string' && parsed.inventoryKey ? parsed.inventoryKey : 'KeyI',
       inspectKey: typeof parsed.inspectKey === 'string' && parsed.inspectKey ? parsed.inspectKey : 'KeyJ',
+      nextWeaponBind:
+        typeof parsed.nextWeaponBind === 'string' && parsed.nextWeaponBind
+          ? parsed.nextWeaponBind
+          : 'WheelUp',
+      prevWeaponBind:
+        typeof parsed.prevWeaponBind === 'string' && parsed.prevWeaponBind
+          ? parsed.prevWeaponBind
+          : 'WheelDown',
       gamepadEnabled: typeof parsed.gamepadEnabled === 'boolean' ? parsed.gamepadEnabled : true,
       gamepadSensitivity:
         typeof parsed.gamepadSensitivity === 'number'
@@ -175,6 +240,24 @@ interface RoamingBalloon {
   phaseOffset: number;
   colorHex: number;
   state: 'alive' | 'popped';
+  respawnTimer: number;
+}
+
+interface FlyingDrone {
+  id: number;
+  group: THREE.Group;
+  rotors: THREE.Object3D[];
+  dispose: () => void;
+  x: number;
+  y: number;
+  z: number;
+  baseY: number;
+  targetX: number;
+  targetZ: number;
+  speed: number;
+  radius: number;
+  phaseOffset: number;
+  state: 'alive' | 'destroyed';
   respawnTimer: number;
 }
 
@@ -300,6 +383,7 @@ export class GameEngine {
   private mazeDispose: () => void = () => {};
   private targets: FloatingTarget[] = [];
   private balloons: RoamingBalloon[] = [];
+  private drones: FlyingDrone[] = [];
   private chests: ActiveChest[] = [];
   private pickups: ActivePickup[] = [];
   private paperSheetsOnFloor: ActivePaperSheet[] = [];
@@ -337,7 +421,7 @@ export class GameEngine {
   private blockSprintUntilRelease = false;
   private isSliding = false;
   private slideTimer = 0;
-  private readonly slideDuration = 0.98;
+  private hiddenSlideTuning: HiddenSlideTuning = loadHiddenSlideTuning();
   private slideCooldown = 0;
   private slideProgress = 0; // 0..1 smooth blend for crouch, tilt, hands & test leg sprite
   private slideDirX = 0;
@@ -351,12 +435,20 @@ export class GameEngine {
   private lastHorizVelZ = 0;
   private currentSpeedMs = 0;
 
-  // Match start countdown, Sniper feel/rangefinder & live telemetry
+  // Match start countdown, Sniper feel/rangefinder/sway/breath-hold, full map & live telemetry
   private countdownTimer = 0;
   private lastCountdownBeep = -1;
   private sniperKick = 0;
   private sniperPitchRecoil = 0;
   private sniperRangeMeters: number | null = null;
+  private sniperSwayPhase = 0;
+  private sniperSwayYaw = 0;
+  private sniperSwayPitch = 0;
+  private sniperSwayPxX = 0;
+  private sniperSwayPxY = 0;
+  private isHoldingBreath = false;
+  private wasHoldingBreath = false;
+  private mapOpen = false;
   private smoothedFps = 60;
   private smoothedFrameMs = 16.7;
   private radarDrawCallback: ((snapshot: RadarSnapshot) => void) | null = null;
@@ -402,6 +494,8 @@ export class GameEngine {
   private activeSlot: ActiveSlotNumber = 2; // 1 = Karambit Melee, 2 = Primary Blowgun, 3 = Secondary Blowgun
   private karambitSpinPivot: THREE.Object3D | null = null;
   private karambitSlashTimer = 0;
+  private karambitDrawSpinTimer = 0;
+  private readonly karambitDrawSpinDuration = 0.68;
   private inspectTimer = 0;
   private inspectDuration = 1.6;
   private inspectTapSoundPlayed = false;
@@ -759,6 +853,8 @@ export class GameEngine {
     this.targets = [];
     this.balloons.forEach((b) => b.dispose());
     this.balloons = [];
+    this.drones.forEach((d) => d.dispose());
+    this.drones = [];
     this.chests.forEach((c) => c.dispose());
     this.chests = [];
     this.pickups = [];
@@ -807,6 +903,14 @@ export class GameEngine {
     this.sniperKick = 0;
     this.sniperPitchRecoil = 0;
     this.sniperRangeMeters = null;
+    this.sniperSwayPhase = 0;
+    this.sniperSwayYaw = 0;
+    this.sniperSwayPitch = 0;
+    this.sniperSwayPxX = 0;
+    this.sniperSwayPxY = 0;
+    this.isHoldingBreath = false;
+    this.wasHoldingBreath = false;
+    this.mapOpen = false;
     this.boostTimers = { stamina: 0, combat: 0, craft: 0 };
     this.reloadKeyDown = false;
     this.reloadKeyHoldTime = 0;
@@ -831,6 +935,7 @@ export class GameEngine {
     this.activeSlotIndex = 0;
     this.activeSlot = 2;
     this.karambitSlashTimer = 0;
+    this.karambitDrawSpinTimer = 0;
     this.inspectTimer = 0;
     this.inspectTapSoundPlayed = false;
     this.bagLevel = 0;
@@ -1019,6 +1124,40 @@ export class GameEngine {
       }
     }
 
+    // 2b. Spawn flying tactical drones (2 in Modo Livre, 1 bonus drone in Modo Tempo) with respawn timer!
+    const droneCount = mode === 'free_play' ? 2 : 1;
+    for (let i = 0; i < droneCount; i++) {
+      const startIdx = (i * 7 + Math.floor(Math.random() * DRONE_PATROL_CELLS.length)) % DRONE_PATROL_CELLS.length;
+      const nextIdx = (startIdx + 4) % DRONE_PATROL_CELLS.length;
+      const startCell = DRONE_PATROL_CELLS[startIdx];
+      const nextCell = DRONE_PATROL_CELLS[nextIdx];
+      const pos = cellToWorld(startCell.col, startCell.row);
+      const dest = cellToWorld(nextCell.col, nextCell.row);
+      const baseY = 3.55 + i * 0.65;
+
+      const built = createFlyingDroneMesh();
+      built.group.position.set(pos.x, baseY, pos.z);
+      this.worldDynamicGroup.add(built.group);
+
+      this.drones.push({
+        id: i,
+        group: built.group,
+        rotors: built.rotors,
+        dispose: built.dispose,
+        x: pos.x,
+        y: baseY,
+        z: pos.z,
+        baseY,
+        targetX: dest.x,
+        targetZ: dest.z,
+        speed: 3.1 + i * 0.45,
+        radius: 0.56,
+        phaseOffset: i * 2.1,
+        state: 'alive',
+        respawnTimer: 0,
+      });
+    }
+
     // 3. Spawn small wooden supply chests ("Baús")
     const chestDefs = mode === 'free_play' ? CHEST_SPAWNS_FREE : CHEST_SPAWNS_TIME;
     chestDefs.forEach((def) => {
@@ -1048,11 +1187,24 @@ export class GameEngine {
       });
     });
 
-    // 4. Spawn floor pickups (weapons start at 0 loaded darts until loaded by player; mods & ammo)
+    // 4. Spawn floor pickups — weapons are randomized across valid arena spots every match!
     const pickupDefs = mode === 'free_play' ? PICKUP_SPAWNS_FREE : PICKUP_SPAWNS_TIME;
+    const shuffledWeaponCells = [...RANDOM_WEAPON_SPAWN_CELLS];
+    for (let i = shuffledWeaponCells.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = shuffledWeaponCells[i];
+      shuffledWeaponCells[i] = shuffledWeaponCells[j];
+      shuffledWeaponCells[j] = tmp;
+    }
+    let weaponCellCursor = 0;
+
     const activeLevel = this.getActiveWeapon().level;
     pickupDefs.forEach((def) => {
-      const pos = cellToWorld(def.col, def.row);
+      const cellCoord =
+        def.kind === 'weapon' && weaponCellCursor < shuffledWeaponCells.length
+          ? shuffledWeaponCells[weaponCellCursor++]
+          : { col: def.col, row: def.row };
+      const pos = cellToWorld(cellCoord.col, cellCoord.row);
       const mesh = createPickupDisplay(
         def.kind,
         def.weaponLevel,
@@ -1242,6 +1394,11 @@ export class GameEngine {
     const src = this.weaponSlots[fromSlot];
     const dst = this.weaponSlots[toSlot];
     if (!src || !dst) return;
+    if (!WEAPON_SPECS[dst.level].supportsAttachments) {
+      this.showToast(`${WEAPON_SPECS[dst.level].shortName} não suporta acessórios de bocal ou munição!`, 'red');
+      this.emitHud();
+      return;
+    }
 
     if (kind === 'mouthpiece') {
       if (src.mouthpieceLevel === 0 && dst.mouthpieceLevel === 0) return;
@@ -1315,9 +1472,12 @@ export class GameEngine {
 
     this.rebuildEquippedWeaponMesh();
     if (slot === 1) {
+      // Automatically spin the Karambit 1 full turn around the extended index finger on draw!
+      this.karambitDrawSpinTimer = this.karambitDrawSpinDuration;
       this.sound.playKarambitSpin();
       this.showToast('Slot [1]: Karambit de Papelão (+14% velocidade de corrida)', 'gold');
     } else {
+      this.karambitDrawSpinTimer = 0;
       const target = this.getActiveWeapon();
       const spec = WEAPON_SPECS[target.level];
       this.sound.playAimShift();
@@ -1436,7 +1596,7 @@ export class GameEngine {
     this.paperSheets -= 1;
     this.craftingStage = 'slicing';
     this.craftingTimer = 0;
-    this.craftingDuration = this.hasBoost('craft') ? 1.45 : 3.1;
+    this.craftingDuration = this.hasBoost('craft') ? 1.15 : 3.4;
     this.craftingRig.resetSequenceTrackers();
     this.sound.playPaperRustle();
     this.emitHud();
@@ -1619,6 +1779,18 @@ export class GameEngine {
     }
   }
 
+  private handleWeaponCycleInput(code: string): boolean {
+    if (code === this.settings.nextWeaponBind) {
+      this.cycleWeaponSlot(1);
+      return true;
+    }
+    if (code === this.settings.prevWeaponBind) {
+      this.cycleWeaponSlot(-1);
+      return true;
+    }
+    return false;
+  }
+
   // --- Event Listeners ---
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -1663,13 +1835,13 @@ export class GameEngine {
             : shiftHeld && !this.blockSprintUntilRelease;
         this.jumpedWhileSprinting = this.isSprinting || this.isSliding || wantSprint;
         this.slideBuffered = false;
-        this.airVelX = this.lastHorizVelX;
-        this.airVelZ = this.lastHorizVelZ;
+        this.airVelX = this.lastHorizVelX * 0.78;
+        this.airVelZ = this.lastHorizVelZ * 0.78;
         if (this.isSliding) {
           this.isSliding = false;
           this.slideCooldown = 0.25;
         }
-        this.playerVy = 7.65;
+        this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
       }
@@ -1683,6 +1855,13 @@ export class GameEngine {
       }
     } else if (e.code === this.settings.inspectKey && !e.repeat) {
       this.tryStartInspect();
+    } else if (e.code === 'KeyM' && !e.repeat) {
+      e.preventDefault();
+      this.mapOpen = !this.mapOpen;
+      this.sound.playMenuNav(this.mapOpen);
+      this.emitHud();
+    } else if (!e.repeat && this.handleWeaponCycleInput(e.code)) {
+      e.preventDefault();
     } else if (e.code === this.settings.inventoryKey && !e.repeat) {
       e.preventDefault();
       this.openInventory();
@@ -1725,7 +1904,10 @@ export class GameEngine {
     } else if (e.code === 'Digit3') {
       this.selectSlot(3);
     } else if (e.code === 'Escape' && !e.repeat) {
-      if (performance.now() - this.modalExitTimestamp > 220) {
+      if (this.mapOpen) {
+        this.mapOpen = false;
+        this.emitHud();
+      } else if (performance.now() - this.modalExitTimestamp > 220) {
         this.pauseGame();
       }
     }
@@ -1779,6 +1961,12 @@ export class GameEngine {
       this.requestPointerLock();
     }
 
+    const mouseCode = `Mouse${e.button}`;
+    if (e.button !== 0 && e.button !== 2 && this.handleWeaponCycleInput(mouseCode)) {
+      e.preventDefault();
+      return;
+    }
+
     if (e.button === 2) {
       if (this.activeSlot === 1) {
         // Right-click with Karambit gives a quick spin flourish!
@@ -1799,6 +1987,12 @@ export class GameEngine {
   };
 
   private onMouseUp = (e: MouseEvent) => {
+    const mouseCode = `Mouse${e.button}`;
+    if (e.button !== 0 && e.button !== 2 && this.handleWeaponCycleInput(mouseCode)) {
+      e.preventDefault();
+      return;
+    }
+
     if (e.button === 2) {
       this.rightMouseDown = false;
     }
@@ -1839,7 +2033,8 @@ export class GameEngine {
 
   private onWheel = (e: WheelEvent) => {
     if (this.phase !== 'playing') return;
-    this.cycleWeaponSlot(e.deltaY > 0 ? 1 : -1);
+    const wheelCode = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
+    this.handleWeaponCycleInput(wheelCode);
   };
 
   private onContextMenu = (e: MouseEvent) => {
@@ -1888,6 +2083,9 @@ export class GameEngine {
     this.slideProgress = 0;
     this.slideBuffered = false;
     this.jumpedWhileSprinting = false;
+    this.mapOpen = false;
+    this.isHoldingBreath = false;
+    this.wasHoldingBreath = false;
     if (this.posture === 'inspecting') {
       this.posture = 'idle';
       this.inspectTimer = 0;
@@ -1970,7 +2168,8 @@ export class GameEngine {
     const pullingFromHolder = active.ammoHolder !== 'none' && active.holderDarts > 0;
     this.reloadSource = pullingFromHolder ? (active.ammoHolder as ReloadSource) : 'bag';
 
-    const baseDur = needed === 2 ? spec.reloadTime * 1.6 : spec.reloadTime;
+    const baseDur =
+      needed <= 1 ? spec.reloadTime : spec.reloadTime * (1 + (needed - 1) * 0.42);
     const holderMult = pullingFromHolder ? holderSpec.reloadTimeMult : 1.0;
     const boostMult = this.hasBoost('combat') ? 0.7 : 1.0;
 
@@ -2044,25 +2243,32 @@ export class GameEngine {
       this.sniperPitchRecoil = 0.022;
     }
 
-    const barrelOffsetX = spec.isDoubleBarrel
-      ? this.doubleBarrelIndex === 0
-        ? -0.0122
-        : 0.0122
+    const barrelOffsetX = spec.isFiveBarrel
+      ? FIVE_BARREL_OFFSETS[this.doubleBarrelIndex % 5].x
+      : spec.isDoubleBarrel
+        ? this.doubleBarrelIndex === 0
+          ? -0.0122
+          : 0.0122
+        : 0;
+    const barrelOffsetY = spec.isFiveBarrel
+      ? FIVE_BARREL_OFFSETS[this.doubleBarrelIndex % 5].y
       : 0;
-    if (spec.isDoubleBarrel) {
+    if (spec.isFiveBarrel) {
+      this.doubleBarrelIndex = (this.doubleBarrelIndex + 1) % 5;
+    } else if (spec.isDoubleBarrel) {
       this.doubleBarrelIndex = (this.doubleBarrelIndex + 1) % 2;
     }
 
-    this.sound.playBlow(spec.hasScope, spec.isDoubleBarrel);
+    this.sound.playBlow(spec.hasScope, spec.isDoubleBarrel || spec.isFiveBarrel);
     this.triggerGamepadRumble(spec.hasScope ? 140 : 75, spec.hasScope ? 0.5 : 0.25, spec.hasScope ? 0.45 : 0.15);
 
     this.camera.updateMatrixWorld(true);
     this.weaponPivot.updateMatrixWorld(true);
 
-    const muzzleLocal = _v1.set(barrelOffsetX, 0, -spec.lengthMeters - 0.02);
+    const muzzleLocal = _v1.set(barrelOffsetX, barrelOffsetY, -spec.lengthMeters - 0.02);
     const muzzleWorld = muzzleLocal.clone().applyMatrix4(this.weaponPivot.matrixWorld);
 
-    const breechLocal = _v2.set(barrelOffsetX, 0, 0.01);
+    const breechLocal = _v2.set(barrelOffsetX, barrelOffsetY, 0.01);
     const breechWorld = breechLocal.clone().applyMatrix4(this.weaponPivot.matrixWorld);
 
     this.camera.getWorldDirection(_forward);
@@ -2072,18 +2278,21 @@ export class GameEngine {
     const isPrecisionSight =
       (spec.hasScope && this.aimProgress > 0.62) ||
       (this.settings.aimStyle === 'weapon_sight' && this.aimProgress > 0.65);
-    // Zero random sway when Sniper optical scope is fully steady!
-    const swayError =
-      spec.hasScope && this.aimProgress > 0.78
-        ? 0
-        : isPrecisionSight
-          ? spec.swayAmount * 0.08
-          : spec.swayAmount * 0.4;
     const launchDir = _forward.clone();
-    if (swayError > 0) {
-      launchDir.x += Math.sin(this.swayTime * 1.9) * swayError;
-      launchDir.y += Math.cos(this.swayTime * 2.3) * swayError;
+    if (spec.hasScope && this.aimProgress > 0.58) {
+      // Sniper follows the live visible breathing scope sway (steadied ~88% while holding [SHIFT]!)
+      const rightAxis = new THREE.Vector3().crossVectors(_forward, _up).normalize();
+      const upAxis = new THREE.Vector3().crossVectors(rightAxis, _forward).normalize();
+      launchDir.addScaledVector(rightAxis, this.sniperSwayYaw);
+      launchDir.addScaledVector(upAxis, this.sniperSwayPitch);
       launchDir.normalize();
+    } else {
+      const swayError = isPrecisionSight ? spec.swayAmount * 0.08 : spec.swayAmount * 0.4;
+      if (swayError > 0) {
+        launchDir.x += Math.sin(this.swayTime * 1.9) * swayError;
+        launchDir.y += Math.cos(this.swayTime * 2.3) * swayError;
+        launchDir.normalize();
+      }
     }
 
     // Safe dart spawn inside playerRadius (0.30m < 0.45m) so peeking a wall corner NEVER clips into walls!
@@ -2379,8 +2588,8 @@ export class GameEngine {
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
-    if (roll < 0.45) {
-      // Loot Type 0 (45% highest rate!): Temporary Boost (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
+    if (roll < 0.26) {
+      // Loot Type 0 (26%): Temporary Boost (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
       const chosen = this.pickRandomBoostKind();
       this.grantBoost(chosen);
       const bSpec = BOOST_SPECS[chosen];
@@ -2393,8 +2602,8 @@ export class GameEngine {
       this.spawnChestReveal(chest, visualKind);
       const mins = Math.round(bSpec.durationSeconds / 60);
       this.showToast(`Baú aberto! ${bSpec.name} ativado (${mins} min)!`, 'cyan');
-    } else if (this.bagLevel < 3 && roll < 0.56) {
-      // Loot Type A: Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
+    } else if (this.bagLevel < 3 && roll < 0.34) {
+      // Loot Type A (8%): Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       const bSpec = BAG_SPECS[this.bagLevel];
       this.spawnChestReveal(chest, 'bag');
@@ -2402,8 +2611,8 @@ export class GameEngine {
         `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
       );
-    } else if (roll < 0.74) {
-      // Loot Type B: Ammo bundle (+3 or +4 darts)
+    } else if (roll < 0.48) {
+      // Loot Type B (14%): Ammo bundle (+3 or +4 darts)
       const amount = 3 + Math.floor(Math.random() * 2);
       const res = this.addDartsToPlayer(amount);
       if (res.added > 0) {
@@ -2432,8 +2641,8 @@ export class GameEngine {
         });
         this.showToast(`Baú aberto! +${amount} Dardos deixados à frente (bolsa cheia)`, 'gold');
       }
-    } else if (this.isCraftingEnabled() && roll < 0.81) {
-      // Loot Type C (Modo Livre): Paper sheet or cut paper strips
+    } else if (this.isCraftingEnabled() && roll < 0.54) {
+      // Loot Type C (6% in Modo Livre): Paper sheet or cut paper strips
       const giveSheet = Math.random() < 0.5;
       if (giveSheet) {
         if (this.paperSheets < this.getPaperSheetsMax()) {
@@ -2469,9 +2678,9 @@ export class GameEngine {
           this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
         }
       }
-    } else if (roll < 0.91) {
-      // Loot Type D: Weapon (Levels 2..6) popping right out of the hollow chest
-      const candidates: WeaponLevel[] = [2, 3, 4, 5, 6];
+    } else if (roll < 0.92) {
+      // Loot Type D (38% — boosted weapon spawn rate in chests, including the new 5-Barrel PVC Cluster!)
+      const candidates: WeaponLevel[] = [2, 3, 4, 5, 6, 7];
       const lvl = candidates[Math.floor(Math.random() * candidates.length)];
       this.spawnDynamicPickup('weapon', dropX, dropZ, {
         weaponLevel: lvl,
@@ -2701,6 +2910,13 @@ export class GameEngine {
       this.sound.playPickup('dart');
       this.showToast(`+${res.added} Dardos de Papel coletados`, 'default');
     } else if (p.kind === 'quiver' || p.kind === 'drum') {
+      if (!WEAPON_SPECS[active.level].supportsAttachments) {
+        this.showHint(
+          `${WEAPON_SPECS[active.level].shortName} não suporta acessórios de munição! Troque de arma [2/3].`,
+          2.0,
+        );
+        return;
+      }
       const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
       const targetSpec = AMMO_HOLDER_SPECS[targetHolder];
       if (active.ammoHolder === targetHolder) {
@@ -2797,6 +3013,13 @@ export class GameEngine {
       this.sound.playPickup('quiver');
       this.showToast(`${bSpec.name} ativado (${mins} min)!`, 'cyan');
     } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
+      if (!WEAPON_SPECS[active.level].supportsAttachments) {
+        this.showHint(
+          `${WEAPON_SPECS[active.level].shortName} não suporta bocais! Troque de arma [2/3].`,
+          2.0,
+        );
+        return;
+      }
       if (p.mouthpieceLevel === active.mouthpieceLevel) {
         this.showHint(`Esta arma já está equipada com ${MOUTHPIECE_SPECS[p.mouthpieceLevel].shortName}.`, 1.5);
         return;
@@ -2970,13 +3193,13 @@ export class GameEngine {
             : this.gpSprintHeld && !this.blockSprintUntilRelease;
         this.jumpedWhileSprinting = this.isSprinting || this.isSliding || wantSprint;
         this.slideBuffered = false;
-        this.airVelX = this.lastHorizVelX;
-        this.airVelZ = this.lastHorizVelZ;
+        this.airVelX = this.lastHorizVelX * 0.78;
+        this.airVelZ = this.lastHorizVelZ * 0.78;
         if (this.isSliding) {
           this.isSliding = false;
           this.slideCooldown = 0.25;
         }
-        this.playerVy = 7.65;
+        this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
       }
@@ -3272,12 +3495,17 @@ export class GameEngine {
         this.stamina = 0;
         this.staminaExhausted = true;
         finishSlide(false, true);
-      } else if (this.slideTimer >= this.slideDuration) {
+      } else if (this.slideTimer >= this.hiddenSlideTuning.slideDuration) {
         finishSlide(false, false);
       } else {
-        const u = Math.min(1, this.slideTimer / this.slideDuration);
-        // Longer, punchier slide burst (9.6 m/s -> 3.4 m/s across 0.98s, +10% faster with Karambit!)
-        const slideSpeed = THREE.MathUtils.lerp(9.6, 3.4, Math.pow(u, 0.82)) * (this.activeSlot === 1 ? 1.08 : 1.0);
+        const u = Math.min(1, this.slideTimer / this.hiddenSlideTuning.slideDuration);
+        // Slightly trimmed slide reach driven by covertly persisted slide tuning values
+        const slideSpeed =
+          THREE.MathUtils.lerp(
+            this.hiddenSlideTuning.slideStartSpeed,
+            this.hiddenSlideTuning.slideEndSpeed,
+            Math.pow(u, 0.84),
+          ) * (this.activeSlot === 1 ? 1.08 : 1.0);
 
         // Subtle lateral steer allowance while sliding
         const sinY = Math.sin(this.playerYaw);
@@ -3332,7 +3560,30 @@ export class GameEngine {
       const canSprint = moving && wantSprint && !aiming && !this.staminaExhausted && this.stamina > 0;
       this.isSprinting = canSprint;
 
-      if (canSprint) {
+      const activeSpec = WEAPON_SPECS[this.getActiveWeapon().level];
+      const sniperScoped =
+        this.activeSlot !== 1 && activeSpec.hasScope && this.aimProgress > 0.58;
+      const wantHoldBreath =
+        sniperScoped && shiftHeld && !this.staminaExhausted && this.stamina > 1.5;
+      this.isHoldingBreath = wantHoldBreath;
+
+      if (this.isHoldingBreath && !this.wasHoldingBreath) {
+        this.sound.playBreathHold(true);
+      } else if (!this.isHoldingBreath && this.wasHoldingBreath) {
+        this.sound.playBreathHold(false);
+      }
+      this.wasHoldingBreath = this.isHoldingBreath;
+
+      if (this.isHoldingBreath) {
+        // Holding breath on Sniper steadies scope sway at a steady stamina cost (20/s base)
+        this.stamina = Math.max(0, this.stamina - 20 * staminaDrainMult * dt);
+        this.staminaRegenDelay = 0.55;
+        if (this.stamina <= 0.1) {
+          this.stamina = 0;
+          this.staminaExhausted = true;
+          this.isHoldingBreath = false;
+        }
+      } else if (canSprint) {
         // Reduced sprint stamina drain (15/s base; -45% with Stamina Boost!)
         this.stamina = Math.max(0, this.stamina - 15 * staminaDrainMult * dt);
         this.staminaRegenDelay = 0.36;
@@ -3367,8 +3618,8 @@ export class GameEngine {
           const wishDirX = -sinY * nz + cosY * nx;
           const wishDirZ = -cosY * nz - sinY * nx;
 
-          const baseAirSpeed = (this.jumpedWhileSprinting || wantSprint ? 7.35 : 3.65) * meleeSpeedMult;
-          const targetAirSpeed = Math.max(currentAirSpeed, baseAirSpeed);
+          const baseAirSpeed = (this.jumpedWhileSprinting || wantSprint ? 5.75 : 3.45) * meleeSpeedMult;
+          const targetAirSpeed = Math.max(Math.min(currentAirSpeed, 6.2 * meleeSpeedMult), baseAirSpeed);
           const targetVx = wishDirX * targetAirSpeed;
           const targetVz = wishDirZ * targetAirSpeed;
           // Responsive air steering without losing momentum when ADS is active!
@@ -3494,9 +3745,9 @@ export class GameEngine {
       this.isGrounded = false;
     }
 
-    // Jump gravity, platform landing & Option B jump-to-slide buffer!
+    // Jump gravity (21.5 m/s² -> snappy, controlled jump arc without overshooting!) & Option B slide buffer
     if (!this.isGrounded || this.playerY > supportY || this.playerVy !== 0) {
-      this.playerVy -= 17.5 * dt;
+      this.playerVy -= 21.5 * dt;
       this.playerY += this.playerVy * dt;
       if (this.playerY <= supportY) {
         const justLanded = !this.isGrounded;
@@ -3542,8 +3793,12 @@ export class GameEngine {
       this.playerPos.z,
     );
     this.camera.rotation.set(
-      THREE.MathUtils.clamp(this.playerPitch + this.sniperPitchRecoil, -Math.PI / 2.25, Math.PI / 2.25),
-      this.playerYaw,
+      THREE.MathUtils.clamp(
+        this.playerPitch + this.sniperPitchRecoil + this.sniperSwayPitch * 0.65,
+        -Math.PI / 2.25,
+        Math.PI / 2.25,
+      ),
+      this.playerYaw - this.sniperSwayYaw * 0.65,
       camRoll,
       'YXZ',
     );
@@ -3579,13 +3834,17 @@ export class GameEngine {
         this.karambitSpinPivot.rotation.set(0, 0, 0);
       }
 
+      let karambitSpinHandT = 0;
+
       if (this.posture === 'inspecting') {
+        this.karambitDrawSpinTimer = 0;
         this.inspectTimer += dt;
         const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
         const lift = p < 0.16 ? p / 0.16 : p > 0.84 ? (1 - p) / 0.16 : 1;
         const liftEase = lift * lift * (3 - 2 * lift);
+        karambitSpinHandT = liftEase;
 
-        // Bring Karambit slightly closer & angled to showcase the cardboard claw spinning around the finger ring!
+        // Bring Karambit closer & angled while extending the index finger right through the ring!
         px = THREE.MathUtils.lerp(px, 0.115, liftEase);
         py = THREE.MathUtils.lerp(py, -0.125, liftEase);
         pz = THREE.MathUtils.lerp(pz, -0.31, liftEase);
@@ -3594,7 +3853,7 @@ export class GameEngine {
         rz = THREE.MathUtils.lerp(rz, 0.22, liftEase);
 
         if (this.karambitSpinPivot) {
-          // 2 full crisp 360° spins around the pommel ring axis (X) with smooth acceleration & catch!
+          // 2 full crisp 360° spins around the extended index finger axis!
           const spinU = THREE.MathUtils.clamp((p - 0.1) / 0.78, 0, 1);
           const spinEase = spinU < 0.5 ? 2 * spinU * spinU : 1 - Math.pow(-2 * spinU + 2, 2) / 2;
           this.karambitSpinPivot.rotation.x = spinEase * Math.PI * 4;
@@ -3605,9 +3864,30 @@ export class GameEngine {
           this.inspectTimer = 0;
           if (this.karambitSpinPivot) this.karambitSpinPivot.rotation.set(0, 0, 0);
         }
+      } else if (this.karambitDrawSpinTimer > 0) {
+        // Automatic 1 full 360° draw spin around the extended index finger when pulling out the Karambit!
+        this.karambitDrawSpinTimer = Math.max(0, this.karambitDrawSpinTimer - dt);
+        const p = 1 - this.karambitDrawSpinTimer / this.karambitDrawSpinDuration;
+        const lift = p < 0.2 ? p / 0.2 : p > 0.82 ? (1 - p) / 0.18 : 1;
+        const liftEase = lift * lift * (3 - 2 * lift);
+        karambitSpinHandT = liftEase;
+
+        px = THREE.MathUtils.lerp(px, 0.145, liftEase);
+        py = THREE.MathUtils.lerp(py - 0.08 * (1 - p), -0.135, liftEase);
+        pz = THREE.MathUtils.lerp(pz, -0.295, liftEase);
+        ry = THREE.MathUtils.lerp(ry, -0.22, liftEase);
+        rz = THREE.MathUtils.lerp(rz, 0.16, liftEase);
+
+        if (this.karambitSpinPivot) {
+          const spinU = THREE.MathUtils.clamp((p - 0.06) / 0.84, 0, 1);
+          const spinEase = spinU < 0.5 ? 2 * spinU * spinU : 1 - Math.pow(-2 * spinU + 2, 2) / 2;
+          this.karambitSpinPivot.rotation.x = spinEase * Math.PI * 2;
+        }
       }
 
       if (this.karambitSlashTimer > 0) {
+        this.karambitDrawSpinTimer = 0;
+        karambitSpinHandT = 0;
         this.karambitSlashTimer = Math.max(0, this.karambitSlashTimer - dt);
         const s = 1 - this.karambitSlashTimer / 0.34;
         const arc = Math.sin(s * Math.PI);
@@ -3631,7 +3911,11 @@ export class GameEngine {
       this.weaponPivot.rotation.set(rx, ry, rz);
       if (this.currentWeaponGroup) this.currentWeaponGroup.visible = true;
       this.hands.group.visible = true;
-      this.hands.resetToRestPose();
+      if (karambitSpinHandT > 0.01) {
+        this.hands.applyKarambitSpinHandPose(karambitSpinHandT);
+      } else {
+        this.hands.resetToRestPose();
+      }
       return;
     }
 
@@ -3997,8 +4281,8 @@ export class GameEngine {
         rx = THREE.MathUtils.lerp(rx, 0.14, ease);
         ry = THREE.MathUtils.lerp(ry, 0.72 + Math.sin(p * Math.PI) * 0.18, ease);
         rz = THREE.MathUtils.lerp(rz, -0.26, ease);
-      } else if (active.level <= 5) {
-        // Advanced & Double-Barrel (Lv.3-5): inspect BOTH left & right sides + light double-tap on ammo holder!
+      } else if (active.level <= 5 || active.level === 7) {
+        // Advanced, Double-Barrel & 5-Barrel Cluster (Lv.3-5, Lv.7): inspect BOTH left & right sides + light double-tap on ammo holder!
         const sideWave = Math.sin(p * Math.PI * 2); // +1 first half (left side), -1 second half (right side)
         px = THREE.MathUtils.lerp(px, 0.04 + sideWave * 0.055, ease);
         py = THREE.MathUtils.lerp(py, -0.14, ease);
@@ -4052,11 +4336,32 @@ export class GameEngine {
       this.hands.group.visible = !hideForScope;
     }
 
-    // Live Sniper Rangefinder (computes distance to target/balloon/wall under reticle)
+    // Live Sniper Rangefinder + Breathing Scope Sway (stabilized ~88% when holding [SHIFT]!)
     if (spec.hasScope && this.aimProgress > 0.58) {
       this.sniperRangeMeters = this.computeSniperRangeMeters();
+      this.sniperSwayPhase += dt * (this.isHoldingBreath ? 0.55 : 1.0);
+      const moveFactor = 1 + moveSpeedNorm * 0.65;
+      const breathMult = this.isHoldingBreath ? 0.12 : 1.0;
+      const targetYaw =
+        (Math.sin(this.sniperSwayPhase * 1.35) * 0.0095 +
+          Math.sin(this.sniperSwayPhase * 2.45) * 0.0032) *
+        moveFactor *
+        breathMult;
+      const targetPitch =
+        (Math.cos(this.sniperSwayPhase * 1.95) * 0.0085 +
+          Math.sin(this.sniperSwayPhase * 0.85) * 0.003) *
+        moveFactor *
+        breathMult;
+      this.sniperSwayYaw = THREE.MathUtils.damp(this.sniperSwayYaw, targetYaw, 8, dt);
+      this.sniperSwayPitch = THREE.MathUtils.damp(this.sniperSwayPitch, targetPitch, 8, dt);
+      this.sniperSwayPxX = this.sniperSwayYaw * 1850;
+      this.sniperSwayPxY = -this.sniperSwayPitch * 1850;
     } else {
       this.sniperRangeMeters = null;
+      this.sniperSwayYaw = THREE.MathUtils.damp(this.sniperSwayYaw, 0, 12, dt);
+      this.sniperSwayPitch = THREE.MathUtils.damp(this.sniperSwayPitch, 0, 12, dt);
+      this.sniperSwayPxX = 0;
+      this.sniperSwayPxY = 0;
     }
 
     const swayMult = (1 + moveSpeedNorm * spec.moveSwayMultiplier) * (useIronSights ? 0.55 : 1.0);
@@ -4109,6 +4414,21 @@ export class GameEngine {
       if (proj <= 0.5 || proj >= bestDist) continue;
       const perpSq = vx * vx + vy * vy + vz * vz - proj * proj;
       if (perpSq <= (b.radius + 0.12) * (b.radius + 0.12)) {
+        bestDist = proj;
+        found = true;
+      }
+    }
+
+    // 2b. Check distance to alive flying drones
+    for (const d of this.drones) {
+      if (d.state !== 'alive') continue;
+      const vx = d.group.position.x - ox;
+      const vy = d.group.position.y - oy;
+      const vz = d.group.position.z - oz;
+      const proj = vx * dx + vy * dy + vz * dz;
+      if (proj <= 0.5 || proj >= bestDist) continue;
+      const perpSq = vx * vx + vy * vy + vz * vz - proj * proj;
+      if (perpSq <= (d.radius + 0.14) * (d.radius + 0.14)) {
         bestDist = proj;
         found = true;
       }
@@ -4290,6 +4610,115 @@ export class GameEngine {
       b.group.rotation.y = toPlayerYaw + Math.sin(elapsed * 1.7 + b.phaseOffset) * 0.25;
       b.group.rotation.z = Math.sin(elapsed * 2.1 + b.phaseOffset) * 0.08;
     }
+  }
+
+  private updateDrones(dt: number, elapsed: number) {
+    for (const d of this.drones) {
+      if (d.state === 'destroyed') {
+        d.respawnTimer -= dt;
+        if (d.respawnTimer <= 0) {
+          const candidates = DRONE_PATROL_CELLS.map((c) => cellToWorld(c.col, c.row)).filter(
+            (w) => Math.hypot(w.x - this.playerPos.x, w.z - this.playerPos.z) > 12,
+          );
+          const pick =
+            candidates[Math.floor(Math.random() * candidates.length)] ??
+            cellToWorld(DRONE_PATROL_CELLS[0].col, DRONE_PATROL_CELLS[0].row);
+          const next = DRONE_PATROL_CELLS[Math.floor(Math.random() * DRONE_PATROL_CELLS.length)];
+          const dest = cellToWorld(next.col, next.row);
+
+          d.x = pick.x;
+          d.z = pick.z;
+          d.y = d.baseY;
+          d.targetX = dest.x;
+          d.targetZ = dest.z;
+          d.state = 'alive';
+          d.group.visible = true;
+          d.group.position.set(d.x, d.y, d.z);
+        }
+        continue;
+      }
+
+      const dx = d.targetX - d.x;
+      const dz = d.targetZ - d.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.1) {
+        const nextCell =
+          DRONE_PATROL_CELLS[Math.floor(Math.random() * DRONE_PATROL_CELLS.length)];
+        const dest = cellToWorld(nextCell.col, nextCell.row);
+        d.targetX = dest.x;
+        d.targetZ = dest.z;
+      } else {
+        const vx = (dx / dist) * d.speed;
+        const vz = (dz / dist) * d.speed;
+        d.x += vx * dt;
+        d.z += vz * dt;
+        const headingYaw = Math.atan2(vx, vz);
+        d.group.rotation.y = headingYaw;
+        // Authentic quadcopter forward pitch tilt while cruising
+        d.group.rotation.x = 0.16;
+        d.group.rotation.z = Math.sin(elapsed * 2.4 + d.phaseOffset) * 0.08;
+      }
+
+      d.y = d.baseY + Math.sin(elapsed * 1.9 + d.phaseOffset) * 0.34;
+      d.group.position.set(d.x, d.y, d.z);
+
+      // Spin all 4 twin-blade quadcopter rotors rapidly!
+      for (let r = 0; r < d.rotors.length; r++) {
+        d.rotors[r].rotation.y += (r % 2 === 0 ? 1 : -1) * dt * 34;
+      }
+    }
+  }
+
+  private handleDroneHit(drone: FlyingDrone, dart: FlyingDart) {
+    this.shotsHit += 1;
+    this.targetsDestroyedCount += 1;
+    const shotDist = dart.originPos.distanceTo(drone.group.position);
+    const distMult =
+      shotDist < 8 ? Math.max(0.7, shotDist / 8) : Math.min(3.0, 1.0 + (shotDist - 8) * 0.08);
+    const points = Math.max(50, Math.round(140 * distMult));
+    this.score += points;
+    this.hitMarker = 'bullseye';
+    this.hitMarkerTimer = 0.32;
+    this.sound.playDroneDestroy();
+    this.triggerGamepadRumble(160, 0.55, 0.5);
+    this.spawnImpactBurst(drone.group.position, true, 0x38bdf8);
+
+    this.worldDynamicGroup.remove(dart.mesh);
+    drone.state = 'destroyed';
+    drone.group.visible = false;
+    drone.respawnTimer = DRONE_RESPAWN_SECONDS;
+
+    // Drop recovered dart + 1 bonus supply/boost below the downed drone!
+    const safeDrop = resolveMazeCollision(drone.x, drone.z, 0.4, this.getCurrentGrid());
+    this.spawnTargetDartDrop(safeDrop.x, Math.min(2.6, drone.y), safeDrop.z);
+
+    const sideAng = Math.random() * Math.PI * 2;
+    const bonusSpot = resolveMazeCollision(
+      safeDrop.x + Math.cos(sideAng) * 0.95,
+      safeDrop.z + Math.sin(sideAng) * 0.95,
+      0.38,
+      this.getCurrentGrid(),
+    );
+    let dropLabel = 'Dardo';
+    if (Math.random() < 0.45) {
+      const bKind = this.spawnBoostPickup(bonusSpot.x, bonusSpot.z, safeDrop.x, safeDrop.z);
+      dropLabel = `Dardo + Boost ${BOOST_SPECS[bKind].shortName}`;
+    } else {
+      this.spawnDynamicPickup('ammo', bonusSpot.x, bonusSpot.z, {
+        ammoAmount: 3,
+        label: 'DARDOS DO DRONE (+3)',
+        popFromX: safeDrop.x,
+        popFromZ: safeDrop.z,
+      });
+      dropLabel = 'Dardo + 3 Dardos';
+    }
+
+    this.showToast(
+      `DRONE ABATIDO! +${points} pts (${shotDist.toFixed(1)}m) · ${dropLabel}! (Respawn ${DRONE_RESPAWN_SECONDS}s)`,
+      'cyan',
+    );
+    this.emitHud();
+    this.emitRadar();
   }
 
   private updateChests(dt: number, elapsed: number) {
@@ -4477,6 +4906,30 @@ export class GameEngine {
         continue;
       }
 
+      // 1c. Check swept hit against patrolling flying drones BEFORE wallHitT
+      let hitDrone: FlyingDrone | null = null;
+      let bestDroneT = wallHitT;
+      if (!dart.bounced && this.drones.length > 0 && segLen > 1e-4) {
+        const segLenSq = segLen * segLen;
+        for (const d of this.drones) {
+          if (d.state !== 'alive') continue;
+          const toCenter = _v3.subVectors(d.group.position, prevPos);
+          const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
+          if (proj > bestDroneT + 0.04) continue;
+          const closest = prevPos.clone().addScaledVector(segVec, proj);
+          if (closest.distanceTo(d.group.position) <= d.radius + 0.1) {
+            bestDroneT = proj;
+            hitDrone = d;
+          }
+        }
+      }
+
+      if (hitDrone) {
+        this.handleDroneHit(hitDrone, dart);
+        this.flyingDarts.splice(i, 1);
+        continue;
+      }
+
       // 2. Continuous swept wall collision (tall & half-height walls) -> crisp impact puff + paper cone crumples!
       if (wallHitT <= 1.0) {
         const hitFrac = Math.max(0, wallHitT - 0.04);
@@ -4566,18 +5019,22 @@ export class GameEngine {
       boostDropName = BOOST_SPECS[bKind].shortName;
     }
 
-    // Additional chance to drop bonus loot (paper strips, paper sheet, or an accessory/bag)
+    // 100% GUARANTEED extra item arcing cleanly out to the side (0.95..1.25m) IN ADDITION to the player's dart!
     const bonusRoll = Math.random();
-    const angle = Math.random() * Math.PI * 2;
+    const toPlayerX = this.playerPos.x - balloon.x;
+    const toPlayerZ = this.playerPos.z - balloon.z;
+    const perpBase = Math.atan2(toPlayerZ, toPlayerX) + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+    const sideAngle = perpBase + (Math.random() - 0.5) * 0.55;
+    const sideDist = 0.95 + Math.random() * 0.3;
     const bonusSpot = resolveMazeCollision(
-      balloon.x + Math.cos(angle) * 0.62,
-      balloon.z + Math.sin(angle) * 0.62,
-      0.32,
+      balloon.x + Math.cos(sideAngle) * sideDist,
+      balloon.z + Math.sin(sideAngle) * sideDist,
+      0.34,
       this.getCurrentGrid(),
     );
 
-    let bonusLabel: string | null = null;
-    if (bonusRoll < 0.22) {
+    let bonusLabel = '';
+    if (bonusRoll < 0.28) {
       this.spawnDynamicPickup('paper_strip', bonusSpot.x, bonusSpot.z, {
         stripAmount: 2,
         label: 'TIRAS DE PAPEL (+2)',
@@ -4585,30 +5042,38 @@ export class GameEngine {
         popFromZ: balloon.z,
       });
       bonusLabel = '+2 Tiras';
-    } else if (bonusRoll < 0.40) {
+    } else if (bonusRoll < 0.52) {
       this.spawnDynamicPickup('paper_sheet', bonusSpot.x, bonusSpot.z, {
         label: 'FOLHA DE PAPEL (+1)',
         popFromX: balloon.x,
         popFromZ: balloon.z,
       });
       bonusLabel = '+1 Folha';
-    } else if (bonusRoll < 0.52) {
+    } else if (bonusRoll < 0.72) {
+      this.spawnDynamicPickup('ammo', bonusSpot.x, bonusSpot.z, {
+        ammoAmount: 2,
+        label: 'DARDOS EXTRAS (+2)',
+        popFromX: balloon.x,
+        popFromZ: balloon.z,
+      });
+      bonusLabel = '+2 Dardos';
+    } else {
       const accRoll = Math.random();
-      if (this.bagLevel < 3 && accRoll < 0.22) {
+      if (this.bagLevel < 3 && accRoll < 0.25) {
         this.spawnDynamicPickup('bag', bonusSpot.x, bonusSpot.z, {
           label: 'BOLSA DE SUPRIMENTOS (MELHORIA)',
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
         bonusLabel = 'Bolsa';
-      } else if (accRoll < 0.48) {
+      } else if (accRoll < 0.50) {
         this.spawnDynamicPickup('quiver', bonusSpot.x, bonusSpot.z, {
           label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)',
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
         bonusLabel = 'Porta-Dardos (+3)';
-      } else if (accRoll < 0.74) {
+      } else if (accRoll < 0.75) {
         this.spawnDynamicPickup('drum', bonusSpot.x, bonusSpot.z, {
           label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
           popFromX: balloon.x,
@@ -4764,8 +5229,10 @@ export class GameEngine {
           promptTone = isSame ? 'item' : isBetter ? 'better' : 'worse';
         }
       } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
+        const supports = WEAPON_SPECS[active.level].supportsAttachments;
         const isUpgrade = p.mouthpieceLevel > active.mouthpieceLevel;
         if (
+          supports &&
           this.settings.autoLootAttachments &&
           popSettled &&
           dist <= 1.25 &&
@@ -4774,16 +5241,19 @@ export class GameEngine {
         ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
-          prompt =
-            active.mouthpieceLevel === 0
+          prompt = !supports
+            ? `${WEAPON_SPECS[active.level].shortName} não suporta bocal (troque de arma [2/3])`
+            : active.mouthpieceLevel === 0
               ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
               : `[${keyLbl}] Trocar bocal da arma atual por ${p.label}`;
-          promptTone = isUpgrade ? 'better' : 'item';
+          promptTone = !supports ? 'worse' : isUpgrade ? 'better' : 'item';
         }
       } else if (p.kind === 'quiver' || p.kind === 'drum') {
+        const supports = WEAPON_SPECS[active.level].supportsAttachments;
         const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
         const alreadySame = active.ammoHolder === targetHolder;
         if (
+          supports &&
           this.settings.autoLootAttachments &&
           popSettled &&
           dist <= 1.25 &&
@@ -4791,12 +5261,14 @@ export class GameEngine {
         ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
-          prompt = alreadySame
-            ? `Arma atual já possui ${AMMO_HOLDER_SPECS[targetHolder].shortName} (troque de arma [1/2])`
-            : active.ammoHolder === 'none'
-              ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
-              : `[${keyLbl}] Trocar acessório da arma atual por ${p.label}`;
-          promptTone = alreadySame ? 'worse' : 'item';
+          prompt = !supports
+            ? `${WEAPON_SPECS[active.level].shortName} não suporta suporte de munição (troque de arma [2/3])`
+            : alreadySame
+              ? `Arma atual já possui ${AMMO_HOLDER_SPECS[targetHolder].shortName} (troque de arma [2/3])`
+              : active.ammoHolder === 'none'
+                ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
+                : `[${keyLbl}] Trocar acessório da arma atual por ${p.label}`;
+          promptTone = !supports || alreadySame ? 'worse' : 'item';
         }
       } else if (p.kind === 'bag') {
         if (
@@ -5158,6 +5630,10 @@ export class GameEngine {
       countdownSeconds: this.phase === 'countdown' ? Math.max(0, this.countdownTimer) : 0,
       sniperRangeMeters: this.sniperRangeMeters,
       sniperKick: this.sniperKick,
+      isHoldingBreath: this.isHoldingBreath,
+      sniperSwayX: this.sniperSwayPxX,
+      sniperSwayY: this.sniperSwayPxY,
+      mapOpen: this.mapOpen,
       telemetry: {
         fps: Math.round(this.smoothedFps),
         frameMs: Number(this.smoothedFrameMs.toFixed(1)),
@@ -5206,6 +5682,13 @@ export class GameEngine {
         if (t.state === 'alive') {
           blips.push({ x: t.group.position.x, z: t.group.position.z, type: 'target' });
         }
+      }
+    }
+
+    // Show active patrolling flying drones on radar & full tactical map!
+    for (const d of this.drones) {
+      if (d.state === 'alive') {
+        blips.push({ x: d.x, z: d.z, type: 'drone' });
       }
     }
 
@@ -5290,6 +5773,7 @@ export class GameEngine {
       this.updateWeaponStateMachine(dt, 0);
       this.updateTargets(dt, now / 1000);
       this.updateBalloons(dt, now / 1000);
+      this.updateDrones(dt, now / 1000);
       this.updateChests(dt, now / 1000);
       this.emitRadar();
 
@@ -5320,6 +5804,7 @@ export class GameEngine {
       this.updateCraftingState(dt);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateBalloons(dt, this.elapsedSeconds);
+      this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
       this.updateParticles(dt);
 
@@ -5344,6 +5829,7 @@ export class GameEngine {
       this.updateWeaponStateMachine(dt, moveSpeedNorm);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateBalloons(dt, this.elapsedSeconds);
+      this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
       this.updateFlyingDarts(dt);
       this.updatePickupsAndProximity(dt, this.elapsedSeconds);

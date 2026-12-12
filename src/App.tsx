@@ -62,6 +62,10 @@ const INITIAL_HUD: GameHudState = {
   countdownSeconds: 0,
   sniperRangeMeters: null,
   sniperKick: 0,
+  isHoldingBreath: false,
+  sniperSwayX: 0,
+  sniperSwayY: 0,
+  mapOpen: false,
   telemetry: {
     fps: 60,
     frameMs: 16.7,
@@ -99,6 +103,8 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const radarDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
+  const fullMapDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
+  const lastRadarSnapshotRef = useRef<RadarSnapshot | null>(null);
   const gpNavListenersRef = useRef<Set<(action: GamepadNavAction) => void>>(new Set());
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
@@ -107,20 +113,22 @@ export default function App() {
     const container = canvasMountRef.current;
     if (!container) return;
 
+    const dispatchRadar = (nextRadar: RadarSnapshot) => {
+      lastRadarSnapshotRef.current = nextRadar;
+      radarDrawRef.current?.(nextRadar);
+      fullMapDrawRef.current?.(nextRadar);
+    };
+
     const engine = new GameEngine(
       container,
       (nextHud) => setHud(nextHud),
-      (nextRadar) => {
-        radarDrawRef.current?.(nextRadar);
-      },
+      dispatchRadar,
     );
     engineRef.current = engine;
     engine.setGamepadNavCallback((action) => {
       gpNavListenersRef.current.forEach((fn) => fn(action));
     });
-    if (radarDrawRef.current) {
-      engine.setRadarDrawCallback(radarDrawRef.current);
-    }
+    engine.setRadarDrawCallback(dispatchRadar);
 
     return () => {
       engine.setGamepadNavCallback(null);
@@ -150,7 +158,19 @@ export default function App() {
   const handleRegisterRadarDraw = useCallback(
     (drawFn: ((snapshot: RadarSnapshot) => void) | null) => {
       radarDrawRef.current = drawFn;
-      engineRef.current?.setRadarDrawCallback(drawFn);
+      if (drawFn && lastRadarSnapshotRef.current) {
+        drawFn(lastRadarSnapshotRef.current);
+      }
+    },
+    [],
+  );
+
+  const handleRegisterFullMapDraw = useCallback(
+    (drawFn: ((snapshot: RadarSnapshot) => void) | null) => {
+      fullMapDrawRef.current = drawFn;
+      if (drawFn && lastRadarSnapshotRef.current) {
+        drawFn(lastRadarSnapshotRef.current);
+      }
     },
     [],
   );
@@ -277,6 +297,7 @@ export default function App() {
       <GameHUD
         hud={hud}
         onRegisterRadarDraw={handleRegisterRadarDraw}
+        onRegisterFullMapDraw={handleRegisterFullMapDraw}
         onToggleMute={handleToggleMute}
         onReturnToMenu={handleReturnToMenu}
         onSelectSlot={handleSelectSlot}

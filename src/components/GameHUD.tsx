@@ -22,7 +22,7 @@ import {
   RadarSnapshot,
   WEAPON_SPECS,
 } from '../game/types';
-import { RadarMinimap } from './RadarMinimap';
+import { FullArenaMapOverlay, RadarMinimap } from './RadarMinimap';
 import {
   KarambitSilhouette,
   PaperDartDiagonalIcon,
@@ -35,6 +35,7 @@ import {
 interface GameHUDProps {
   hud: GameHudState;
   onRegisterRadarDraw: (drawFn: ((snapshot: RadarSnapshot) => void) | null) => void;
+  onRegisterFullMapDraw: (drawFn: ((snapshot: RadarSnapshot) => void) | null) => void;
   onToggleMute: () => void;
   onReturnToMenu: () => void;
   onSelectSlot: (slot: ActiveSlotNumber) => void;
@@ -172,6 +173,7 @@ const SlidingLegTestSprite: React.FC<{ progress: number }> = ({ progress }) => {
 export const GameHUD: React.FC<GameHUDProps> = ({
   hud,
   onRegisterRadarDraw,
+  onRegisterFullMapDraw,
   onToggleMute,
   onReturnToMenu,
   onSelectSlot,
@@ -309,13 +311,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* SNIPER OPTICAL SCOPE OVERLAY (Smooth fade-in, tactile optical kick & live rangefinder!) */}
+      {/* SNIPER OPTICAL SCOPE OVERLAY (Breathing sway, [SHIFT] hold-breath steady, optical kick & rangefinder!) */}
       {isSniperScoped && (
         <div
           className="absolute inset-0"
           style={{
             opacity: sniperScopeOpacity,
-            transform: `scale(${1 + hud.sniperKick * 0.045}) translateY(${-hud.sniperKick * 10}px)`,
+            transform: `scale(${1 + hud.sniperKick * 0.045}) translate3d(${hud.sniperSwayX.toFixed(1)}px, ${(hud.sniperSwayY - hud.sniperKick * 10).toFixed(1)}px, 0)`,
             background:
               'radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(6, 10, 14, 0.90) 41%, rgba(3, 6, 9, 0.98) 54%)',
           }}
@@ -338,15 +340,38 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               ))}
               <div className="absolute top-1/2 left-1/2 w-1.5 h-1.5 rounded-full bg-red-500 -translate-x-1/2 -translate-y-1/2 shadow-[0_0_6px_rgba(239,68,68,0.9)]" />
 
-              {/* Live Sniper Rangefinder Readout */}
-              <div className="absolute bottom-[13%] left-1/2 -translate-x-1/2 px-2.5 py-0.5 bg-black/55 border border-white/20 font-mono-num text-[11px] tracking-widest text-cyan-200/95">
-                {hud.sniperRangeMeters !== null
-                  ? `DIST ${hud.sniperRangeMeters.toFixed(1)} M`
-                  : 'DIST ---'}
+              {/* Live Sniper Rangefinder + Hold Breath [SHIFT] Status */}
+              <div className="absolute bottom-[11%] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
+                <div className="px-2.5 py-0.5 bg-black/55 border border-white/20 font-mono-num text-[11px] tracking-widest text-cyan-200/95">
+                  {hud.sniperRangeMeters !== null
+                    ? `DIST ${hud.sniperRangeMeters.toFixed(1)} M`
+                    : 'DIST ---'}
+                </div>
+                <div
+                  className={`px-2 py-0.5 font-display text-[9px] font-bold tracking-[0.14em] border ${
+                    hud.isHoldingBreath
+                      ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-200'
+                      : 'bg-black/45 border-white/15 text-white/65'
+                  }`}
+                >
+                  {hud.isHoldingBreath
+                    ? 'PRENDENDO RESPIRAÇÃO (ESTÁVEL)'
+                    : 'SEGURE [SHIFT] P/ PRENDER RESPIRAÇÃO'}
+                </div>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* FULL ARENA TACTICAL MAP OVERLAY (Toggled on [M]) */}
+      {!isCrafting && hud.mapOpen && (
+        <FullArenaMapOverlay
+          onRegisterDraw={onRegisterFullMapDraw}
+          areaLabel={
+            hud.gameMode === 'free_play' ? 'PÁTIO DE TIJOLOS · MODO LIVRE' : 'LABIRINTO · MODO TEMPO'
+          }
+        />
       )}
 
       {/* CENTER CROSSHAIR — Shown ONLY when Aim Style = Padrão (hidden in Mira da Arma / Iron Sights) */}
@@ -701,6 +726,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 <div className="flex items-center gap-1.5 truncate">
                   {isMelee ? (
                     <span className="text-white/60">PAPELÃO &amp; FITA ISOLANTE</span>
+                  ) : !spec.supportsAttachments ? (
+                    <span className="text-amber-300/80 font-bold">SEM ACESSÓRIOS (5 CANOS)</span>
                   ) : (
                     <>
                       {hud.mouthpieceLevel > 0 ? (
@@ -1076,7 +1103,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   ? hud.loadedDarts > 0
                     ? 'Botão Esquerdo: Soprar · Espaço: Pular · Solte Botão Direito para baixar'
                     : 'Cano vazio · Pressione R para recarregar'
-                  : `Shift: Correr · Shift+C: Deslizar · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`}
+                  : `Shift: Correr · C: Deslizar · M: Mapa · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`}
             </div>
           )}
         </div>

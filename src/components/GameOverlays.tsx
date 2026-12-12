@@ -236,6 +236,8 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
             <span className="mx-1.5 text-white/35">•</span>
             <span>[{inspLbl}] INSPECIONAR</span>
             <span className="mx-1.5 text-white/35">•</span>
+            <span>[M] MAPA</span>
+            <span className="mx-1.5 text-white/35">•</span>
             <span>[{interactLbl}] INTERAGIR</span>
             <span className="mx-1.5 text-white/35">•</span>
             <span>[{invLbl}] INVENTÁRIO</span>
@@ -402,9 +404,15 @@ const InventoryModal: React.FC<{
     const isDropHolder =
       hoverTarget?.slot === slotIndex && hoverTarget.kind === 'ammoHolder';
     const canAcceptBocal =
-      dragging !== null && dragging.kind === 'mouthpiece' && dragging.fromSlot !== slotIndex;
+      spec.supportsAttachments &&
+      dragging !== null &&
+      dragging.kind === 'mouthpiece' &&
+      dragging.fromSlot !== slotIndex;
     const canAcceptHolder =
-      dragging !== null && dragging.kind === 'ammoHolder' && dragging.fromSlot !== slotIndex;
+      spec.supportsAttachments &&
+      dragging !== null &&
+      dragging.kind === 'ammoHolder' &&
+      dragging.fromSlot !== slotIndex;
 
     return (
       <div
@@ -497,6 +505,15 @@ const InventoryModal: React.FC<{
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {!spec.supportsAttachments ? (
+              <div className="sm:col-span-2 p-3 bg-black/35 border border-amber-400/25 text-center text-[11px] text-amber-200/80">
+                <strong className="font-display tracking-wider">INCOMPATÍVEL COM ACESSÓRIOS</strong>
+                <div className="text-[10px] text-white/55 mt-0.5">
+                  A Cano Quíntuplo (5 Canos) não aceita bocais nem suportes de munição.
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Slot A: BOCAL (Mouthpiece) */}
             <div
               draggable={weapon.mouthpieceLevel > 0 && hasBothWeapons}
@@ -617,6 +634,8 @@ const InventoryModal: React.FC<{
                 </button>
               )}
             </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -767,7 +786,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [capturingBind, setCapturingBind] = useState<
-    'interactKey' | 'inventoryKey' | 'inspectKey' | null
+    'interactKey' | 'inventoryKey' | 'inspectKey' | 'nextWeaponBind' | 'prevWeaponBind' | null
   >(null);
   const [capturingGamepadBind, setCapturingGamepadBind] = useState<GamepadAction | null>(null);
 
@@ -1062,6 +1081,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       'Digit2',
       'Digit3',
     ]);
+    const isMouseCapable = capturingBind === 'nextWeaponBind' || capturingBind === 'prevWeaponBind';
     const handleCapture = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1073,8 +1093,35 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       onUpdateSettings({ [capturingBind]: e.code });
       setCapturingBind(null);
     };
+    const handleWheelCapture = (e: WheelEvent) => {
+      if (!isMouseCapable) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
+      onUpdateSettings({ [capturingBind]: code });
+      setCapturingBind(null);
+    };
+    const handleMouseCapture = (e: MouseEvent) => {
+      if (!isMouseCapable) return;
+      // Ignore standard left/right click so user can still click Cancel or another button; capture middle/side mouse buttons!
+      if (e.button === 0 || e.button === 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onUpdateSettings({ [capturingBind]: `Mouse${e.button}` });
+      setCapturingBind(null);
+    };
     window.addEventListener('keydown', handleCapture, true);
-    return () => window.removeEventListener('keydown', handleCapture, true);
+    if (isMouseCapable) {
+      window.addEventListener('wheel', handleWheelCapture, { capture: true, passive: false });
+      window.addEventListener('mousedown', handleMouseCapture, true);
+    }
+    return () => {
+      window.removeEventListener('keydown', handleCapture, true);
+      if (isMouseCapable) {
+        window.removeEventListener('wheel', handleWheelCapture, true);
+        window.removeEventListener('mousedown', handleMouseCapture, true);
+      }
+    };
   }, [capturingBind, onUpdateSettings]);
 
   // Live Gamepad button capture when user clicks to remap a controller action
@@ -1415,6 +1462,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           interactKey: DEFAULT_GAME_SETTINGS.interactKey,
                           inventoryKey: DEFAULT_GAME_SETTINGS.inventoryKey,
                           inspectKey: DEFAULT_GAME_SETTINGS.inspectKey,
+                          nextWeaponBind: DEFAULT_GAME_SETTINGS.nextWeaponBind,
+                          prevWeaponBind: DEFAULT_GAME_SETTINGS.prevWeaponBind,
                         });
                       }}
                       className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
@@ -1425,9 +1474,11 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
                   {(
                     [
-                      { field: 'interactKey' as const, label: 'Coletar / Interagir' },
-                      { field: 'inventoryKey' as const, label: 'Abrir Inventário' },
-                      { field: 'inspectKey' as const, label: 'Inspecionar / Girar Arma' },
+                      { field: 'interactKey' as const, label: 'Coletar / Interagir', hint: 'TECLA...' },
+                      { field: 'inventoryKey' as const, label: 'Abrir Inventário', hint: 'TECLA...' },
+                      { field: 'inspectKey' as const, label: 'Inspecionar / Girar Arma', hint: 'TECLA...' },
+                      { field: 'nextWeaponBind' as const, label: 'Próxima Arma', hint: 'SCROLL / BOTÃO...' },
+                      { field: 'prevWeaponBind' as const, label: 'Arma Anterior', hint: 'SCROLL / BOTÃO...' },
                     ] as const
                   ).map((kb) => {
                     const listening = capturingBind === kb.field;
@@ -1441,14 +1492,14 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           type="button"
                           data-gp-item={`kb-${kb.field}`}
                           onClick={() => setCapturingBind(listening ? null : kb.field)}
-                          className={`min-w-[84px] px-2.5 py-1 font-mono-num text-[11px] font-bold border transition-colors cursor-pointer ${
+                          className={`min-w-[96px] px-2.5 py-1 font-mono-num text-[11px] font-bold border transition-colors cursor-pointer ${
                             listening
                               ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
                               : 'bg-black/45 border-white/25 text-amber-300 hover:border-amber-300'
                           }`}
                         >
                           {listening
-                            ? 'TECLA...'
+                            ? kb.hint
                             : `[ ${formatKeyCodeLabel(hud.settings[kb.field])} ]`}
                         </button>
                       </div>

@@ -16,10 +16,11 @@ export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
   ammoHolder = 'none',
   className = 'w-44 h-12',
 }) => {
+  const isFive = level === 7;
   const isSniper = level === 6;
   const isDouble = level === 5;
-  const hasRearGrip = level >= 2;
-  const hasFrontGrip = level >= 3;
+  const hasRearGrip = level >= 2 && !isFive;
+  const hasFrontGrip = level >= 3 && !isFive;
   const hasIronSight = level === 4 || level === 5;
 
   return (
@@ -31,7 +32,26 @@ export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
       aria-hidden="true"
     >
       {/* Main PVC Barrel(s) */}
-      {isDouble ? (
+      {isFive ? (
+        <>
+          {/* 5-barrel PVC cluster silhouette matching the reference photo */}
+          <rect x="24" y="10" width="158" height="4" rx="1" fill="currentColor" />
+          <rect x="24" y="15.5" width="158" height="4" rx="1" fill="currentColor" />
+          <rect x="24" y="21" width="158" height="4" rx="1" fill="currentColor" />
+          <rect x="24" y="26.5" width="158" height="4" rx="1" fill="currentColor" />
+          {/* 3 circular tape-wrapped spacer rings */}
+          <rect x="44" y="8" width="9" height="24.5" rx="1.5" fill="currentColor" opacity="0.72" />
+          <rect x="98" y="8" width="9" height="24.5" rx="1.5" fill="currentColor" opacity="0.72" />
+          <rect x="152" y="8" width="9" height="24.5" rx="1.5" fill="currentColor" opacity="0.72" />
+          {/* Lower parallel PVC rail + elbows */}
+          <rect x="46" y="34" width="122" height="5" rx="1" fill="currentColor" />
+          <rect x="44" y="30" width="6" height="9" rx="1" fill="currentColor" />
+          <rect x="163" y="30" width="6" height="9" rx="1" fill="currentColor" />
+          {/* Rear angled pistol grip & front vertical taped foregrip */}
+          <path d="M56 38 L46 56 L55 57 L66 38 Z" fill="currentColor" />
+          <rect x="148" y="38" width="9" height="19" rx="1.5" fill="currentColor" />
+        </>
+      ) : isDouble ? (
         <>
           <rect x="26" y="17" width="156" height="5.5" rx="1.2" fill="currentColor" />
           <rect x="26" y="24.5" width="156" height="5.5" rx="1.2" fill="currentColor" />

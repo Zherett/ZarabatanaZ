@@ -1,4 +1,4 @@
-export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
+export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type GameMode = 'time_attack' | 'free_play';
 
@@ -8,7 +8,7 @@ export interface WeaponSpec {
   shortName: string;
   lengthCm: number;
   lengthMeters: number;
-  capacity: number; // 1 for standard, 2 for double barrel
+  capacity: number; // 1 for standard, 2 for double barrel, 5 for five-barrel cluster
   aimFov: number;
   swayAmount: number;
   moveSwayMultiplier: number;
@@ -21,6 +21,8 @@ export interface WeaponSpec {
   hasFrontSight: boolean;
   hasScope: boolean;
   isDoubleBarrel: boolean;
+  isFiveBarrel: boolean;
+  supportsAttachments: boolean;
   description: string;
 }
 
@@ -44,6 +46,8 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     hasFrontSight: false,
     hasScope: false,
     isDoubleBarrel: false,
+    isFiveBarrel: false,
+    supportsAttachments: true,
     description: 'Tubo marrom cru de PVC 20mm. Maior queda do dardo e mira lenta.',
   },
   2: {
@@ -65,6 +69,8 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     hasFrontSight: false,
     hasScope: false,
     isDoubleBarrel: false,
+    isFiveBarrel: false,
+    supportsAttachments: true,
     description: 'Cabo traseiro curvo. Mira mais rápida e menor decaimento do dardo.',
   },
   3: {
@@ -86,6 +92,8 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     hasFrontSight: false,
     hasScope: false,
     isDoubleBarrel: false,
+    isFiveBarrel: false,
+    supportsAttachments: true,
     description: 'Cabos traseiro e dianteiro. Puxa a mira bem rápido e dispara mais firme.',
   },
   4: {
@@ -107,6 +115,8 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     hasFrontSight: true,
     hasScope: false,
     isDoubleBarrel: false,
+    isFiveBarrel: false,
+    supportsAttachments: true,
     description: 'Alça de mira improvisada. Puxada ágil, alta precisão e queda reduzida.',
   },
   5: {
@@ -128,6 +138,8 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     hasFrontSight: true,
     hasScope: false,
     isDoubleBarrel: true,
+    isFiveBarrel: false,
+    supportsAttachments: true,
     description: 'Dois canos paralelos. Dispara 2 dardos seguidos com boa velocidade e alcance.',
   },
   6: {
@@ -138,18 +150,43 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     lengthMeters: 0.70,
     capacity: 1,
     aimFov: 28,
-    swayAmount: 0.0016,
-    moveSwayMultiplier: 0.65,
+    swayAmount: 0.0085,
+    moveSwayMultiplier: 0.78,
     aimSpeed: 8.0,
     reloadTime: 1.45,
-    dartSpeed: 108,
-    gravityScale: 0.022,
-    airDrag: 0.008,
+    dartSpeed: 82,
+    gravityScale: 0.155,
+    airDrag: 0.032,
     crosshairSpread: 5,
     hasFrontSight: false,
     hasScope: true,
     isDoubleBarrel: false,
-    description: 'Mira mais pesada e lenta, porém com o maior alcance e queda quase nula no labirinto.',
+    isFiveBarrel: false,
+    supportsAttachments: true,
+    description: 'Longo alcance com luneta e balanço respiratório. Segure [SHIFT] para prender a respiração.',
+  },
+  7: {
+    level: 7,
+    name: 'CANO QUÍNTUPLO (5 CANOS)',
+    shortName: '5 CANOS',
+    lengthCm: 50,
+    lengthMeters: 0.50,
+    capacity: 5,
+    aimFov: 60,
+    swayAmount: 0.011,
+    moveSwayMultiplier: 1.25,
+    aimSpeed: 10.5,
+    reloadTime: 1.35,
+    dartSpeed: 26,
+    gravityScale: 1.28,
+    airDrag: 0.38,
+    crosshairSpread: 20,
+    hasFrontSight: false,
+    hasScope: false,
+    isDoubleBarrel: false,
+    isFiveBarrel: true,
+    supportsAttachments: false,
+    description: 'Feixe artesanal de 5 canos de PVC (5 tiros). Alcance básico — não aceita bocal nem porta-dardos.',
   },
 };
 
@@ -420,6 +457,8 @@ export interface GameSettings {
   interactKey: string; // KeyboardEvent.code (e.g. 'KeyE')
   inventoryKey: string; // KeyboardEvent.code (e.g. 'KeyI')
   inspectKey: string; // KeyboardEvent.code (e.g. 'KeyJ')
+  nextWeaponBind: string; // 'WheelUp' | 'WheelDown' | 'Mouse1'..'Mouse4' | KeyboardEvent.code
+  prevWeaponBind: string; // 'WheelUp' | 'WheelDown' | 'Mouse1'..'Mouse4' | KeyboardEvent.code
   gamepadEnabled: boolean;
   gamepadSensitivity: number;
   gamepadDeadzone: number;
@@ -439,6 +478,8 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   interactKey: 'KeyE',
   inventoryKey: 'KeyI',
   inspectKey: 'KeyJ',
+  nextWeaponBind: 'WheelUp',
+  prevWeaponBind: 'WheelDown',
   gamepadEnabled: true,
   gamepadSensitivity: 1.0,
   gamepadDeadzone: 0.15,
@@ -448,6 +489,14 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
 };
 
 export function formatKeyCodeLabel(code: string): string {
+  if (code === 'WheelUp') return 'SCROLL ↑';
+  if (code === 'WheelDown') return 'SCROLL ↓';
+  if (code === 'Mouse0') return 'MOUSE ESQ';
+  if (code === 'Mouse1') return 'MOUSE MEIO';
+  if (code === 'Mouse2') return 'MOUSE DIR';
+  if (code === 'Mouse3') return 'MOUSE 4';
+  if (code === 'Mouse4') return 'MOUSE 5';
+  if (code.startsWith('Mouse')) return `MOUSE ${Number(code.slice(5)) + 1}`;
   if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
   if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
   if (code === 'Tab') return 'TAB';
@@ -511,7 +560,7 @@ export interface HudToast {
 export interface RadarBlip {
   x: number;
   z: number;
-  type: 'target' | 'crate' | 'weapon' | 'quiver' | 'ammo';
+  type: 'target' | 'crate' | 'weapon' | 'quiver' | 'ammo' | 'drone';
 }
 
 export interface RadarSnapshot {
@@ -562,6 +611,10 @@ export interface GameHudState {
   countdownSeconds: number; // > 0 during 'countdown' phase (5s Time Attack, 3s Free Play)
   sniperRangeMeters: number | null;
   sniperKick: number; // 0..1 optical scope kick impulse
+  isHoldingBreath: boolean;
+  sniperSwayX: number; // px offset for live scope reticle breathing sway
+  sniperSwayY: number;
+  mapOpen: boolean;
   telemetry: TelemetrySnapshot;
   activeBoosts: ActiveBoostHud[];
   settings: GameSettings;

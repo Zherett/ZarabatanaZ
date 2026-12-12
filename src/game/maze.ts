@@ -170,6 +170,53 @@ export const BALLOON_ROAM_CELLS: { col: number; row: number }[] = [
   { col: 3, row: 15 },
 ];
 
+/** 24 valid open corridor/courtyard cells (away from player spawn 1,1) for randomized floor weapon spawns each match! */
+export const RANDOM_WEAPON_SPAWN_CELLS: { col: number; row: number }[] = [
+  { col: 3, row: 1 },
+  { col: 5, row: 1 },
+  { col: 7, row: 1 },
+  { col: 9, row: 1 },
+  { col: 13, row: 1 },
+  { col: 3, row: 3 },
+  { col: 11, row: 3 },
+  { col: 13, row: 3 },
+  { col: 1, row: 5 },
+  { col: 5, row: 5 },
+  { col: 11, row: 5 },
+  { col: 15, row: 5 },
+  { col: 3, row: 7 },
+  { col: 8, row: 7 },
+  { col: 13, row: 7 },
+  { col: 8, row: 8 },
+  { col: 1, row: 9 },
+  { col: 15, row: 9 },
+  { col: 5, row: 11 },
+  { col: 11, row: 11 },
+  { col: 1, row: 13 },
+  { col: 15, row: 13 },
+  { col: 5, row: 15 },
+  { col: 13, row: 15 },
+];
+
+/** High-altitude aerial patrol waypoints for flying drones (above low walls and across main lanes) */
+export const DRONE_PATROL_CELLS: { col: number; row: number }[] = [
+  { col: 3, row: 1 },
+  { col: 8, row: 1 },
+  { col: 14, row: 1 },
+  { col: 15, row: 6 },
+  { col: 11, row: 7 },
+  { col: 8, row: 7 },
+  { col: 5, row: 7 },
+  { col: 1, row: 7 },
+  { col: 1, row: 12 },
+  { col: 6, row: 11 },
+  { col: 11, row: 11 },
+  { col: 15, row: 12 },
+  { col: 12, row: 15 },
+  { col: 7, row: 15 },
+  { col: 3, row: 15 },
+];
+
 /** Floor pickups for Modo Tempo (extra loose ammo bundles since crafting is disabled) */
 export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
   { id: 'wpn-2', col: 3, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
@@ -177,6 +224,7 @@ export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
   { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
+  { id: 'wpn-7', col: 5, row: 11, kind: 'weapon', weaponLevel: 7, label: 'CANO QUÍNTUPLO (5 CANOS)' },
   { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
   { id: 'drum-1', col: 9, row: 5, kind: 'drum', label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)' },
   { id: 'bag-1', col: 5, row: 7, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
@@ -201,6 +249,7 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
   { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
+  { id: 'wpn-7', col: 5, row: 11, kind: 'weapon', weaponLevel: 7, label: 'CANO QUÍNTUPLO (5 CANOS)' },
   { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
   { id: 'drum-1', col: 9, row: 5, kind: 'drum', label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)' },
   { id: 'quiver-2', col: 13, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
