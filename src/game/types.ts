@@ -230,9 +230,9 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     moveSwayMultiplier: 0.78,
     aimSpeed: 8.0,
     reloadTime: 1.45,
-    dartSpeed: 82,
-    gravityScale: 0.155,
-    airDrag: 0.032,
+    dartSpeed: 64,
+    gravityScale: 0.24,
+    airDrag: 0.065,
     crosshairSpread: 5,
     hasFrontSight: false,
     hasScope: true,
@@ -597,7 +597,7 @@ export const BOOST_SPECS: Record<BoostKind, BoostSpec> = {
     kind: 'stamina',
     name: 'BOOST DE ESTAMINA',
     shortName: 'ESTAMINA',
-    durationSeconds: 300, // 5 min
+    durationSeconds: 120, // 2 min
     colorHex: 0x22c55e,
     description: '-45% gasto de estamina na corrida e no slide, e +35% velocidade de recuperação.',
   },
@@ -605,7 +605,7 @@ export const BOOST_SPECS: Record<BoostKind, BoostSpec> = {
     kind: 'combat',
     name: 'BOOST DE MIRA & RECARGA',
     shortName: 'AGILIDADE',
-    durationSeconds: 300, // 5 min
+    durationSeconds: 120, // 2 min
     colorHex: 0x38bdf8,
     description: '+35% velocidade de puxar a mira e -30% tempo de recarga da arma e suportes.',
   },
@@ -613,7 +613,7 @@ export const BOOST_SPECS: Record<BoostKind, BoostSpec> = {
     kind: 'craft',
     name: 'BOOST DE CRAFT ÁGIL',
     shortName: 'CRAFT ÁGIL',
-    durationSeconds: 180, // 3 min
+    durationSeconds: 120, // 2 min
     colorHex: 0xfbbf24,
     description: 'Dobra a folha para cortar mais rápido e faz dardos com palma/torção ágil.',
   },

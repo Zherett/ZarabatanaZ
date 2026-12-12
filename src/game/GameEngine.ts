@@ -506,6 +506,9 @@ export class GameEngine {
   private karambitSlashTimer = 0;
   private karambitDrawSpinTimer = 0;
   private readonly karambitDrawSpinDuration = 0.68;
+  private weaponSwapTimer = 0;
+  private readonly weaponSwapDuration = 0.36;
+  private pendingSwapSlot: ActiveSlotNumber | null = null;
   private inspectTimer = 0;
   private inspectDuration = 1.6;
   private inspectTapSoundPlayed = false;
@@ -1591,7 +1594,8 @@ export class GameEngine {
 
   /** Switches active weapon between Slot 1 (Karambit Melee), Slot 2 (Primary Blowgun), and Slot 3 (Secondary Blowgun) */
   public selectSlot(slot: ActiveSlotNumber) {
-    if (slot === this.activeSlot) return;
+    if (slot === this.activeSlot && this.pendingSwapSlot === null) return;
+    if (slot === this.pendingSwapSlot) return;
     if (slot === 3 && !this.weaponSlots[1]) return;
 
     if (
@@ -1608,6 +1612,18 @@ export class GameEngine {
     this.reloadKeyHoldTime = 0;
     this.reloadKeyHandled = false;
     this.karambitSlashTimer = 0;
+
+    // Start smooth holster-down -> swap -> draw-up animation from below
+    this.pendingSwapSlot = slot;
+    if (this.weaponSwapTimer <= 0) {
+      this.weaponSwapTimer = this.weaponSwapDuration;
+      this.sound.playAimShift();
+    } else if (this.weaponSwapTimer < this.weaponSwapDuration * 0.55) {
+      this.weaponSwapTimer = this.weaponSwapDuration * 0.65;
+    }
+  }
+
+  private commitSlotSwitch(slot: ActiveSlotNumber) {
     this.activeSlot = slot;
 
     if (slot === 2) {
@@ -1617,10 +1633,11 @@ export class GameEngine {
       this.activeSlotIndex = 1;
       this.doubleBarrelIndex = 0;
     } else {
-      // Melee Karambit cancels ADS immediately
+      // Melee Karambit cancels blowgun ADS immediately
       this.rightMouseDown = false;
       this.aimToggle = false;
       this.gpAimHeld = false;
+      this.aimProgress = 0;
     }
 
     this.rebuildEquippedWeaponMesh();
@@ -1640,6 +1657,34 @@ export class GameEngine {
       );
     }
     this.emitHud();
+  }
+
+  private updateWeaponSwapMotion(dt: number): { dropY: number; tiltX: number } {
+    if (this.weaponSwapTimer <= 0) {
+      return { dropY: 0, tiltX: 0 };
+    }
+    this.weaponSwapTimer = Math.max(0, this.weaponSwapTimer - dt);
+    const p = 1 - this.weaponSwapTimer / this.weaponSwapDuration;
+
+    if (p >= 0.45 && this.pendingSwapSlot !== null) {
+      const next = this.pendingSwapSlot;
+      this.pendingSwapSlot = null;
+      this.commitSlotSwitch(next);
+    }
+
+    let dropT = 0;
+    if (p < 0.45) {
+      const u = p / 0.45;
+      dropT = u * u * (3 - 2 * u);
+    } else {
+      const u = (p - 0.45) / 0.55;
+      dropT = 1 - u * u * (3 - 2 * u);
+    }
+
+    return {
+      dropY: -0.28 * dropT,
+      tiltX: -0.46 * dropT,
+    };
   }
 
   /** Backward-compatible blowgun slot switcher for Inventory modal (0 = Primary [2], 1 = Secondary [3]) */
@@ -2121,19 +2166,14 @@ export class GameEngine {
     }
 
     if (e.button === 2) {
-      if (this.activeSlot === 1) {
-        // Right-click with Karambit gives a quick spin flourish!
-        this.tryStartInspect();
-      } else {
-        if (this.posture === 'inspecting') {
-          this.posture = 'idle';
-          this.inspectTimer = 0;
-          this.hands.resetToRestPose();
-        }
-        this.rightMouseDown = true;
-        this.aimToggle = false;
-        this.sound.playAimShift();
+      if (this.posture === 'inspecting') {
+        this.posture = 'idle';
+        this.inspectTimer = 0;
+        this.hands.resetToRestPose();
       }
+      this.rightMouseDown = true;
+      this.aimToggle = false;
+      this.sound.playAimShift();
     } else if (e.button === 0) {
       this.tryFireBlowgun();
     }
@@ -2685,7 +2725,7 @@ export class GameEngine {
     this.worldDynamicGroup.add(showcase);
     chest.revealMesh = showcase;
     chest.revealTimer = 0;
-    chest.revealDuration = 2.9;
+    chest.revealDuration = 0.88; // 0.50s float + 0.38s fly-to-player vacuum collect
   }
 
   private pickRandomBoostKind(): BoostKind {
@@ -3975,12 +4015,17 @@ export class GameEngine {
 
   private updateWeaponStateMachine(dt: number, moveSpeedNorm: number) {
     this.swayTime += dt;
+    const swapMotion = this.updateWeaponSwapMotion(dt);
 
     // --- SLOT [1]: CARDBOARD KARAMBIT MELEE STATE MACHINE (Faster sprint, quick slash & [J] finger-ring spin!) ---
     if (this.activeSlot === 1) {
       this.reloadDartMesh.visible = false;
       this.sniperRangeMeters = null;
-      this.aimProgress = THREE.MathUtils.damp(this.aimProgress, 0, 14, dt);
+      const wantKarambitReady =
+        (this.rightMouseDown || this.aimToggle || this.gpAimHeld) &&
+        this.posture !== 'inspecting' &&
+        this.karambitSlashTimer <= 0;
+      this.aimProgress = THREE.MathUtils.damp(this.aimProgress, wantKarambitReady ? 1 : 0, 12, dt);
       this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 14, dt);
 
       const motionFovBonus = Math.max(this.isSprinting ? 6.0 : 0, this.slideProgress * 8.5);
@@ -3990,12 +4035,12 @@ export class GameEngine {
         this.camera.updateProjectionMatrix();
       }
 
-      let px = 0.215;
-      let py = -0.185;
-      let pz = -0.25;
-      let rx = -0.14;
-      let ry = 0.22;
-      let rz = -0.18;
+      let px = THREE.MathUtils.lerp(0.215, 0.085, this.aimProgress);
+      let py = THREE.MathUtils.lerp(-0.185, -0.145, this.aimProgress);
+      let pz = THREE.MathUtils.lerp(-0.25, -0.37, this.aimProgress);
+      let rx = THREE.MathUtils.lerp(-0.14, -0.26, this.aimProgress);
+      let ry = THREE.MathUtils.lerp(0.22, 0.06, this.aimProgress);
+      let rz = THREE.MathUtils.lerp(-0.18, -0.34, this.aimProgress);
 
       if (this.karambitSpinPivot) {
         this.karambitSpinPivot.rotation.set(0, 0, 0);
@@ -4074,8 +4119,8 @@ export class GameEngine {
 
       const bobX = Math.sin(this.swayTime * 2.2) * (0.004 + moveSpeedNorm * 0.011);
       const bobY = Math.cos(this.swayTime * 4.4) * (0.003 + moveSpeedNorm * 0.009);
-      this.weaponPivot.position.set(px + bobX, py + bobY, pz);
-      this.weaponPivot.rotation.set(rx, ry, rz);
+      this.weaponPivot.position.set(px + bobX, py + bobY + swapMotion.dropY, pz);
+      this.weaponPivot.rotation.set(rx + swapMotion.tiltX, ry, rz);
       if (this.currentWeaponGroup) this.currentWeaponGroup.visible = true;
       this.hands.group.visible = true;
       if (karambitSpinHandT > 0.01) {
@@ -4418,18 +4463,20 @@ export class GameEngine {
     const idleRotY = 0.28;
     const idleRotZ = -0.14;
 
-    // Weapon Sight ("Mira da Arma" / Iron Sights) aligns physical sight/barrel dead-center with camera!
+    // Weapon Sight ("Mira da Arma" / Iron Sights): keep rear breech safely in front of camera near-plane and angle front sight toward center
     const useIronSights = this.settings.aimStyle === 'weapon_sight' && !spec.hasScope;
     const aimX = 0.0;
     const aimY = spec.hasScope
       ? -0.068
       : useIronSights
-        ? spec.hasFrontSight
-          ? -0.0215
-          : -0.0185
+        ? spec.isFiveBarrel
+          ? -0.058
+          : spec.isDoubleBarrel
+            ? -0.044
+            : -0.038
         : -0.056;
-    const aimZ = spec.hasScope ? -0.042 : useIronSights ? -0.014 : -0.02;
-    const aimRotX = useIronSights ? (spec.hasFrontSight ? 0.006 : 0.01) : 0;
+    const aimZ = spec.hasScope ? -0.042 : useIronSights ? -0.095 : -0.02;
+    const aimRotX = useIronSights ? (spec.hasFrontSight ? 0.022 : 0.026) : 0;
 
     let px = THREE.MathUtils.lerp(idleX, aimX, this.aimProgress);
     let py = THREE.MathUtils.lerp(idleY, aimY, this.aimProgress);
@@ -4568,8 +4615,8 @@ export class GameEngine {
     const kickY = this.recoilKick * 0.015;
     const kickRotX = this.recoilKick * 0.095;
 
-    this.weaponPivot.position.set(px + swayX, py + swayY + kickY, pz + kickZ);
-    this.weaponPivot.rotation.set(rx + kickRotX, ry + swayX * 0.6, rz);
+    this.weaponPivot.position.set(px + swayX, py + swayY + kickY + swapMotion.dropY, pz + kickZ);
+    this.weaponPivot.rotation.set(rx + kickRotX + swapMotion.tiltX, ry + swayX * 0.6, rz);
   }
 
   /** Fast analytical rangefinder along camera forward ray for the Sniper optical scope */
@@ -4921,26 +4968,36 @@ export class GameEngine {
       ch.lidAngle = THREE.MathUtils.damp(ch.lidAngle, targetAngle, 9, dt);
       ch.lidPivot.rotation.x = ch.lidAngle;
 
-      // Animate floating 3D item showcase rising out of the hollow chest cavity for ~2.9s
+      // Animate auto-collected chest loot: float for 0.5s, then fly smoothly into the player
       if (ch.revealMesh) {
         ch.revealTimer += dt;
-        const t = ch.revealTimer / Math.max(0.01, ch.revealDuration);
-        if (t >= 1) {
+        const floatDuration = 0.5;
+        const totalDuration = Math.max(floatDuration + 0.1, ch.revealDuration);
+        if (ch.revealTimer >= totalDuration) {
           this.worldDynamicGroup.remove(ch.revealMesh);
           ch.revealMesh = null;
-        } else {
-          const riseT = Math.min(1, ch.revealTimer / 0.45);
+        } else if (ch.revealTimer <= floatDuration) {
+          const riseT = Math.min(1, ch.revealTimer / 0.3);
           const riseEase = 1 - Math.pow(1 - riseT, 3);
-          const fadeOut = t > 0.8 ? Math.max(0.01, 1 - (t - 0.8) / 0.2) : 1;
-          const bob = Math.sin(elapsed * 3.8 + ch.x) * 0.065;
-
+          const bob = Math.sin(elapsed * 4.5 + ch.x) * 0.045;
           ch.revealMesh.position.set(
             ch.x,
-            THREE.MathUtils.lerp(0.26, 1.02, riseEase) + bob * riseEase,
+            THREE.MathUtils.lerp(0.28, 0.96, riseEase) + bob * riseEase,
             ch.z,
           );
-          ch.revealMesh.rotation.y = elapsed * 2.4;
-          ch.revealMesh.scale.setScalar(THREE.MathUtils.lerp(0.35, 1.05, riseEase) * fadeOut);
+          ch.revealMesh.rotation.y = elapsed * 2.6;
+          ch.revealMesh.scale.setScalar(THREE.MathUtils.lerp(0.35, 1.0, riseEase));
+        } else {
+          const flyT = (ch.revealTimer - floatDuration) / (totalDuration - floatDuration);
+          const flyEase = flyT * flyT;
+          const targetY = Math.max(0.65, this.eyeHeight - 0.32);
+          ch.revealMesh.position.set(
+            THREE.MathUtils.lerp(ch.x, this.playerPos.x, flyEase),
+            THREE.MathUtils.lerp(0.96, targetY, flyEase) + Math.sin(flyT * Math.PI) * 0.14,
+            THREE.MathUtils.lerp(ch.z, this.playerPos.z, flyEase),
+          );
+          ch.revealMesh.rotation.y = elapsed * 3.6;
+          ch.revealMesh.scale.setScalar(THREE.MathUtils.lerp(1.0, 0.12, flyEase));
         }
       }
 

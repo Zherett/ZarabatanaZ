@@ -89,7 +89,7 @@ function buildCenteredWeaponGroup(
   const raw =
     id === 'karambit'
       ? createCardboardKarambitModel(mats)
-      : createWeaponModel(id, id === 4 || id === 5 ? 'quiver' : 'none', mats, 0, 3);
+      : createWeaponModel(id, 'none', mats, 0, 0);
 
   // Center the geometry cleanly around (0,0,0) so 360-degree drag rotation pivots around the weapon center
   const box = new THREE.Box3().setFromObject(raw);

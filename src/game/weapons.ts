@@ -1496,19 +1496,19 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     resetToRestPose();
   };
 
-  /** Extends the real articulated right index finger straight through the Karambit's pommel ring while spinning! */
+  /** Extends the real articulated right index finger straight through the Karambit's pommel ring at (0,0,0) while spinning! */
   const applyKarambitSpinHandPose = (spinT: number) => {
     const t = Math.max(0, Math.min(1, spinT));
     const ease = t * t * (3 - 2 * t);
     rightHand.position.set(
-      THREE.MathUtils.lerp(restRightPos.x, 0.022, ease),
-      THREE.MathUtils.lerp(restRightPos.y, -0.016, ease),
-      THREE.MathUtils.lerp(restRightPos.z, 0.006, ease),
+      THREE.MathUtils.lerp(restRightPos.x, -0.002, ease),
+      THREE.MathUtils.lerp(restRightPos.y, -0.017, ease),
+      THREE.MathUtils.lerp(restRightPos.z, 0.032, ease),
     );
     rightHand.rotation.set(
-      THREE.MathUtils.lerp(restRightRot.x, -0.08, ease),
-      THREE.MathUtils.lerp(restRightRot.y, -0.04, ease),
-      THREE.MathUtils.lerp(restRightRot.z, 0.05, ease),
+      THREE.MathUtils.lerp(restRightRot.x, -0.04, ease),
+      THREE.MathUtils.lerp(restRightRot.y, 0.02, ease),
+      THREE.MathUtils.lerp(restRightRot.z, 0.04, ease),
     );
     applyHandPose(rightHandMesh, t > 0.12 ? 'karambit_spin' : 'grip_karambit', 0.45);
   };
