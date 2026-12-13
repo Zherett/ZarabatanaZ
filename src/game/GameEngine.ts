@@ -86,6 +86,7 @@ import {
   createPickupDisplay,
   createWeaponMaterials,
   createWeaponModel,
+  disposeObject3D,
   FirstPersonHands,
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
@@ -637,8 +638,8 @@ export class GameEngine {
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
     sunLight.castShadow = !this.isSoftwareGl;
     if (!this.isSoftwareGl) {
-      sunLight.shadow.mapSize.width = 2048;
-      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.mapSize.width = 1024;
+      sunLight.shadow.mapSize.height = 1024;
       const d = 38;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
@@ -836,12 +837,16 @@ export class GameEngine {
   private rebuildEquippedWeaponMesh() {
     if (this.currentWeaponGroup) {
       this.weaponPivot.remove(this.currentWeaponGroup);
+      disposeObject3D(this.currentWeaponGroup, this.weaponMats.sharedSet);
       this.currentWeaponGroup = null;
     }
     this.karambitSpinPivot = null;
 
     if (this.activeSlot === 1) {
       const karambit = createCardboardKarambitModel(this.weaponMats);
+      karambit.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.castShadow = false;
+      });
       this.currentWeaponGroup = karambit;
       this.karambitSpinPivot = karambit.getObjectByName('karambitSpinPivot') ?? null;
       this.weaponPivot.add(karambit);
@@ -858,9 +863,17 @@ export class GameEngine {
       active.mouthpieceLevel,
       active.holderDarts,
     );
+    model.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.castShadow = false;
+    });
     this.currentWeaponGroup = model;
     this.weaponPivot.add(model);
-    updateWeaponChamberVisuals(model, active.loadedDarts, WEAPON_SPECS[active.level].capacity);
+    updateWeaponChamberVisuals(
+      model,
+      active.loadedDarts,
+      WEAPON_SPECS[active.level].capacity,
+      this.doubleBarrelIndex,
+    );
     this.hands.configureForWeapon(active.level);
     this.refreshAllWeaponArrows();
   }
@@ -875,9 +888,6 @@ export class GameEngine {
   }
 
   private clearDynamicWorld() {
-    while (this.worldDynamicGroup.children.length > 0) {
-      this.worldDynamicGroup.remove(this.worldDynamicGroup.children[0]);
-    }
     this.targets.forEach((t) => t.discMat.dispose());
     this.targets = [];
     this.balloons.forEach((b) => b.dispose());
@@ -895,6 +905,10 @@ export class GameEngine {
       (p.sprite.material as THREE.SpriteMaterial).dispose();
     });
     this.particles = [];
+    disposeObject3D(this.worldDynamicGroup, this.weaponMats.sharedSet);
+    while (this.worldDynamicGroup.children.length > 0) {
+      this.worldDynamicGroup.remove(this.worldDynamicGroup.children[0]);
+    }
   }
 
   private resetWorldEntities(mode: GameMode) {
@@ -2345,6 +2359,7 @@ export class GameEngine {
   }
 
   private tryStartReload() {
+    if (this.weaponSwapTimer > 0) return;
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
     if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
@@ -2408,6 +2423,7 @@ export class GameEngine {
   }
 
   private tryFireBlowgun() {
+    if (this.weaponSwapTimer > 0) return;
     if (this.activeSlot === 1) {
       this.tryMeleeSlash();
       return;
@@ -2442,7 +2458,6 @@ export class GameEngine {
 
     const spec = WEAPON_SPECS[active.level];
     active.loadedDarts -= 1;
-    updateWeaponChamberVisuals(this.currentWeaponGroup, active.loadedDarts, spec.capacity);
     this.shotsFired += 1;
     this.recoilKick = 1.0;
 
@@ -2467,6 +2482,12 @@ export class GameEngine {
     } else if (spec.isDoubleBarrel) {
       this.doubleBarrelIndex = (this.doubleBarrelIndex + 1) % 2;
     }
+    updateWeaponChamberVisuals(
+      this.currentWeaponGroup,
+      active.loadedDarts,
+      spec.capacity,
+      this.doubleBarrelIndex,
+    );
 
     this.sound.playBlow(spec.hasScope, spec.isDoubleBarrel || spec.isFiveBarrel);
     this.triggerGamepadRumble(spec.hasScope ? 140 : 75, spec.hasScope ? 0.5 : 0.25, spec.hasScope ? 0.45 : 0.15);
@@ -4214,7 +4235,12 @@ export class GameEngine {
         const loadedOne = this.consumeDartsForReload(1);
         if (loadedOne > 0) {
           active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + loadedOne);
-          updateWeaponChamberVisuals(this.currentWeaponGroup, active.loadedDarts, spec.capacity);
+          updateWeaponChamberVisuals(
+            this.currentWeaponGroup,
+            active.loadedDarts,
+            spec.capacity,
+            this.doubleBarrelIndex,
+          );
         }
         this.reloadCommittedCount += 1;
         this.emitHud();
@@ -4340,7 +4366,12 @@ export class GameEngine {
         if (remaining > 0) {
           const actuallyLoaded = this.consumeDartsForReload(remaining);
           active.loadedDarts = Math.min(spec.capacity, active.loadedDarts + actuallyLoaded);
-          updateWeaponChamberVisuals(this.currentWeaponGroup, active.loadedDarts, spec.capacity);
+          updateWeaponChamberVisuals(
+            this.currentWeaponGroup,
+            active.loadedDarts,
+            spec.capacity,
+            this.doubleBarrelIndex,
+          );
         }
         this.reloadCommittedCount = 0;
         this.reloadDartMesh.visible = false;
@@ -6119,12 +6150,16 @@ export class GameEngine {
       }
 
       this.hudThrottle += dt;
-      if (this.hudThrottle >= 0.05) {
+      if (this.hudThrottle >= 0.1) {
         this.hudThrottle = 0;
         this.emitHud();
       }
-      // Direct high-FPS canvas minimap draw every frame (zero React re-renders!)
-      this.emitRadar();
+      // Smooth 30Hz imperative canvas minimap draw (zero React re-renders!)
+      this.radarThrottle += dt;
+      if (this.radarThrottle >= 0.033) {
+        this.radarThrottle = 0;
+        this.emitRadar();
+      }
     } else if (this.phase === 'inventory') {
       this.menuDioramaGroup.visible = false;
       this.weaponPivot.visible = true;

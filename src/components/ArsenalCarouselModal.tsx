@@ -7,6 +7,7 @@ import {
   createCardboardKarambitModel,
   createWeaponMaterials,
   createWeaponModel,
+  disposeObject3D,
 } from '../game/weapons';
 
 export type ArsenalWeaponId = WeaponLevel | 'karambit';
@@ -382,6 +383,8 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      weaponGroups.forEach((g) => disposeObject3D(g, mats.sharedSet));
+      disposeObject3D(pedestalGroup);
       baseMat.dispose();
       glowRingMat.dispose();
       innerRingMat.dispose();

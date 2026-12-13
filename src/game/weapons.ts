@@ -8,6 +8,7 @@ export interface WeaponMaterials {
   pvcInner: THREE.MeshStandardMaterial;
   tape: THREE.MeshPhysicalMaterial;
   paper: THREE.MeshStandardMaterial;
+  paperShadow: THREE.MeshStandardMaterial;
   cardboard: THREE.MeshStandardMaterial;
   cardboardEdge: THREE.MeshStandardMaterial;
   scopeBody: THREE.MeshStandardMaterial;
@@ -23,6 +24,7 @@ export interface WeaponMaterials {
   bagFabric: THREE.MeshStandardMaterial;
   bagPocket: THREE.MeshStandardMaterial;
   bagBuckle: THREE.MeshStandardMaterial;
+  sharedSet: Set<THREE.Material>;
   dispose: () => void;
 }
 
@@ -62,6 +64,12 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     metalness: 0.0,
     envMapIntensity: 0.22,
     side: THREE.DoubleSide,
+  });
+
+  const paperShadow = new THREE.MeshStandardMaterial({
+    color: 0xd4d9e1,
+    roughness: 0.92,
+    metalness: 0.0,
   });
 
   const cardboard = new THREE.MeshStandardMaterial({
@@ -175,6 +183,7 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     pvcInner,
     tape,
     paper,
+    paperShadow,
     cardboard,
     cardboardEdge,
     scopeBody,
@@ -197,6 +206,7 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     pvcInner,
     tape,
     paper,
+    paperShadow,
     cardboard,
     cardboardEdge,
     scopeBody,
@@ -212,6 +222,7 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
     bagFabric,
     bagPocket,
     bagBuckle,
+    sharedSet: new Set<THREE.Material>(all),
     dispose: () => {
       all.forEach((m) => m.dispose());
     },
@@ -710,20 +721,40 @@ export function createMouthpieceMesh(
 }
 
 /**
+ * Safely disposes all BufferGeometries and non-shared Materials inside an Object3D subtree.
+ */
+export function disposeObject3D(root: THREE.Object3D, sharedMaterials?: Set<THREE.Material>) {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+      obj.geometry?.dispose();
+      const mat = obj.material;
+      if (Array.isArray(mat)) {
+        for (const m of mat) {
+          if (m && !sharedMaterials?.has(m)) m.dispose();
+        }
+      } else if (mat && !sharedMaterials?.has(mat)) {
+        mat.dispose();
+      }
+    } else if (obj instanceof THREE.Sprite) {
+      if (obj.material && !sharedMaterials?.has(obj.material)) {
+        obj.material.dispose();
+      }
+    }
+  });
+}
+
+/**
  * Builds the seated white paper dart funnel visible inside the rear breech of a loaded PVC barrel.
  */
 function createChamberedDartCapMesh(innerRadius: number, mats: WeaponMaterials): THREE.Group {
   const g = new THREE.Group();
 
-  // Hollow white paper cone tapering forward into the barrel (visible when looking from behind!)
+  // Hollow white paper cone tapering forward into the barrel (reuses shared DoubleSide mats.paper!)
   const coneLen = 0.044;
   const coneGeo = new THREE.ConeGeometry(innerRadius * 0.96, coneLen, 16, 1, true);
-  // Tip at -Z, open wide rear mouth at +Z (z = 0)
   coneGeo.rotateX(-Math.PI / 2);
   coneGeo.translate(0, 0, -coneLen * 0.5);
-  const coneMat = mats.paper.clone();
-  coneMat.side = THREE.DoubleSide;
-  const cone = new THREE.Mesh(coneGeo, coneMat);
+  const cone = new THREE.Mesh(coneGeo, mats.paper);
   g.add(cone);
 
   // Crisp bright white folded paper rim flush against the inside edge of the PVC pipe
@@ -732,14 +763,9 @@ function createChamberedDartCapMesh(innerRadius: number, mats: WeaponMaterials):
   rim.position.z = -0.0008;
   g.add(rim);
 
-  // Subtle shaded inner funnel depth disc slightly deeper inside the cone
+  // Subtle shaded inner funnel depth disc slightly deeper inside the cone (reuses shared mats.paperShadow!)
   const innerDepthGeo = new THREE.CircleGeometry(innerRadius * 0.62, 14);
-  const innerDepthMat = new THREE.MeshStandardMaterial({
-    color: 0xd4d9e1,
-    roughness: 0.92,
-    metalness: 0.0,
-  });
-  const innerDepth = new THREE.Mesh(innerDepthGeo, innerDepthMat);
+  const innerDepth = new THREE.Mesh(innerDepthGeo, mats.paperShadow);
   innerDepth.position.z = -0.008;
   g.add(innerDepth);
 
@@ -747,18 +773,25 @@ function createChamberedDartCapMesh(innerRadius: number, mats: WeaponMaterials):
 }
 
 /**
- * Toggles visibility of each barrel's rear chambered white paper dart indicator (0..capacity-1).
+ * Toggles visibility of each barrel's rear chambered white paper dart indicator,
+ * aligned with the next-to-fire barrel index so the exact barrel that just fired turns dark!
  */
 export function updateWeaponChamberVisuals(
   weaponGroup: THREE.Group | null,
   loadedDarts: number,
   capacity: number,
+  nextBarrelIndex = 0,
 ) {
   if (!weaponGroup) return;
+  const clamped = Math.max(0, Math.min(capacity, loadedDarts));
+  const loadedSet = new Set<number>();
+  for (let k = 0; k < clamped; k++) {
+    loadedSet.add((nextBarrelIndex + k) % capacity);
+  }
   for (let i = 0; i < capacity; i++) {
     const cap = weaponGroup.getObjectByName(`chamberDart_${i}`);
     if (cap) {
-      cap.visible = i < loadedDarts;
+      cap.visible = loadedSet.has(i);
     }
   }
 }
@@ -1497,9 +1530,9 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const restLeftPos = new THREE.Vector3();
   const restLeftRot = new THREE.Euler();
 
-  // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP)
-  const supportLeftPos = new THREE.Vector3(0.01, -0.018, -0.24);
-  const supportLeftRot = new THREE.Euler(0.12, -0.48, 1.38);
+  // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP, flush against pipe!)
+  const supportLeftPos = new THREE.Vector3(0.006, 0.002, -0.24);
+  const supportLeftRot = new THREE.Euler(0.1, -0.46, 1.38);
 
   // Left hand released off the weapon down & outward left for balance during a slide (non-sniper weapons)
   const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
@@ -1521,41 +1554,41 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     leftHand.visible = true;
     rightHand.visible = true;
     if (level === 1) {
-      // Raw pipe: right hand grips rear pipe, left hand cradles forward pipe from UNDERNEATH (palm UP)
-      restRightPos.set(0.012, -0.022, -0.14);
-      restRightRot.set(0.18, -0.12, 0.15);
+      // Raw pipe: right hand hugs rear pipe, left hand cradles forward pipe flush from UNDERNEATH (palm UP)
+      restRightPos.set(0.002, -0.004, -0.118);
+      restRightRot.set(0.14, -0.1, 0.14);
       restRightPose = 'grip_pipe';
 
-      restLeftPos.set(0.01, -0.016, -0.36);
-      restLeftRot.set(0.1, -0.52, 1.38);
+      restLeftPos.set(0.006, 0.004, -0.355);
+      restLeftRot.set(0.08, -0.46, 1.38);
       restLeftPose = 'grip_pipe';
     } else if (level === 2) {
-      // Rear handle + bare front barrel: right hand on rear handle, left hand cradles barrel from UNDERNEATH (palm UP)
-      restRightPos.set(0.008, -0.068, -0.115);
-      restRightRot.set(-0.18, -0.08, 0.04);
+      // Rear curved handle (mid at y=-0.076, z=-0.103) + bare front barrel cradled flush from underneath
+      restRightPos.set(0.002, -0.074, -0.088);
+      restRightRot.set(-0.22, -0.06, 0.04);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(0.01, -0.016, -0.36);
-      restLeftRot.set(0.1, -0.52, 1.38);
+      restLeftPos.set(0.006, 0.004, -0.355);
+      restLeftRot.set(0.08, -0.46, 1.38);
       restLeftPose = 'grip_pipe';
     } else if (level === 7) {
-      // 5-Barrel PVC Cluster: right hand grips rear angled handle, left hand grips front vertical taped foregrip!
-      restRightPos.set(0.008, -0.105, -0.095);
-      restRightRot.set(-0.34, -0.08, 0.04);
+      // 5-Barrel PVC Cluster: rear handle (y=-0.108, z=-0.093) & front vertical taped foregrip (y=-0.104, z=-0.365)
+      restRightPos.set(0.002, -0.106, -0.074);
+      restRightRot.set(-0.34, -0.06, 0.04);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.008, -0.104, -0.365);
-      restLeftRot.set(0.06, 0.12, -0.06);
+      restLeftPos.set(-0.002, -0.104, -0.344);
+      restLeftRot.set(0.05, 0.08, -0.04);
       restLeftPose = 'grip_handle';
     } else {
-      // Dual curved handles (L3, L4, L5, L6): both hands firmly gripping handles from underneath
-      const frontZ = level === 6 ? -0.43 : -0.355;
-      restRightPos.set(0.008, -0.068, -0.115);
-      restRightRot.set(-0.18, -0.08, 0.04);
+      // Dual curved handles (L3, L4, L5, L6): fingers wrap tightly around both taped grips
+      const frontZ = level === 6 ? -0.412 : -0.337;
+      restRightPos.set(0.002, -0.074, -0.088);
+      restRightRot.set(-0.22, -0.06, 0.04);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.008, -0.064, frontZ);
-      restLeftRot.set(0.14, 0.1, -0.04);
+      restLeftPos.set(-0.002, -0.07, frontZ);
+      restLeftRot.set(0.14, 0.08, -0.04);
       restLeftPose = 'grip_handle';
     }
     resetToRestPose();
@@ -1564,9 +1597,9 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const configureForKarambit = () => {
     rightHand.visible = true;
     leftHand.visible = false;
-    // Right hand grips the taped handle right next to the pommel finger ring at (0,0,0)
-    restRightPos.set(0.006, 0.014, -0.036);
-    restRightRot.set(-0.34, -0.18, 0.12);
+    // Right hand seated directly on the arched taped handle (y~+0.036, z~-0.066) next to pommel ring at (0,0,0)
+    restRightPos.set(0.0, 0.03, -0.044);
+    restRightRot.set(-0.3, -0.14, 0.1);
     restRightPose = 'grip_karambit';
     resetToRestPose();
   };

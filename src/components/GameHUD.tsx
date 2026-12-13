@@ -170,7 +170,7 @@ const SlidingLegTestSprite: React.FC<{ progress: number }> = ({ progress }) => {
   );
 };
 
-export const GameHUD: React.FC<GameHUDProps> = ({
+export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   hud,
   onRegisterRadarDraw,
   onRegisterFullMapDraw,
@@ -1257,4 +1257,4 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       )}
     </div>
   );
-};
+});

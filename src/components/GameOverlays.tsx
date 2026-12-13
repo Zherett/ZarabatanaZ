@@ -48,7 +48,9 @@ import {
   WeaponLevel,
   WeaponSlotItem,
 } from '../game/types';
-import { ArsenalCarouselModal } from './ArsenalCarouselModal';
+const ArsenalCarouselModal = React.lazy(() =>
+  import('./ArsenalCarouselModal').then((m) => ({ default: m.ArsenalCarouselModal })),
+);
 import { MultiplayerSnapshot } from '../game/multiplayer';
 import {
   DartTargetEmblem,
@@ -1791,15 +1793,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        {/* ARSENAL 3D CAROUSEL MODAL */}
+        {/* ARSENAL 3D CAROUSEL MODAL (Lazy-loaded for smaller initial bundle) */}
         {isMenu && arsenalOpen && (
-          <ArsenalCarouselModal
-            initialWeapon={hud.menuShowcaseWeapon}
-            onClose={() => setArsenalOpen(false)}
-            onSelectMenuWeapon={onSelectMenuWeapon}
-            subscribeGamepadNav={subscribeGamepadNav}
-            onPlayMenuNavSound={onPlayMenuNavSound}
-          />
+          <React.Suspense fallback={null}>
+            <ArsenalCarouselModal
+              initialWeapon={hud.menuShowcaseWeapon}
+              onClose={() => setArsenalOpen(false)}
+              onSelectMenuWeapon={onSelectMenuWeapon}
+              subscribeGamepadNav={subscribeGamepadNav}
+              onPlayMenuNavSound={onPlayMenuNavSound}
+            />
+          </React.Suspense>
         )}
 
         {/* MULTIPLAYER LOBBY MODAL (Co-op & Arena via WebSocket) */}
@@ -2757,15 +2761,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        {/* ARSENAL 3D CAROUSEL MODAL */}
+        {/* ARSENAL 3D CAROUSEL MODAL (Lazy-loaded for smaller initial bundle) */}
         {isMenu && arsenalOpen && (
-          <ArsenalCarouselModal
-            initialWeapon={hud.menuShowcaseWeapon}
-            onClose={() => setArsenalOpen(false)}
-            onSelectMenuWeapon={onSelectMenuWeapon}
-            subscribeGamepadNav={subscribeGamepadNav}
-            onPlayMenuNavSound={onPlayMenuNavSound}
-          />
+          <React.Suspense fallback={null}>
+            <ArsenalCarouselModal
+              initialWeapon={hud.menuShowcaseWeapon}
+              onClose={() => setArsenalOpen(false)}
+              onSelectMenuWeapon={onSelectMenuWeapon}
+              subscribeGamepadNav={subscribeGamepadNav}
+              onPlayMenuNavSound={onPlayMenuNavSound}
+            />
+          </React.Suspense>
         )}
 
         {/* MULTIPLAYER LOBBY MODAL (Co-op & Arena via WebSocket) */}

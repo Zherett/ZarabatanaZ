@@ -31,6 +31,14 @@ const RAW_FINGER_LANDMARKS: FingerLandmarkRaw[] = [
 
 const _gltfLoader = new GLTFLoader();
 let cachedAssetPromise: Promise<RawHandAsset | null> | null = null;
+const cachedRiggedGeos: { left: THREE.BufferGeometry | null; right: THREE.BufferGeometry | null } = {
+  left: null,
+  right: null,
+};
+
+const _segAb = new THREE.Vector3();
+const _segAp = new THREE.Vector3();
+const _segClosest = new THREE.Vector3();
 
 function loadRawHandAsset(): Promise<RawHandAsset | null> {
   if (!cachedAssetPromise) {
@@ -77,13 +85,13 @@ function closestPointOnSegment(
   a: THREE.Vector3,
   b: THREE.Vector3,
 ): { t: number; dist: number } {
-  const ab = new THREE.Vector3().subVectors(b, a);
-  const lenSq = ab.lengthSq();
+  _segAb.subVectors(b, a);
+  const lenSq = _segAb.lengthSq();
   if (lenSq < 1e-8) return { t: 0, dist: p.distanceTo(a) };
-  const ap = new THREE.Vector3().subVectors(p, a);
-  const t = Math.max(0, Math.min(1, ap.dot(ab) / lenSq));
-  const closest = a.clone().addScaledVector(ab, t);
-  return { t, dist: p.distanceTo(closest) };
+  _segAp.subVectors(p, a);
+  const t = Math.max(0, Math.min(1, _segAp.dot(_segAb) / lenSq));
+  _segClosest.copy(a).addScaledVector(_segAb, t);
+  return { t, dist: p.distanceTo(_segClosest) };
 }
 
 export interface AutoRiggedHandResult {
@@ -108,41 +116,7 @@ export async function buildAutoRiggedGlbHand(
   const asset = await loadRawHandAsset();
   if (!asset) return null;
 
-  const geo = asset.geometry.clone();
-  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
-  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
-
-  // 1. Transform all vertices from raw GLB space to normalized anatomical hand space
-  for (let i = 0; i < posAttr.count; i++) {
-    const v = rawToNormalized([posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)], isRight);
-    posAttr.setXYZ(i, v.x, v.y, v.z);
-
-    if (normAttr) {
-      const nx = normAttr.getX(i);
-      const ny = normAttr.getY(i);
-      const nz = normAttr.getZ(i);
-      // Rotate -90 deg around X and mirror X if right hand
-      normAttr.setXYZ(i, isRight ? -nx : nx, nz, -ny);
-    }
-  }
-  posAttr.needsUpdate = true;
-  if (normAttr) normAttr.needsUpdate = true;
-
-  // Flip triangle winding if mirrored for the right hand
-  if (isRight && geo.index) {
-    const idx = geo.index;
-    for (let i = 0; i < idx.count; i += 3) {
-      const b = idx.getX(i + 1);
-      const c = idx.getX(i + 2);
-      idx.setX(i + 1, c);
-      idx.setX(i + 2, b);
-    }
-    idx.needsUpdate = true;
-  }
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-
-  // 2. Build 16-bone Skeleton (0 = palmBone, then 3 bones per finger: base, mid, distal)
+  // 1. Build 16-bone Skeleton (0 = palmBone, then 3 bones per finger: base, mid, distal)
   const bones: THREE.Bone[] = [];
   const palmBone = new THREE.Bone();
   palmBone.name = 'palm';
@@ -206,69 +180,101 @@ export async function buildAutoRiggedGlbHand(
     });
   }
 
-  // 3. Auto-compute smooth skinIndex & skinWeight per vertex
-  const skinIndices = new Uint16Array(posAttr.count * 4);
-  const skinWeights = new Float32Array(posAttr.count * 4);
-  const v = new THREE.Vector3();
+  // 2. Reuse cached skinned BufferGeometry per side so repeated hand instances share 1 GPU VBO!
+  const sideKey = isRight ? 'right' : 'left';
+  let geo = cachedRiggedGeos[sideKey];
+  if (!geo) {
+    geo = asset.geometry.clone();
+    const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+    const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
 
-  for (let i = 0; i < posAttr.count; i++) {
-    v.fromBufferAttribute(posAttr, i);
+    for (let i = 0; i < posAttr.count; i++) {
+      const nv = rawToNormalized([posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)], isRight);
+      posAttr.setXYZ(i, nv.x, nv.y, nv.z);
 
-    let bestFinger: (typeof fingerData)[number] | null = null;
-    let bestT = 0;
-    let bestScore = Infinity;
+      if (normAttr) {
+        const nx = normAttr.getX(i);
+        const ny = normAttr.getY(i);
+        const nz = normAttr.getZ(i);
+        normAttr.setXYZ(i, isRight ? -nx : nx, nz, -ny);
+      }
+    }
+    posAttr.needsUpdate = true;
+    if (normAttr) normAttr.needsUpdate = true;
 
-    for (const fd of fingerData) {
-      const { t, dist } = closestPointOnSegment(v, fd.knuckle, fd.tip);
-      // Penalize vertices behind the knuckle (t === 0) so palm/wrist stays firmly bound to palmBone
-      const score = t <= 0.001 ? dist * 1.85 : dist / Math.max(0.004, fd.radius);
-      if (score < bestScore && dist < fd.radius * 2.1 && t > 0.01) {
-        bestScore = score;
-        bestFinger = fd;
-        bestT = t;
+    if (isRight && geo.index) {
+      const idx = geo.index;
+      for (let i = 0; i < idx.count; i += 3) {
+        const b = idx.getX(i + 1);
+        const c = idx.getX(i + 2);
+        idx.setX(i + 1, c);
+        idx.setX(i + 2, b);
+      }
+      idx.needsUpdate = true;
+    }
+
+    const skinIndices = new Uint16Array(posAttr.count * 4);
+    const skinWeights = new Float32Array(posAttr.count * 4);
+    const v = new THREE.Vector3();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i);
+
+      let bestFinger: (typeof fingerData)[number] | null = null;
+      let bestT = 0;
+      let bestScore = Infinity;
+
+      for (const fd of fingerData) {
+        const { t, dist } = closestPointOnSegment(v, fd.knuckle, fd.tip);
+        const score = t <= 0.001 ? dist * 1.85 : dist / Math.max(0.004, fd.radius);
+        if (score < bestScore && dist < fd.radius * 2.1 && t > 0.01) {
+          bestScore = score;
+          bestFinger = fd;
+          bestT = t;
+        }
+      }
+
+      const offset = i * 4;
+      if (!bestFinger || bestT <= 0.04) {
+        skinIndices[offset] = 0;
+        skinWeights[offset] = 1;
+      } else if (bestT < 0.22) {
+        const wBase = (bestT - 0.04) / 0.18;
+        skinIndices[offset] = 0;
+        skinIndices[offset + 1] = bestFinger.baseIdx;
+        skinWeights[offset] = 1 - wBase;
+        skinWeights[offset + 1] = wBase;
+      } else if (bestT < 0.52) {
+        const wMid = (bestT - 0.22) / 0.3;
+        skinIndices[offset] = bestFinger.baseIdx;
+        skinIndices[offset + 1] = bestFinger.midIdx;
+        skinWeights[offset] = 1 - wMid;
+        skinWeights[offset + 1] = wMid;
+      } else {
+        const wDist = Math.min(1, (bestT - 0.52) / 0.28);
+        skinIndices[offset] = bestFinger.midIdx;
+        skinIndices[offset + 1] = bestFinger.distalIdx;
+        skinWeights[offset] = 1 - wDist;
+        skinWeights[offset + 1] = wDist;
       }
     }
 
-    const offset = i * 4;
-    if (!bestFinger || bestT <= 0.04) {
-      // Palm / wrist vertex
-      skinIndices[offset] = 0;
-      skinWeights[offset] = 1;
-    } else if (bestT < 0.22) {
-      // Knuckle transition: palmBone <-> baseBone
-      const wBase = (bestT - 0.04) / 0.18;
-      skinIndices[offset] = 0;
-      skinIndices[offset + 1] = bestFinger.baseIdx;
-      skinWeights[offset] = 1 - wBase;
-      skinWeights[offset + 1] = wBase;
-    } else if (bestT < 0.52) {
-      // Proximal phalanx: baseBone <-> midBone
-      const wMid = (bestT - 0.22) / 0.3;
-      skinIndices[offset] = bestFinger.baseIdx;
-      skinIndices[offset + 1] = bestFinger.midIdx;
-      skinWeights[offset] = 1 - wMid;
-      skinWeights[offset + 1] = wMid;
-    } else {
-      // Distal phalanx: midBone <-> distalBone
-      const wDist = Math.min(1, (bestT - 0.52) / 0.28);
-      skinIndices[offset] = bestFinger.midIdx;
-      skinIndices[offset + 1] = bestFinger.distalIdx;
-      skinWeights[offset] = 1 - wDist;
-      skinWeights[offset + 1] = wDist;
-    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    cachedRiggedGeos[sideKey] = geo;
   }
 
-  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
-  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
-
-  const material = skinMat.clone();
-  if (asset.normalMap) {
+  const material = skinMat;
+  if (asset.normalMap && !material.normalMap) {
     material.normalMap = asset.normalMap;
-    material.normalScale = new THREE.Vector2(0.55, 0.55);
+    material.normalScale = new THREE.Vector2(0.45, 0.45);
+    material.needsUpdate = true;
   }
 
   const skinnedMesh = new THREE.SkinnedMesh(geo, material);
-  skinnedMesh.castShadow = true;
+  skinnedMesh.castShadow = false;
   skinnedMesh.receiveShadow = true;
   skinnedMesh.frustumCulled = false;
   skinnedMesh.add(palmBone);
