@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGlassBottleModel } from './bottleModel';
 import { CAN_BASE_HEIGHT, CAN_BASE_RADIUS, createCanModel } from './canModel';
 import { ProceduralTextures } from './textures';
 
@@ -704,6 +705,12 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   addStaticCan(23.55 - counterCanR * 1.1, b.counterHeight, b.maxZ - 0.12, counterCanScale, Math.PI + 0.18);
   addStaticCan(23.55 + counterCanR * 1.1, b.counterHeight, b.maxZ - 0.12, counterCanScale, Math.PI - 0.15);
   addStaticCan(23.55, b.counterHeight + counterCanH, b.maxZ - 0.12, counterCanScale, Math.PI + 0.04);
+
+  // Demonstration empty uncapped glass bottle ("J HOME GUARAÁ") on the right corner of the shooting booth counter
+  const demoBottle = createGlassBottleModel({ scale: 0.72, castShadow: true, receiveShadow: true });
+  demoBottle.group.position.set(30.92, b.counterHeight, b.maxZ - 0.18);
+  demoBottle.group.rotation.y = Math.PI - 0.28;
+  group.add(demoBottle.group);
 
   // Decorative static can crates & loose cans on the booth floor (tucked neatly in the corners)
   const floorMatTopY = 0.04;
