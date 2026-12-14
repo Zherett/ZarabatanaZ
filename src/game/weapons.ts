@@ -368,6 +368,57 @@ function createDrumTapeStrap(
 }
 
 /**
+ * Creates a horizontal PVC forend (support pipe) tucked directly underneath the Sniper barrel,
+ * bound with two vertical stadium-shaped black electrical tape wraps + a center grip tape band.
+ */
+function createHorizontalForend(
+  zCenter: number,
+  pipeRadius: number,
+  mats: WeaponMaterials,
+): THREE.Group {
+  const group = new THREE.Group();
+  const forendLen = 0.105;
+  const lowerY = -(pipeRadius * 2.02);
+
+  // Short hollow brown PVC support pipe running horizontally parallel beneath the main barrel
+  const forendPipe = createHollowPvcTube(forendLen, pipeRadius, mats);
+  forendPipe.position.set(0, lowerY, zCenter + forendLen * 0.5);
+  group.add(forendPipe);
+
+  // Center black electrical tape comfort wrap on the lower forend pipe
+  const midTapeGeo = new THREE.CylinderGeometry(pipeRadius + 0.0014, pipeRadius + 0.0014, 0.056, 18, 1, true);
+  midTapeGeo.rotateX(Math.PI / 2);
+  const midTape = new THREE.Mesh(midTapeGeo, mats.tape);
+  midTape.position.set(0, lowerY, zCenter);
+  group.add(midTape);
+
+  // Two vertical stadium-shaped black tape wraps lashing the forend tightly to the main barrel
+  const r = pipeRadius + 0.0015;
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, r, 0, Math.PI, false);
+  shape.lineTo(-r, lowerY);
+  shape.absarc(0, lowerY, r, Math.PI, Math.PI * 2, false);
+  shape.lineTo(r, 0);
+
+  const wrapLen = 0.022;
+  const wrapGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: wrapLen,
+    bevelEnabled: false,
+    curveSegments: 16,
+  });
+  wrapGeo.translate(0, 0, -wrapLen / 2);
+
+  for (const offsetZ of [-0.032, 0.032]) {
+    const wrap = new THREE.Mesh(wrapGeo, mats.tape);
+    wrap.position.set(0, 0, zCenter + offsetZ);
+    wrap.castShadow = true;
+    group.add(wrap);
+  }
+
+  return group;
+}
+
+/**
  * Adds a hollow open-bottom rim (brown PVC wall thickness + outer black tape edge) aligned to a curve's end.
  */
 function addHollowHandleBottomRim(
@@ -1188,9 +1239,14 @@ export function createWeaponModel(
     root.add(rearGrip);
   }
   if (level >= 3 && !spec.isFiveBarrel) {
-    const frontZ = level === 6 ? -0.42 : -0.345;
-    const frontGrip = createCurvedHandle(frontZ, false, spec.isDoubleBarrel, mats);
-    root.add(frontGrip);
+    if (level === 6) {
+      // Sniper uses a horizontal taped PVC forend support underneath the barrel instead of a vertical grip
+      const forend = createHorizontalForend(-0.42, radius, mats);
+      root.add(forend);
+    } else {
+      const frontGrip = createCurvedHandle(-0.345, false, spec.isDoubleBarrel, mats);
+      root.add(frontGrip);
+    }
   }
 
   // Level 4 & 5: Improvised iron sights taped to barrel (Level 7 builds its own collar-mounted sights above)
@@ -1337,7 +1393,7 @@ export function createWeaponModel(
   }
 
   // Optional rear-mounted Bocal (Mouthpiece) mod for stronger blow seal & less dart drop
-  if (spec.supportsAttachments && mouthpieceLevel !== 0) {
+  if (spec.supportsMouthpiece && mouthpieceLevel !== 0) {
     const bocal = createMouthpieceMesh(mouthpieceLevel, spec.isDoubleBarrel, mats);
     bocal.position.set(0, 0, 0.001);
     root.add(bocal);
@@ -1751,9 +1807,9 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const restLeftPos = new THREE.Vector3();
   const restLeftRot = new THREE.Euler();
 
-  // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP, flush against pipe without clipping!)
-  const supportLeftPos = new THREE.Vector3(-0.002, -0.012, -0.24);
-  const supportLeftRot = new THREE.Euler(0.08, -0.28, 1.28);
+  // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP, flush against pipe!)
+  const supportLeftPos = new THREE.Vector3(-0.004, 0.006, -0.24);
+  const supportLeftRot = new THREE.Euler(0.08, -1.05, 1.35);
 
   // Left hand released off the weapon down & outward left for balance during a slide (non-sniper weapons)
   const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
@@ -1775,13 +1831,13 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     leftHand.visible = true;
     rightHand.visible = true;
     if (level === 1) {
-      // Raw pipe: right hand hugs rear pipe from right/underneath (thumb kept clear of top sightline), left hand cradles forward pipe flush from UNDERNEATH (palm UP)
-      restRightPos.set(0.01, -0.018, -0.125);
-      restRightRot.set(0.1, -0.08, -0.22);
+      // Raw pipe: right hand wraps around rear pipe from bottom-right, left hand cradles forward pipe flush from UNDERNEATH (palm UP)
+      restRightPos.set(0.008, -0.012, -0.115);
+      restRightRot.set(0.12, 1.12, -0.52);
       restRightPose = 'grip_pipe';
 
-      restLeftPos.set(-0.002, -0.012, -0.355);
-      restLeftRot.set(0.06, -0.28, 1.28);
+      restLeftPos.set(-0.004, 0.006, -0.34);
+      restLeftRot.set(0.08, -1.05, 1.35);
       restLeftPose = 'grip_pipe';
     } else if (level === 2) {
       // Rear curved handle (mid at y=-0.072, z=-0.106) + bare front barrel cradled flush from underneath
@@ -1789,8 +1845,17 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restRightRot.set(-0.34, -0.04, 0.03);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.002, -0.014, -0.355);
-      restLeftRot.set(0.06, -0.28, 1.28);
+      restLeftPos.set(-0.004, 0.006, -0.34);
+      restLeftRot.set(0.08, -1.05, 1.35);
+      restLeftPose = 'grip_pipe';
+    } else if (level === 6) {
+      // Sniper: rear curved handle + left hand cradling the horizontal forend from underneath (same grip style as Level 1)
+      restRightPos.set(0.003, -0.07, -0.094);
+      restRightRot.set(-0.34, -0.04, 0.03);
+      restRightPose = 'grip_handle';
+
+      restLeftPos.set(-0.004, -0.016, -0.415);
+      restLeftRot.set(0.08, -1.05, 1.35);
       restLeftPose = 'grip_pipe';
     } else if (level === 7) {
       // 5-Barrel PVC Cluster: rear taped pistol grip (mid y=-0.106, z=-0.084) & front vertical foregrip (y=-0.102, z=-0.365)
@@ -1802,13 +1867,12 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restLeftRot.set(0.04, 0.04, -0.03);
       restLeftPose = 'grip_handle';
     } else {
-      // Dual curved handles (L3, L4, L5, L6): fingers wrap smoothly around outer surface of both taped grips
-      const frontZ = level === 6 ? -0.412 : -0.337;
+      // Dual curved handles (L3, L4, L5): fingers wrap smoothly around outer surface of both taped grips
       restRightPos.set(0.003, -0.07, -0.094);
       restRightRot.set(-0.34, -0.04, 0.03);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.003, -0.066, frontZ + 0.004);
+      restLeftPos.set(-0.003, -0.066, -0.333);
       restLeftRot.set(0.2, 0.04, -0.03);
       restLeftPose = 'grip_handle';
     }

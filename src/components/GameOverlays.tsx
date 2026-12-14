@@ -425,7 +425,7 @@ const InventoryModal: React.FC<{
     const isDropHolder =
       hoverTarget?.slot === slotIndex && hoverTarget.kind === 'ammoHolder';
     const canAcceptBocal =
-      spec.supportsAttachments &&
+      spec.supportsMouthpiece &&
       dragging !== null &&
       dragging.kind === 'mouthpiece' &&
       dragging.fromSlot !== slotIndex;
@@ -536,7 +536,17 @@ const InventoryModal: React.FC<{
             ) : (
               <>
             {/* Slot A: BOCAL (Mouthpiece — colored by tier: Nv.1 Blue, Nv.2 Yellow, Nv.3 Lilac) */}
-            {(() => {
+            {!spec.supportsMouthpiece ? (
+              <div className="p-2.5 border bg-black/35 border-white/10 opacity-75">
+                <div className="text-[10px] font-display tracking-wider text-white/50">BOCAL</div>
+                <div className="mt-1 font-display text-xs font-bold tracking-wide text-amber-200/75">
+                  INTEGRADO (NV.1)
+                </div>
+                <div className="mt-0.5 text-[10px] text-white/45">
+                  Não aceita bocal externo
+                </div>
+              </div>
+            ) : (() => {
               const bocalTier = weapon.mouthpieceLevel !== 0 ? TIER_AURA_SPECS[weapon.mouthpieceLevel] : null;
               return (
             <div

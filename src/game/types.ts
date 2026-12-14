@@ -100,6 +100,7 @@ export interface WeaponSpec {
   isDoubleBarrel: boolean;
   isFiveBarrel: boolean;
   supportsAttachments: boolean;
+  supportsMouthpiece: boolean;
   description: string;
 }
 
@@ -125,6 +126,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     isDoubleBarrel: false,
     isFiveBarrel: false,
     supportsAttachments: true,
+    supportsMouthpiece: true,
     description: 'Tubo marrom cru de PVC 20mm. Maior queda do dardo e mira lenta.',
   },
   2: {
@@ -148,6 +150,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     isDoubleBarrel: false,
     isFiveBarrel: false,
     supportsAttachments: true,
+    supportsMouthpiece: true,
     description: 'Cabo traseiro curvo. Mira mais rápida e menor decaimento do dardo.',
   },
   3: {
@@ -171,6 +174,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     isDoubleBarrel: false,
     isFiveBarrel: false,
     supportsAttachments: true,
+    supportsMouthpiece: true,
     description: 'Cabos traseiro e dianteiro. Puxa a mira bem rápido e dispara mais firme.',
   },
   4: {
@@ -194,6 +198,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     isDoubleBarrel: false,
     isFiveBarrel: false,
     supportsAttachments: true,
+    supportsMouthpiece: true,
     description: 'Alça de mira improvisada. Puxada ágil, alta precisão e queda reduzida.',
   },
   5: {
@@ -208,16 +213,17 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     moveSwayMultiplier: 0.82,
     aimSpeed: 16.0,
     reloadTime: 1.05,
-    dartSpeed: 42,
-    gravityScale: 0.52,
-    airDrag: 0.14,
+    dartSpeed: 47,
+    gravityScale: 0.42,
+    airDrag: 0.12,
     crosshairSpread: 13,
     hasFrontSight: true,
     hasScope: false,
     isDoubleBarrel: true,
     isFiveBarrel: false,
     supportsAttachments: true,
-    description: 'Dois canos paralelos. Dispara 2 dardos seguidos com boa velocidade e alcance.',
+    supportsMouthpiece: false,
+    description: 'Dois canos paralelos com vedação integrada (desempenho de Bocal Nv.1). Não aceita bocal.',
   },
   6: {
     level: 6,
@@ -231,16 +237,17 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     moveSwayMultiplier: 0.78,
     aimSpeed: 8.0,
     reloadTime: 1.45,
-    dartSpeed: 64,
-    gravityScale: 0.24,
-    airDrag: 0.065,
+    dartSpeed: 72,
+    gravityScale: 0.38,
+    airDrag: 0.035,
     crosshairSpread: 5,
     hasFrontSight: false,
     hasScope: true,
     isDoubleBarrel: false,
     isFiveBarrel: false,
     supportsAttachments: true,
-    description: 'Longo alcance com luneta e balanço respiratório. Segure [SHIFT] para prender a respiração.',
+    supportsMouthpiece: true,
+    description: 'Longo alcance com luneta, apoio frontal e queda sutil após 15m. Segure [SHIFT] para prender a respiração.',
   },
   7: {
     level: 7,
@@ -263,6 +270,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     isDoubleBarrel: false,
     isFiveBarrel: true,
     supportsAttachments: false,
+    supportsMouthpiece: false,
     description: 'Feixe artesanal de 5 canos de PVC (5 tiros). Alcance médio — não aceita bocal nem porta-dardos.',
   },
 };

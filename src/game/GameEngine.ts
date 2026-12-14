@@ -1799,6 +1799,11 @@ export class GameEngine {
     const src = this.weaponSlots[fromSlot];
     const dst = this.weaponSlots[toSlot];
     if (!src || !dst) return;
+    if (kind === 'mouthpiece' && !WEAPON_SPECS[dst.level].supportsMouthpiece) {
+      this.showToast(`${WEAPON_SPECS[dst.level].shortName} não suporta bocais!`, 'red');
+      this.emitHud();
+      return;
+    }
     if (!WEAPON_SPECS[dst.level].supportsAttachments) {
       this.showToast(`${WEAPON_SPECS[dst.level].shortName} não suporta acessórios de bocal ou munição!`, 'red');
       this.emitHud();
@@ -3544,7 +3549,7 @@ export class GameEngine {
       this.sound.playPickup('quiver');
       this.showToast(`${bSpec.name} ativado (${mins} min)!`, 'cyan');
     } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
-      if (!WEAPON_SPECS[active.level].supportsAttachments) {
+      if (!WEAPON_SPECS[active.level].supportsMouthpiece) {
         this.showHint(
           `${WEAPON_SPECS[active.level].shortName} não suporta bocais! Troque de arma [2/3].`,
           2.0,
@@ -5609,7 +5614,18 @@ export class GameEngine {
         dart.vel.x *= dragFactor;
         dart.vel.z *= dragFactor;
       }
-      dart.vel.y -= dart.gravity * dt;
+      // Sniper darts fly flat for the first 15m, then begin a subtle progressive drop so long shots require slight elevation
+      let effectiveGravity = dart.gravity;
+      if (dart.isSniper && !dart.bounced) {
+        const distFromOrigin = dart.pos.distanceTo(dart.originPos);
+        if (distFromOrigin <= 15) {
+          effectiveGravity = 0;
+        } else {
+          const dropRamp = Math.min(1, (distFromOrigin - 15) / 18);
+          effectiveGravity = dart.gravity * dropRamp;
+        }
+      }
+      dart.vel.y -= effectiveGravity * dt;
       dart.pos.addScaledVector(dart.vel, dt);
 
       if (!dart.bounced && dart.trailTimer >= 0.025 && dart.life < 1.2) {
@@ -6042,7 +6058,7 @@ export class GameEngine {
           promptTone = isSame ? 'item' : isBetter ? 'better' : 'worse';
         }
       } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
-        const supports = WEAPON_SPECS[active.level].supportsAttachments;
+        const supports = WEAPON_SPECS[active.level].supportsMouthpiece;
         const isUpgrade = p.mouthpieceLevel > active.mouthpieceLevel;
         if (
           supports &&
