@@ -67,6 +67,7 @@ import {
   CraftingStage,
   DEFAULT_GAME_SETTINGS,
   DEFAULT_GAMEPAD_BINDINGS,
+  formatGamepadButtonLabel,
   formatKeyCodeLabel,
   GameHudState,
   GameMode,
@@ -192,6 +193,8 @@ function loadSavedSettings(): GameSettings {
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     const savedGp = parsed.gamepadBindings ?? {};
     return {
+      inputDisplayMode: parsed.inputDisplayMode === 'gamepad' ? 'gamepad' : 'keyboard',
+      gamepadIconStyle: parsed.gamepadIconStyle === 'xbox' ? 'xbox' : 'ps',
       sprintMode: parsed.sprintMode === 'toggle' ? 'toggle' : 'hold',
       crouchMode: parsed.crouchMode === 'hold' ? 'hold' : 'toggle',
       keepSprintAfterSlide:
@@ -327,6 +330,7 @@ interface ActivePickup {
   holderDarts?: number;
   ammoAmount?: number;
   stripAmount?: number;
+  sheetAmount?: number;
   label: string;
   x: number;
   z: number;
@@ -1446,7 +1450,16 @@ export class GameEngine {
 
     // 4. Spawn floor pickups — weapons are randomized across valid arena spots every match!
     const pickupDefs =
-      mode === 'free_play' || mode === 'robot_invasion' ? PICKUP_SPAWNS_FREE : PICKUP_SPAWNS_TIME;
+      mode === 'robot_invasion'
+        ? PICKUP_SPAWNS_FREE.filter((p) => {
+            // In Invasão Robótica: NO 2-shot (Lv.5) or 5-shot (Lv.7) weapons on floor; ONLY Lv.1 scissors on floor!
+            if (p.kind === 'weapon' && (p.weaponLevel === 5 || p.weaponLevel === 7)) return false;
+            if (p.kind === 'scissors' && (p.scissorsLevel ?? 1) > 1) return false;
+            return true;
+          })
+        : mode === 'free_play'
+          ? PICKUP_SPAWNS_FREE
+          : PICKUP_SPAWNS_TIME;
     const shuffledWeaponCells = [...RANDOM_WEAPON_SPAWN_CELLS];
     for (let i = shuffledWeaponCells.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -2751,6 +2764,14 @@ export class GameEngine {
 
   private onGamepadConnected = () => {
     this.gamepadConnected = true;
+    // Auto-switch to Controller icons mode if user already has saved settings in localStorage
+    try {
+      if (window.localStorage.getItem(SETTINGS_STORAGE_KEY) !== null) {
+        this.settings = { ...this.settings, inputDisplayMode: 'gamepad' };
+      }
+    } catch {
+      // ignore storage read errors
+    }
     this.emitHud();
   };
 
@@ -3255,7 +3276,7 @@ export class GameEngine {
     chest.respawnTimer =
       this.multiplayerMode !== null
         ? MULTIPLAYER_MODE_SPECS[this.multiplayerMode].chestRespawnSeconds
-        : this.gameMode === 'free_play'
+        : this.gameMode === 'free_play' || this.gameMode === 'robot_invasion'
           ? CHEST_RESPAWN_SECONDS
           : -1;
 
@@ -3280,8 +3301,8 @@ export class GameEngine {
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
-    if (this.hasHealthMechanic() && roll < 0.22) {
-      // Exclusive Red Health Pack (+20 HP) drop from Supply Chest in modes with Health mechanic!
+    if (this.hasHealthMechanic() && roll < 0.05) {
+      // Exclusive Red Health Pack (+20 HP) drop from Supply Chest (5% chance in Invasão Robótica!)
       this.spawnHealthPackPickup(dropX, dropZ, chest.x, chest.z);
       this.showToast('Baú aberto! Buff de Vida (+20 HP) encontrado!', 'red');
     } else if (roll < 0.26) {
@@ -3375,8 +3396,8 @@ export class GameEngine {
           this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
         }
       }
-    } else if (this.isCraftingEnabled() && roll < 0.64) {
-      // Loot Type C2 (10% in crafting modes): Scissors Lv.1 / Lv.2 / Lv.3 drop!
+    } else if (this.isCraftingEnabled() && this.gameMode !== 'robot_invasion' && roll < 0.64) {
+      // Loot Type C2 (10% in Modo Livre — disabled in Invasão Robótica since only robots drop Lv.2/Lv.3 scissors!)
       const sRoll = Math.random();
       const sLvl: Exclude<ScissorsLevel, 0> =
         this.scissorsLevel === 0
@@ -3458,6 +3479,7 @@ export class GameEngine {
       holderDarts?: number;
       ammoAmount?: number;
       stripAmount?: number;
+      sheetAmount?: number;
       popFromX?: number;
       popFromZ?: number;
       label: string;
@@ -3494,6 +3516,7 @@ export class GameEngine {
       holderDarts: opts.holderDarts,
       ammoAmount: opts.ammoAmount,
       stripAmount: opts.stripAmount,
+      sheetAmount: opts.sheetAmount,
       label: opts.label,
       x,
       z,
@@ -3715,11 +3738,18 @@ export class GameEngine {
         this.showHint(`Limite de folhas atingido (${this.paperSheets}/${maxSheets})!`, 1.7);
         return;
       }
-      p.collected = true;
-      p.group.visible = false;
-      this.paperSheets += 1;
+      const amt = p.sheetAmount ?? 1;
+      const added = Math.min(amt, maxSheets - this.paperSheets);
+      this.paperSheets += added;
+      if (added < amt) {
+        p.sheetAmount = amt - added;
+        p.label = `FOLHAS DE PAPEL (+${p.sheetAmount})`;
+      } else {
+        p.collected = true;
+        p.group.visible = false;
+      }
       this.sound.playPaperRustle();
-      this.showToast(`+1 Folha de Papel (${this.paperSheets}/${maxSheets})`, 'gold');
+      this.showToast(`+${added} Folha${added > 1 ? 's' : ''} de Papel (${this.paperSheets}/${maxSheets})`, 'gold');
     } else if (p.kind === 'paper_strip') {
       const maxStrips = this.getPaperStripsMax();
       if (this.paperStrips >= maxStrips) {
@@ -3849,7 +3879,15 @@ export class GameEngine {
     const nowConnected = activePad !== null;
     if (nowConnected !== this.gamepadConnected) {
       this.gamepadConnected = nowConnected;
-      if (!nowConnected) {
+      if (nowConnected) {
+        try {
+          if (window.localStorage.getItem(SETTINGS_STORAGE_KEY) !== null) {
+            this.settings = { ...this.settings, inputDisplayMode: 'gamepad' };
+          }
+        } catch {
+          // ignore
+        }
+      } else {
         this.gpMoveX = 0;
         this.gpMoveZ = 0;
         this.gpAimHeld = false;
@@ -6152,9 +6190,9 @@ export class GameEngine {
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
 
-    // Independent 28% chance for popped balloons to drop a glowing 3D Boost canister (or Red Health Pack in Invasão Robótica)!
+    // Independent chance for popped balloons to drop Red Health Pack (10% in Invasão Robótica) or regular Boost (28%)
     let boostDropName: string | null = null;
-    if (this.hasHealthMechanic() && Math.random() < 0.35) {
+    if (this.hasHealthMechanic() && Math.random() < 0.10) {
       const bAngle = Math.random() * Math.PI * 2;
       const bSpot = resolveMazeCollision(
         balloon.x + Math.cos(bAngle) * 0.72,
@@ -6216,7 +6254,7 @@ export class GameEngine {
       bonusLabel = '+2 Dardos';
     } else {
       const accRoll = Math.random();
-      if (this.isCraftingEnabled() && accRoll < 0.18) {
+      if (this.isCraftingEnabled() && this.gameMode !== 'robot_invasion' && accRoll < 0.18) {
         const sLvl: Exclude<ScissorsLevel, 0> = Math.random() < 0.35 ? 2 : 1;
         this.spawnDynamicPickup('scissors', bonusSpot.x, bonusSpot.z, {
           scissorsLevel: sLvl,
@@ -6333,7 +6371,13 @@ export class GameEngine {
     let prompt: string | null = null;
     let promptTone: 'default' | 'better' | 'worse' | 'item' | 'crate' = 'default';
     const active = this.getActiveWeapon();
-    const keyLbl = formatKeyCodeLabel(this.settings.interactKey);
+    const keyLbl =
+      this.settings.inputDisplayMode === 'gamepad'
+        ? formatGamepadButtonLabel(
+            this.settings.gamepadBindings.interact,
+            this.settings.gamepadIconStyle,
+          )
+        : formatKeyCodeLabel(this.settings.interactKey);
 
     // 0. MODO LATAS: Unlimited ammo refill crate on the booth counter
     if (this.gameMode === 'can_range') {
@@ -7625,21 +7669,8 @@ export class GameEngine {
     this.targetsDestroyedCount += 1;
     this.score += isBoss ? 1500 : r.variant === 'five' ? 450 : 300;
 
-    // Drops: 1 Ammo Crate (15 darts) + 2 Red Health Packs (+20 HP each)!
-    const grid = this.getCurrentGrid();
-    const ammoSpot = resolveMazeCollision(r.x, r.z, 0.35, grid);
-    this.spawnRobotAmmoBox15(ammoSpot.x, ammoSpot.z, r.x, r.z);
-
-    for (let h = 0; h < 2; h++) {
-      const ang = h * Math.PI + (Math.random() - 0.5) * 0.7;
-      const hpSpot = resolveMazeCollision(
-        r.x + Math.cos(ang) * 0.95,
-        r.z + Math.sin(ang) * 0.95,
-        0.35,
-        grid,
-      );
-      this.spawnHealthPackPickup(hpSpot.x, hpSpot.z, r.x, r.z);
-    }
+    // Fixed scripted drop table per defeated robot (1st through 9th)!
+    const dropSummary = isBoss ? '' : this.spawnFixedRobotDrops(this.robotsDefeated, r.x, r.z);
 
     // Recompute dynamic spawn timer if we dropped below 3 active common robots
     if (!isBoss && this.robotsSpawnedCommon < 9 && this.robots.length < 3 && this.robotSpawnTimer <= 0) {
@@ -7651,11 +7682,132 @@ export class GameEngine {
     this.showToast(
       isBoss
         ? 'ROBÔ CHEFE DERROTADO! VITÓRIA!'
-        : `Robô derrotado (${this.robotsDefeated}/10)! Dropou Caixa +15 Balas e 2 Buffs de Vida!`,
+        : `Robô #${this.robotsDefeated}/10 derrotado! Drops: ${dropSummary}`,
       'gold',
     );
     this.checkVictoryCondition();
     this.emitHud();
+  }
+
+  /** Spawns the exact curated drop bundle for the 1st through 9th defeated cardboard robots */
+  private spawnFixedRobotDrops(defeatOrder: number, rx: number, rz: number): string {
+    const grid = this.getCurrentGrid();
+    const spotAt = (slotIdx: number) => {
+      const ang = (slotIdx / 3) * Math.PI * 2 + 0.35;
+      const dist = slotIdx === 0 ? 0.15 : 0.95;
+      return resolveMazeCollision(rx + Math.cos(ang) * dist, rz + Math.sin(ang) * dist, 0.35, grid);
+    };
+
+    const dropAmmoBox = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnRobotAmmoBox15(s.x, s.z, rx, rz);
+    };
+    const dropHealth = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnHealthPackPickup(s.x, s.z, rx, rz);
+    };
+    const dropStrips = (slot: number, amount: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('paper_strip', s.x, s.z, {
+        stripAmount: amount,
+        label: `TIRAS DE PAPEL (+${amount})`,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
+    const dropSheets = (slot: number, amount: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('paper_sheet', s.x, s.z, {
+        sheetAmount: amount,
+        label: `FOLHAS DE PAPEL (+${amount})`,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
+    const dropScissors = (slot: number, lvl: Exclude<ScissorsLevel, 0>) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('scissors', s.x, s.z, {
+        scissorsLevel: lvl,
+        label: SCISSORS_SPECS[lvl].name,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
+    const dropMouthpiece3 = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('mouthpiece', s.x, s.z, {
+        mouthpieceLevel: 3,
+        label: MOUTHPIECE_SPECS[3].name,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
+    const dropDrum = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('drum', s.x, s.z, {
+        label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
+    const dropWeapon = (slot: number, lvl: WeaponLevel) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('weapon', s.x, s.z, {
+        weaponLevel: lvl,
+        label: WEAPON_SPECS[lvl].name,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
+
+    switch (defeatOrder) {
+      case 1:
+        dropAmmoBox(0);
+        dropStrips(1, 6);
+        dropSheets(2, 4);
+        return 'Caixa +15 Balas · 6 Tiras · 4 Folhas';
+      case 2:
+        dropAmmoBox(0);
+        dropHealth(1);
+        dropStrips(2, 6);
+        return 'Caixa +15 Balas · Buff Vida · 6 Tiras';
+      case 3:
+        dropScissors(0, 2);
+        dropAmmoBox(1);
+        dropMouthpiece3(2);
+        return 'Tesoura Nv.2 · Caixa +15 Balas · Bocal Nv.3';
+      case 4:
+        dropAmmoBox(0);
+        dropHealth(1);
+        dropDrum(2);
+        return 'Caixa +15 Balas · Buff Vida · Tambor +6';
+      case 5:
+        dropHealth(0);
+        dropStrips(1, 10);
+        dropWeapon(2, 7);
+        return 'Buff Vida · 10 Tiras · Arma 5 Tiros';
+      case 6:
+        dropScissors(0, 3);
+        dropAmmoBox(1);
+        dropMouthpiece3(2);
+        return 'Tesoura Nv.3 · Caixa +15 Balas · Bocal Nv.3';
+      case 7:
+        dropAmmoBox(0);
+        dropHealth(1);
+        dropDrum(2);
+        return 'Caixa +15 Balas · Buff Vida · Tambor +6';
+      case 8:
+        dropHealth(0);
+        dropSheets(1, 5);
+        dropStrips(2, 10);
+        return 'Buff Vida · 5 Folhas · 10 Tiras';
+      case 9:
+      default:
+        dropWeapon(0, 7);
+        dropWeapon(1, 5);
+        dropAmmoBox(2);
+        return 'Arma 5 Tiros · Arma 2 Tiros · Caixa +15 Balas';
+    }
   }
 
   /** Player dart hit a robot's armored cardboard body (non-target) -> dart crumples and drops! */

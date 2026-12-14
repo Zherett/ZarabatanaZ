@@ -567,6 +567,8 @@ export type ReloadSource = 'bag' | 'quiver' | 'drum';
 
 export type SprintMode = 'hold' | 'toggle';
 export type CrouchMode = 'toggle' | 'hold';
+export type InputDisplayMode = 'keyboard' | 'gamepad';
+export type GamepadIconStyle = 'ps' | 'xbox';
 
 export type GamepadAction =
   | 'fire'
@@ -597,7 +599,54 @@ export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
   pause: 9, // Start / Options
 };
 
-export function formatGamepadButtonLabel(btnIndex: number): string {
+export function formatGamepadButtonLabel(
+  btnIndex: number,
+  style?: GamepadIconStyle,
+): string {
+  if (style === 'ps') {
+    const psLabels: Record<number, string> = {
+      0: '✕',
+      1: '◯',
+      2: '▢',
+      3: '△',
+      4: 'L1',
+      5: 'R1',
+      6: 'L2',
+      7: 'R2',
+      8: 'SHARE',
+      9: 'OPTIONS',
+      10: 'L3',
+      11: 'R3',
+      12: 'D-Pad ↑',
+      13: 'D-Pad ↓',
+      14: 'D-Pad ←',
+      15: 'D-Pad →',
+      16: 'PS',
+    };
+    return psLabels[btnIndex] ?? `BTN ${btnIndex}`;
+  }
+  if (style === 'xbox') {
+    const xboxLabels: Record<number, string> = {
+      0: 'A',
+      1: 'B',
+      2: 'X',
+      3: 'Y',
+      4: 'LB',
+      5: 'RB',
+      6: 'LT',
+      7: 'RT',
+      8: 'VIEW',
+      9: 'MENU',
+      10: 'LS',
+      11: 'RS',
+      12: 'D-Pad ↑',
+      13: 'D-Pad ↓',
+      14: 'D-Pad ←',
+      15: 'D-Pad →',
+      16: 'XBOX',
+    };
+    return xboxLabels[btnIndex] ?? `BTN ${btnIndex}`;
+  }
   const labels: Record<number, string> = {
     0: 'A / ✕',
     1: 'B / ◯',
@@ -621,6 +670,8 @@ export function formatGamepadButtonLabel(btnIndex: number): string {
 }
 
 export interface GameSettings {
+  inputDisplayMode: InputDisplayMode;
+  gamepadIconStyle: GamepadIconStyle;
   sprintMode: SprintMode;
   crouchMode: CrouchMode;
   keepSprintAfterSlide: boolean;
@@ -643,6 +694,8 @@ export interface GameSettings {
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  inputDisplayMode: 'keyboard',
+  gamepadIconStyle: 'ps',
   sprintMode: 'hold',
   crouchMode: 'toggle',
   keepSprintAfterSlide: true,

@@ -25,6 +25,7 @@ import {
   WEAPON_SPECS,
 } from '../game/types';
 import { FullArenaMapOverlay, RadarMinimap } from './RadarMinimap';
+import { GamepadActionIcon, GamepadButtonIcon } from './GamepadIcons';
 import {
   KarambitSilhouette,
   PaperDartDiagonalIcon,
@@ -512,9 +513,15 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       : 'bg-black/45 border-white/15 text-white/65'
                   }`}
                 >
-                  {hud.isHoldingBreath
-                    ? 'PRENDENDO RESPIRAÇÃO (ESTÁVEL)'
-                    : 'SEGURE [SHIFT] P/ PRENDER RESPIRAÇÃO'}
+                  {hud.isHoldingBreath ? (
+                    'PRENDENDO RESPIRAÇÃO (ESTÁVEL)'
+                  ) : hud.settings.inputDisplayMode === 'gamepad' ? (
+                    <span className="inline-flex items-center gap-1">
+                      SEGURE <GamepadActionIcon action="sprint" settings={hud.settings} size="xs" /> P/ PRENDER RESPIRAÇÃO
+                    </span>
+                  ) : (
+                    'SEGURE [SHIFT] P/ PRENDER RESPIRAÇÃO'
+                  )}
                 </div>
               </div>
             </div>
@@ -1287,8 +1294,14 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
           {/* CROUCH INDICATOR BADGE */}
           {hud.isCrouching && !hud.isSliding && (
-            <div className="px-2.5 py-0.5 bg-[rgba(8,14,20,0.78)] border border-cyan-400/50 text-[10px] font-display font-bold tracking-[0.14em] text-cyan-200">
-              AGACHADO [C] · COBERTURA BAIXA
+            <div className="px-2.5 py-0.5 bg-[rgba(8,14,20,0.78)] border border-cyan-400/50 text-[10px] font-display font-bold tracking-[0.14em] text-cyan-200 inline-flex items-center gap-1.5">
+              {hud.settings.inputDisplayMode === 'gamepad' ? (
+                <>
+                  AGACHADO <GamepadActionIcon action="slide" settings={hud.settings} size="xs" /> · COBERTURA BAIXA
+                </>
+              ) : (
+                'AGACHADO [C] · COBERTURA BAIXA'
+              )}
             </div>
           )}
 
@@ -1318,9 +1331,22 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       ? 'ESTAMINA · BOOST'
                       : 'ESTAMINA'}
               </span>
-              <span className="font-mono-num text-[10px] text-white/65">
-                {hud.isSliding ? '[SLIDE]' : hud.isSprinting ? 'CORRENDO [C]' : '[SHIFT]'} ·{' '}
-                {staminaPct}%
+              <span className="font-mono-num text-[10px] text-white/65 inline-flex items-center gap-1">
+                {hud.settings.inputDisplayMode === 'gamepad' ? (
+                  <>
+                    <GamepadActionIcon
+                      action={hud.isSliding ? 'slide' : 'sprint'}
+                      settings={hud.settings}
+                      size="xs"
+                    />
+                    <span>· {staminaPct}%</span>
+                  </>
+                ) : (
+                  <>
+                    {hud.isSliding ? '[SLIDE]' : hud.isSprinting ? 'CORRENDO [C]' : '[SHIFT]'} ·{' '}
+                    {staminaPct}%
+                  </>
+                )}
               </span>
             </div>
             <div className="w-full h-2 bg-black/55 border border-white/10 overflow-hidden">
@@ -1340,14 +1366,55 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           </div>
 
           {!hud.nearbyPrompt && !hud.hintText && (
-            <div className="px-3 py-1 bg-[rgba(8,12,16,0.56)] text-[11px] text-white/75 tracking-wide">
-              {isMelee
-                ? `Shift: Correr (+14%) · Shift+C: Deslizar · ${inspectKeyLbl} / Botão Direito: Girar Karambit · [2/3]: Zarabatanas`
-                : isAiming
-                  ? hud.loadedDarts > 0
-                    ? 'Botão Esquerdo: Soprar · Espaço: Pular · Solte Botão Direito para baixar'
-                    : 'Cano vazio · Pressione R para recarregar'
-                  : `Shift: Correr · C: Agachar · Shift+C: Deslizar · M: Mapa · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`}
+            <div className="px-3 py-1 bg-[rgba(8,12,16,0.56)] text-[11px] text-white/75 tracking-wide flex flex-wrap items-center justify-center gap-1.5">
+              {hud.settings.inputDisplayMode === 'gamepad' ? (
+                isAiming ? (
+                  hud.loadedDarts > 0 ? (
+                    <>
+                      <GamepadActionIcon action="fire" settings={hud.settings} size="xs" /> Soprar
+                      <span className="text-white/35">·</span>
+                      <GamepadActionIcon action="jump" settings={hud.settings} size="xs" /> Pular
+                      <span className="text-white/35">·</span>
+                      Solte <GamepadActionIcon action="aim" settings={hud.settings} size="xs" /> para baixar
+                    </>
+                  ) : (
+                    <>
+                      Cano vazio · Pressione{' '}
+                      <GamepadActionIcon action="reload" settings={hud.settings} size="xs" /> para recarregar
+                    </>
+                  )
+                ) : (
+                  <>
+                    <GamepadActionIcon action="aim" settings={hud.settings} size="xs" /> Mirar
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="fire" settings={hud.settings} size="xs" /> Soprar
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="sprint" settings={hud.settings} size="xs" /> Correr
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="slide" settings={hud.settings} size="xs" /> Agachar/Slide
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="interact" settings={hud.settings} size="xs" /> Interagir
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="reload" settings={hud.settings} size="xs" /> Recarregar
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="swapWeapon" settings={hud.settings} size="xs" /> Armas
+                    <span className="text-white/35">·</span>
+                    <GamepadActionIcon action="inventory" settings={hud.settings} size="xs" /> Inventário
+                    <span className="text-white/35">·</span>
+                    <GamepadButtonIcon buttonIndex={9} style={hud.settings.gamepadIconStyle} size="xs" /> Pausa
+                  </>
+                )
+              ) : isMelee ? (
+                `Shift: Correr (+14%) · Shift+C: Deslizar · ${inspectKeyLbl} / Botão Direito: Girar Karambit · [2/3]: Zarabatanas`
+              ) : isAiming ? (
+                hud.loadedDarts > 0 ? (
+                  'Botão Esquerdo: Soprar · Espaço: Pular · Solte Botão Direito para baixar'
+                ) : (
+                  'Cano vazio · Pressione R para recarregar'
+                )
+              ) : (
+                `Shift: Correr · C: Agachar · Shift+C: Deslizar · M: Mapa · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`
+              )}
             </div>
           )}
         </div>

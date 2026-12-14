@@ -51,6 +51,7 @@ import {
   WeaponSlotItem,
 } from '../game/types';
 import { ArsenalCarouselModal, ArsenalStageControls } from './ArsenalCarouselModal';
+import { GamepadActionIcon, GamepadButtonIcon } from './GamepadIcons';
 import { MultiplayerSnapshot } from '../game/multiplayer';
 import {
   DartTargetEmblem,
@@ -131,12 +132,40 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
   const interactLbl = formatKeyCodeLabel(settings.interactKey);
   const invLbl = formatKeyCodeLabel(settings.inventoryKey);
   const inspLbl = formatKeyCodeLabel(settings.inspectKey);
+  const showGamepad = settings.inputDisplayMode === 'gamepad';
+  const style = settings.gamepadIconStyle;
   return (
     <div className="w-full bg-[rgba(10,12,14,0.88)] border-t border-white/15 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
-      <div className="text-[11px] font-display tracking-[0.08em] text-white/80">
-        {gamepadConnected ? (
-          <span className="text-amber-300 font-bold">
-            CONTROLE: [D-PAD / ANALÓGICO] NAVEGAR · [↔] AJUSTAR · [A/✕] CONFIRMAR · [B/◯] VOLTAR · [START] MENU
+      <div className="text-[11px] font-display tracking-[0.08em] text-white/80 flex flex-wrap items-center gap-y-1">
+        {showGamepad ? (
+          <span className="text-amber-200 font-bold inline-flex flex-wrap items-center gap-2">
+            <span className="text-white/55">
+              CONTROLE ({style === 'ps' ? 'PS' : 'X'}
+              {gamepadConnected ? ' · CONECTADO' : ''}):
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <GamepadButtonIcon buttonIndex={0} style={style} size="xs" /> CONFIRMAR
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="inline-flex items-center gap-1">
+              <GamepadButtonIcon buttonIndex={1} style={style} size="xs" /> VOLTAR
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="inline-flex items-center gap-1">
+              <GamepadActionIcon action="fire" settings={settings} size="xs" /> ATIRAR
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="inline-flex items-center gap-1">
+              <GamepadActionIcon action="aim" settings={settings} size="xs" /> MIRAR
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="inline-flex items-center gap-1">
+              <GamepadActionIcon action="interact" settings={settings} size="xs" /> INTERAGIR
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="inline-flex items-center gap-1">
+              <GamepadActionIcon action="reload" settings={settings} size="xs" /> RECARREGAR
+            </span>
           </span>
         ) : (
           <>
@@ -145,7 +174,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
             <span className="mx-1.5 text-white/35">•</span>
             <span>[SHIFT] CORRER</span>
             <span className="mx-1.5 text-white/35">•</span>
-            <span>[C] DESLIZAR</span>
+            <span>[C] AGACHAR/DESLIZAR</span>
             <span className="mx-1.5 text-white/35">•</span>
             <span>[ESPAÇO] PULAR</span>
             <span className="mx-1.5 text-white/35">•</span>
@@ -1309,6 +1338,93 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
               </div>
 
               <div className="space-y-4">
+                {/* TOP INPUT MODE SELECTOR: TECLADO & MOUSE vs CONTROLE (+ MODELO PS / MODELO X) */}
+                <div className="p-3 bg-white/[0.04] border border-amber-400/35 rounded-sm space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-display font-bold tracking-[0.14em] text-amber-300">
+                    <span>MODO DE CONTROLE & ÍCONES</span>
+                    {hud.gamepadConnected && (
+                      <span className="text-[10px] text-emerald-300 font-mono-num">
+                        CONTROLE DETECTADO
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ inputDisplayMode: 'keyboard' })}
+                      className={`py-2 px-3 text-xs font-display font-extrabold tracking-wider border transition-colors cursor-pointer ${
+                        hud.settings.inputDisplayMode === 'keyboard'
+                          ? 'bg-amber-400/22 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+                          : 'bg-black/35 border-white/15 text-white/65 hover:text-white'
+                      }`}
+                    >
+                      TECLADO & MOUSE
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({ inputDisplayMode: 'gamepad', gamepadEnabled: true })
+                      }
+                      className={`py-2 px-3 text-xs font-display font-extrabold tracking-wider border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                        hud.settings.inputDisplayMode === 'gamepad'
+                          ? 'bg-cyan-400/22 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.22)]'
+                          : 'bg-black/35 border-white/15 text-white/65 hover:text-white'
+                      }`}
+                    >
+                      <Gamepad2 className="w-3.5 h-3.5" />
+                      <span>CONTROLE</span>
+                    </button>
+                  </div>
+
+                  {hud.settings.inputDisplayMode === 'gamepad' && (
+                    <div className="pt-2 border-t border-white/10">
+                      <div className="text-[11px] text-white/75 mb-1.5">
+                        Escolha o modelo de ícones do seu controle:
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings({ gamepadIconStyle: 'ps' })}
+                          className={`py-2 px-2.5 border transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
+                            hud.settings.gamepadIconStyle === 'ps'
+                              ? 'bg-blue-500/20 border-blue-400 text-blue-200 ring-1 ring-blue-300/60'
+                              : 'bg-black/35 border-white/15 text-white/65 hover:text-white'
+                          }`}
+                        >
+                          <span className="font-display text-xs font-extrabold tracking-wider">
+                            MODELO PS
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <GamepadButtonIcon buttonIndex={0} style="ps" size="xs" />
+                            <GamepadButtonIcon buttonIndex={1} style="ps" size="xs" />
+                            <GamepadButtonIcon buttonIndex={2} style="ps" size="xs" />
+                            <GamepadButtonIcon buttonIndex={3} style="ps" size="xs" />
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings({ gamepadIconStyle: 'xbox' })}
+                          className={`py-2 px-2.5 border transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
+                            hud.settings.gamepadIconStyle === 'xbox'
+                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 ring-1 ring-emerald-300/60'
+                              : 'bg-black/35 border-white/15 text-white/65 hover:text-white'
+                          }`}
+                        >
+                          <span className="font-display text-xs font-extrabold tracking-wider">
+                            MODELO X
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <GamepadButtonIcon buttonIndex={0} style="xbox" size="xs" />
+                            <GamepadButtonIcon buttonIndex={1} style="xbox" size="xs" />
+                            <GamepadButtonIcon buttonIndex={2} style="xbox" size="xs" />
+                            <GamepadButtonIcon buttonIndex={3} style="xbox" size="xs" />
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* Aim Sensitivity */}
                 <div data-gp-item="mouse-sens" className="p-2 -mx-2 rounded-sm transition-all">
                   <div className="flex items-center justify-between text-xs mb-1.5">
@@ -1747,17 +1863,29 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                                   setCapturingBind(null);
                                   setCapturingGamepadBind(listening ? null : gp.action);
                                 }}
-                                className={`min-w-[92px] px-2 py-0.5 font-mono-num text-[10px] font-bold border transition-colors cursor-pointer ${
+                                className={`min-w-[96px] px-2 py-1 font-mono-num text-[10px] font-bold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                                   listening
                                     ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
                                     : 'bg-black/45 border-white/25 text-cyan-300 hover:border-cyan-300'
                                 }`}
                               >
-                                {listening
-                                  ? 'APERTE...'
-                                  : formatGamepadButtonLabel(
-                                      hud.settings.gamepadBindings[gp.action],
-                                    )}
+                                {listening ? (
+                                  'APERTE...'
+                                ) : (
+                                  <>
+                                    <GamepadButtonIcon
+                                      buttonIndex={hud.settings.gamepadBindings[gp.action]}
+                                      style={hud.settings.gamepadIconStyle}
+                                      size="xs"
+                                    />
+                                    <span>
+                                      {formatGamepadButtonLabel(
+                                        hud.settings.gamepadBindings[gp.action],
+                                        hud.settings.gamepadIconStyle,
+                                      )}
+                                    </span>
+                                  </>
+                                )}
                               </button>
                             </div>
                           );
