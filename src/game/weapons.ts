@@ -281,7 +281,122 @@ function createHollowPvcTube(
 }
 
 /**
- * Curved PVC ergonomic grip handle attached beneath the barrel with overlapping black electrical tape bands.
+ * Creates a thin stadium/pill-shaped black electrical tape wrap around two side-by-side horizontal barrels:
+ * circular on the left & right sides hugging the pipes, taut and flat across the top & bottom.
+ */
+function createTwinBarrelTapeWrap(
+  lengthZ: number,
+  halfSpacing: number,
+  pipeOuterRadius: number,
+  mats: WeaponMaterials,
+  mat: THREE.Material = mats.tape,
+): THREE.Mesh {
+  const r = pipeOuterRadius + 0.0014;
+  const shape = new THREE.Shape();
+  shape.absarc(halfSpacing, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  shape.lineTo(-halfSpacing, r);
+  shape.absarc(-halfSpacing, 0, r, Math.PI / 2, Math.PI * 1.5, false);
+  shape.lineTo(halfSpacing, -r);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: lengthZ,
+    bevelEnabled: false,
+    curveSegments: 16,
+  });
+  geo.translate(0, 0, -lengthZ / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Creates a hollow outer-tangent electrical tape strap looping around the outside of the 6-slot drum
+ * and the main barrel(s), leaving the interior of the drum completely unobstructed.
+ */
+function createDrumTapeStrap(
+  drumX: number,
+  drumY: number,
+  drumOuterR: number,
+  barrelRightX: number,
+  barrelOuterR: number,
+  lengthZ: number,
+  mats: WeaponMaterials,
+): THREE.Mesh {
+  const tapeT = 0.0022;
+  const r1Out = drumOuterR + tapeT;
+  const r2Out = barrelOuterR + tapeT;
+  const r1In = drumOuterR + 0.0002;
+  const r2In = barrelOuterR + 0.0002;
+
+  const dx = barrelRightX - drumX;
+  const dy = 0 - drumY;
+  const dist = Math.hypot(dx, dy);
+  const theta = Math.atan2(dy, dx);
+
+  const traceLoop = (r1: number, r2: number, target: THREE.Shape | THREE.Path) => {
+    const cosA = Math.max(-0.98, Math.min(0.98, (r1 - r2) / dist));
+    const alpha = Math.acos(cosA);
+    const aTop = theta + alpha;
+    const aBot = theta - alpha;
+
+    // Outer-left arc around drum (from top tangent, CCW around left/back of drum to bottom tangent)
+    target.absarc(drumX, drumY, r1, aTop, aBot + Math.PI * 2, false);
+    // Bottom taut tangent to barrel
+    target.lineTo(barrelRightX + Math.cos(aBot) * r2, Math.sin(aBot) * r2);
+    // Outer-right arc around barrel (from bottom tangent, CCW around right side to top tangent)
+    target.absarc(barrelRightX, 0, r2, aBot, aTop, false);
+    // Top taut tangent back to drum
+    target.lineTo(drumX + Math.cos(aTop) * r1, drumY + Math.sin(aTop) * r1);
+  };
+
+  const shape = new THREE.Shape();
+  traceLoop(r1Out, r2Out, shape);
+
+  const hole = new THREE.Path();
+  traceLoop(r1In, r2In, hole);
+  shape.holes.push(hole);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: lengthZ,
+    bevelEnabled: false,
+    curveSegments: 18,
+  });
+  geo.translate(0, 0, -lengthZ / 2);
+  const mesh = new THREE.Mesh(geo, mats.tape);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Adds a hollow open-bottom rim (brown PVC wall thickness + outer black tape edge) aligned to a curve's end.
+ */
+function addHollowHandleBottomRim(
+  parent: THREE.Group,
+  endPt: THREE.Vector3,
+  endTangent: THREE.Vector3,
+  innerR: number,
+  pvcOuterR: number,
+  tapeOuterR: number,
+  mats: WeaponMaterials,
+) {
+  const rimGroup = new THREE.Group();
+  rimGroup.position.copy(endPt);
+  const dir = endTangent.clone().normalize();
+  rimGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+
+  const pvcRim = new THREE.Mesh(new THREE.RingGeometry(innerR, pvcOuterR, 18), mats.pvc);
+  rimGroup.add(pvcRim);
+
+  const tapeRim = new THREE.Mesh(new THREE.RingGeometry(pvcOuterR, tapeOuterR, 18), mats.tape);
+  tapeRim.position.z = 0.0002;
+  rimGroup.add(tapeRim);
+
+  parent.add(rimGroup);
+}
+
+/**
+ * Curved hollow PVC ergonomic grip handle attached beneath the barrel, seamlessly wrapped in black
+ * electrical tape with an open hollow bottom showing the PVC pipe wall and dark inner bore.
  */
 function createCurvedHandle(
   zPos: number,
@@ -292,63 +407,57 @@ function createCurvedHandle(
   const group = new THREE.Group();
   group.position.set(0, -0.008, zPos);
 
-  // Curved PVC grip stub using TubeGeometry
+  // Curved PVC grip starting right inside the barrel collar so there is zero gap or PVC bleed at the joint
   const curve = isRear
     ? new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.004, 0),
-        new THREE.Vector3(0, -0.025, 0.012),
-        new THREE.Vector3(0, -0.068, 0.032),
+        new THREE.Vector3(0, 0.008, 0),
+        new THREE.Vector3(0, -0.024, 0.011),
+        new THREE.Vector3(0, -0.066, 0.03),
         new THREE.Vector3(0, -0.105, 0.044),
       ])
     : new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.004, 0),
-        new THREE.Vector3(0, -0.024, -0.005),
-        new THREE.Vector3(0, -0.064, -0.016),
+        new THREE.Vector3(0, 0.008, 0),
+        new THREE.Vector3(0, -0.023, -0.005),
+        new THREE.Vector3(0, -0.062, -0.015),
         new THREE.Vector3(0, -0.098, -0.022),
       ]);
 
-  const handleGeo = new THREE.TubeGeometry(curve, 14, 0.0125, 14, false);
-  const handleMesh = new THREE.Mesh(handleGeo, mats.pvc);
-  handleMesh.castShadow = true;
-  group.add(handleMesh);
+  const innerR = 0.0098;
+  const pvcOuterR = 0.0124;
+  const tapeOuterR = 0.0138;
 
-  // End cap on bottom of PVC grip
-  const endPt = curve.getPoint(1);
-  const capGeo = new THREE.SphereGeometry(0.0125, 12, 8);
-  const cap = new THREE.Mesh(capGeo, mats.tape);
-  cap.position.copy(endPt);
-  group.add(cap);
-
-  // Spiral black electrical tape grip wrap around mid-handle
-  const gripTapeCurve = new THREE.CatmullRomCurve3([
-    curve.getPoint(0.22),
-    curve.getPoint(0.55),
-    curve.getPoint(0.88),
-  ]);
-  const gripTapeGeo = new THREE.TubeGeometry(gripTapeCurve, 10, 0.0138, 14, false);
+  // Continuous black electrical tape outer sleeve from the barrel collar all the way to the open bottom
+  const gripTapeGeo = new THREE.TubeGeometry(curve, 16, tapeOuterR, 16, false);
   const gripTape = new THREE.Mesh(gripTapeGeo, mats.tape);
+  gripTape.castShadow = true;
   group.add(gripTape);
 
-  // Thick black electrical tape collar binding the handle onto the barrel(s)
+  // Dark hollow inner PVC bore visible when looking into the open bottom of the handle
+  const innerCurve = new THREE.CatmullRomCurve3([
+    curve.getPoint(0.2),
+    curve.getPoint(0.55),
+    curve.getPoint(0.82),
+    curve.getPoint(1.0),
+  ]);
+  const innerBoreGeo = new THREE.TubeGeometry(innerCurve, 12, innerR, 14, false);
+  const innerBore = new THREE.Mesh(innerBoreGeo, mats.pvcInner);
+  group.add(innerBore);
+
+  // Open hollow bottom rim showing the brown PVC pipe wall thickness + outer black tape layer (no sphere cap!)
+  addHollowHandleBottomRim(group, curve.getPoint(1), curve.getTangent(1), innerR, pvcOuterR, tapeOuterR, mats);
+
+  // Black electrical tape collar binding the handle cleanly onto the barrel(s)
   if (isDouble) {
-    const collarGeo = new THREE.BoxGeometry(0.052, 0.028, 0.046);
-    const collar = new THREE.Mesh(collarGeo, mats.tape);
-    collar.position.set(0, 0.007, 0);
+    const collar = createTwinBarrelTapeWrap(0.046, 0.0122, 0.0112, mats);
+    collar.position.set(0, 0.008, 0);
     group.add(collar);
   } else {
-    const collarGeo = new THREE.CylinderGeometry(0.0145, 0.0145, 0.048, 16);
+    const collarGeo = new THREE.CylinderGeometry(0.0145, 0.0145, 0.048, 18);
     collarGeo.rotateX(Math.PI / 2);
     const collar = new THREE.Mesh(collarGeo, mats.tape);
     collar.position.set(0, 0.008, 0);
     group.add(collar);
   }
-
-  // Diagonal crossing tape strap
-  const crossGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.036, 12);
-  const cross = new THREE.Mesh(crossGeo, mats.tape);
-  cross.position.set(0, -0.004, isRear ? 0.004 : -0.002);
-  cross.rotation.x = isRear ? -0.45 : 0.35;
-  group.add(cross);
 
   return group;
 }
@@ -747,7 +856,7 @@ export function createMouthpieceMesh(
 
   // Clean front collar ring bridging seamlessly onto twin barrels when equipped on Double Barrel
   if (isDouble) {
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.049, 0.025, 0.014), mats.pvc);
+    const bridge = createTwinBarrelTapeWrap(0.014, 0.0122, 0.0112, mats, mats.pvc);
     bridge.position.z = -0.004;
     group.add(bridge);
   }
@@ -933,44 +1042,98 @@ export function createWeaponModel(
       root.add(elbow);
     }
 
-    // Rear angled/curved PVC pistol grip lashed with black electrical tape to the rear underside!
+    // Rear ergonomic pistol grip joined directly onto the lower rail/elbow, angled backward & fully taped with hollow bottom
     const rearGripGroup = new THREE.Group();
-    rearGripGroup.position.set(0, railY - 0.008, -0.115);
-    const rearStub = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.055, 14), mats.pvc);
-    rearStub.rotation.x = Math.PI / 2;
-    rearStub.position.set(0, -0.012, -0.025);
-    rearGripGroup.add(rearStub);
+    rearGripGroup.position.set(0, railY, -0.105);
 
-    const rearCurved = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0135, 0.095, 14), mats.pvc);
-    rearCurved.position.set(0, -0.048, 0.022);
-    rearCurved.rotation.x = 0.44;
-    rearCurved.castShadow = true;
-    rearGripGroup.add(rearCurved);
+    const rearCollarGeo = new THREE.CylinderGeometry(0.0148, 0.0148, 0.05, 16);
+    rearCollarGeo.rotateX(Math.PI / 2);
+    const rearCollar = new THREE.Mesh(rearCollarGeo, mats.tape);
+    rearCollar.position.z = 0.004;
+    rearGripGroup.add(rearCollar);
 
-    // Heavy black electrical tape lashing rear grip onto lower rail
-    for (const tz of [-0.012, 0.012]) {
-      const lash = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.044, 0.02), mats.tape);
-      lash.position.set(0, -0.006, tz);
-      rearGripGroup.add(lash);
-    }
+    const rearGripCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.0, 0),
+      new THREE.Vector3(0, -0.026, 0.01),
+      new THREE.Vector3(0, -0.062, 0.026),
+      new THREE.Vector3(0, -0.098, 0.04),
+    ]);
+    const rearGripTape = new THREE.Mesh(
+      new THREE.TubeGeometry(rearGripCurve, 14, 0.0138, 16, false),
+      mats.tape,
+    );
+    rearGripTape.castShadow = true;
+    rearGripGroup.add(rearGripTape);
+
+    const rearInnerCurve = new THREE.CatmullRomCurve3([
+      rearGripCurve.getPoint(0.2),
+      rearGripCurve.getPoint(0.6),
+      rearGripCurve.getPoint(1.0),
+    ]);
+    const rearInnerBore = new THREE.Mesh(
+      new THREE.TubeGeometry(rearInnerCurve, 10, 0.0098, 14, false),
+      mats.pvcInner,
+    );
+    rearGripGroup.add(rearInnerBore);
+
+    addHollowHandleBottomRim(
+      rearGripGroup,
+      rearGripCurve.getPoint(1),
+      rearGripCurve.getTangent(1),
+      0.0098,
+      0.0124,
+      0.0138,
+      mats,
+    );
     root.add(rearGripGroup);
 
-    // Front vertical PVC foregrip with black tape at the T-joint and grip wrap!
+    // Front vertical hollow PVC foregrip with seamless black tape wrap & open hollow bottom
     const frontGripGroup = new THREE.Group();
     frontGripGroup.position.set(0, railY, -0.365);
-    const tJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.036, 14), mats.tape);
+    const tJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.0145, 0.04, 16), mats.tape);
     tJoint.rotation.x = Math.PI / 2;
     frontGripGroup.add(tJoint);
 
-    const vGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.013, 0.098, 14), mats.pvc);
-    vGrip.position.set(0, -0.052, 0);
-    vGrip.castShadow = true;
-    frontGripGroup.add(vGrip);
-
-    const vGripTape = new THREE.Mesh(new THREE.CylinderGeometry(0.0134, 0.0136, 0.052, 14), mats.tape);
-    vGripTape.position.set(0, -0.055, 0);
+    const vGripLen = 0.098;
+    const vGripTape = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0136, 0.0138, vGripLen, 16, 1, true),
+      mats.tape,
+    );
+    vGripTape.position.set(0, -vGripLen * 0.5, 0);
+    vGripTape.castShadow = true;
     frontGripGroup.add(vGripTape);
+
+    const vGripInner = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0098, 0.0098, vGripLen * 0.85, 14, 1, true),
+      mats.pvcInner,
+    );
+    vGripInner.position.set(0, -vGripLen * 0.575, 0);
+    frontGripGroup.add(vGripInner);
+
+    addHollowHandleBottomRim(
+      frontGripGroup,
+      new THREE.Vector3(0, -vGripLen, 0),
+      new THREE.Vector3(0, -1, 0),
+      0.0098,
+      0.0124,
+      0.0138,
+      mats,
+    );
     root.add(frontGripGroup);
+
+    // Iron sights on top of the 5-barrel black tape collars (rear twin notch posts + front center post)
+    const sightBaseY = 0.0328;
+    const rearNotchL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.012, 0.007), mats.tape);
+    rearNotchL.position.set(-0.0065, sightBaseY + 0.0055, -0.095);
+    root.add(rearNotchL);
+
+    const rearNotchR = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.012, 0.007), mats.tape);
+    rearNotchR.position.set(0.0065, sightBaseY + 0.0055, -0.095);
+    root.add(rearNotchR);
+
+    const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.0032, 0.012, 0.006), mats.tape);
+    frontPost.position.set(0, sightBaseY + 0.0055, -0.415);
+    root.add(frontPost);
   } else if (spec.isDoubleBarrel) {
     // Level 5: Two parallel 20mm brown PVC barrels side by side
     const leftPipe = createHollowPvcTube(len, radius, mats);
@@ -992,11 +1155,10 @@ export function createWeaponModel(
     rightDart.position.set(0.0122, 0, chamberZ);
     root.add(rightDart);
 
-    // 3 black electrical tape binding bands holding the twin barrels parallel
+    // 3 stadium-shaped black electrical tape wraps hugging the twin barrels cleanly
     const bandPositions = [-0.075, -0.25, -0.435];
     for (const bz of bandPositions) {
-      const bandGeo = new THREE.BoxGeometry(0.051, 0.025, 0.038);
-      const band = new THREE.Mesh(bandGeo, mats.tape);
+      const band = createTwinBarrelTapeWrap(0.036, 0.0122, radius, mats);
       band.position.set(0, 0, bz);
       root.add(band);
     }
@@ -1031,17 +1193,21 @@ export function createWeaponModel(
     root.add(frontGrip);
   }
 
-  // Level 4 & 5: Improvised iron sights taped to barrel
-  if (spec.hasFrontSight) {
+  // Level 4 & 5: Improvised iron sights taped to barrel (Level 7 builds its own collar-mounted sights above)
+  if (spec.hasFrontSight && !spec.isFiveBarrel) {
     const muzzleZ = -len + 0.032;
     // Tape wrap at front sight
-    const frontBandGeo = spec.isDoubleBarrel
-      ? new THREE.BoxGeometry(0.052, 0.026, 0.028)
-      : new THREE.CylinderGeometry(radius + 0.002, radius + 0.002, 0.028, 16);
-    if (!spec.isDoubleBarrel) frontBandGeo.rotateX(Math.PI / 2);
-    const frontBand = new THREE.Mesh(frontBandGeo, mats.tape);
-    frontBand.position.set(0, 0, muzzleZ);
-    root.add(frontBand);
+    if (spec.isDoubleBarrel) {
+      const frontBand = createTwinBarrelTapeWrap(0.028, 0.0122, radius, mats);
+      frontBand.position.set(0, 0, muzzleZ);
+      root.add(frontBand);
+    } else {
+      const frontBandGeo = new THREE.CylinderGeometry(radius + 0.002, radius + 0.002, 0.028, 16);
+      frontBandGeo.rotateX(Math.PI / 2);
+      const frontBand = new THREE.Mesh(frontBandGeo, mats.tape);
+      frontBand.position.set(0, 0, muzzleZ);
+      root.add(frontBand);
+    }
 
     // Front circular sight hood + pinpoint post
     const hoodGeo = new THREE.TorusGeometry(0.011, 0.0017, 10, 20);
@@ -1055,13 +1221,17 @@ export function createWeaponModel(
     root.add(post);
 
     // Rear notched sight bracket
-    const rearBandGeo = spec.isDoubleBarrel
-      ? new THREE.BoxGeometry(0.052, 0.026, 0.024)
-      : new THREE.CylinderGeometry(radius + 0.0018, radius + 0.0018, 0.024, 16);
-    if (!spec.isDoubleBarrel) rearBandGeo.rotateX(Math.PI / 2);
-    const rearBand = new THREE.Mesh(rearBandGeo, mats.tape);
-    rearBand.position.set(0, 0, -0.095);
-    root.add(rearBand);
+    if (spec.isDoubleBarrel) {
+      const rearBand = createTwinBarrelTapeWrap(0.024, 0.0122, radius, mats);
+      rearBand.position.set(0, 0, -0.095);
+      root.add(rearBand);
+    } else {
+      const rearBandGeo = new THREE.CylinderGeometry(radius + 0.0018, radius + 0.0018, 0.024, 16);
+      rearBandGeo.rotateX(Math.PI / 2);
+      const rearBand = new THREE.Mesh(rearBandGeo, mats.tape);
+      rearBand.position.set(0, 0, -0.095);
+      root.add(rearBand);
+    }
 
     const notchL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.011, 0.006), mats.tape);
     notchL.position.set(-0.006, 0.017, -0.095);
@@ -1157,13 +1327,11 @@ export function createWeaponModel(
     drum.position.set(xPos, -0.006, -0.235);
     root.add(drum);
 
-    // Heavy improvised tape straps lashing the 6-pipe revolver drum onto the main barrel
-    for (const tz of [-0.222, -0.248]) {
-      const strap = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.isDoubleBarrel ? 0.095 : 0.068, 0.028, 0.014),
-        mats.tape,
-      );
-      strap.position.set(-0.018, -0.003, tz);
+    // Hollow outer-tangent electrical tape loops wrapping around the outside of the drum & barrel(s)
+    const barrelRightX = spec.isDoubleBarrel ? 0.0122 : 0;
+    for (const tz of [-0.223, -0.247]) {
+      const strap = createDrumTapeStrap(xPos, -0.006, 0.0268, barrelRightX, radius, 0.011, mats);
+      strap.position.set(0, 0, tz);
       root.add(strap);
     }
   }
@@ -1564,15 +1732,15 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const rightHand = new THREE.Group();
   const leftHand = new THREE.Group();
 
-  // Orient anatomical palm-down (-Y) hands vertically so palms face INWARD toward handles/pipes and thumbs sit on TOP (+Y)
+  // Orient anatomical palm-down (-Y) hands vertically so palms face INWARD flush against handle outer surface (r~0.014m)
   const rightHandMesh = buildSingleHand(true, mats);
   rightHandMesh.rotation.z = -Math.PI / 2;
-  rightHandMesh.position.set(0.018, 0.0, 0.004);
+  rightHandMesh.position.set(0.022, 0.0, 0.004);
   rightHand.add(rightHandMesh);
 
   const leftHandMesh = buildSingleHand(false, mats);
   leftHandMesh.rotation.z = Math.PI / 2;
-  leftHandMesh.position.set(-0.018, 0.0, 0.004);
+  leftHandMesh.position.set(-0.022, 0.0, 0.004);
   leftHand.add(leftHandMesh);
 
   group.add(rightHand);
@@ -1616,32 +1784,32 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restLeftRot.set(0.06, -0.28, 1.28);
       restLeftPose = 'grip_pipe';
     } else if (level === 2) {
-      // Rear curved handle (mid at y=-0.076, z=-0.103) + bare front barrel cradled flush from underneath
-      restRightPos.set(0.002, -0.074, -0.088);
-      restRightRot.set(-0.22, -0.06, 0.04);
+      // Rear curved handle (mid at y=-0.072, z=-0.106) + bare front barrel cradled flush from underneath
+      restRightPos.set(0.003, -0.07, -0.094);
+      restRightRot.set(-0.34, -0.04, 0.03);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.002, -0.012, -0.355);
+      restLeftPos.set(-0.002, -0.014, -0.355);
       restLeftRot.set(0.06, -0.28, 1.28);
       restLeftPose = 'grip_pipe';
     } else if (level === 7) {
-      // 5-Barrel PVC Cluster: rear handle (y=-0.108, z=-0.093) & front vertical taped foregrip (y=-0.104, z=-0.365)
-      restRightPos.set(0.002, -0.106, -0.074);
-      restRightRot.set(-0.34, -0.06, 0.04);
+      // 5-Barrel PVC Cluster: rear taped pistol grip (mid y=-0.106, z=-0.084) & front vertical foregrip (y=-0.102, z=-0.365)
+      restRightPos.set(0.003, -0.106, -0.076);
+      restRightRot.set(-0.36, -0.04, 0.03);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.002, -0.104, -0.344);
-      restLeftRot.set(0.05, 0.08, -0.04);
+      restLeftPos.set(-0.003, -0.102, -0.352);
+      restLeftRot.set(0.04, 0.04, -0.03);
       restLeftPose = 'grip_handle';
     } else {
-      // Dual curved handles (L3, L4, L5, L6): fingers wrap tightly around both taped grips
+      // Dual curved handles (L3, L4, L5, L6): fingers wrap smoothly around outer surface of both taped grips
       const frontZ = level === 6 ? -0.412 : -0.337;
-      restRightPos.set(0.002, -0.074, -0.088);
-      restRightRot.set(-0.22, -0.06, 0.04);
+      restRightPos.set(0.003, -0.07, -0.094);
+      restRightRot.set(-0.34, -0.04, 0.03);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.002, -0.07, frontZ);
-      restLeftRot.set(0.14, 0.08, -0.04);
+      restLeftPos.set(-0.003, -0.066, frontZ + 0.004);
+      restLeftRot.set(0.2, 0.04, -0.03);
       restLeftPose = 'grip_handle';
     }
     resetToRestPose();

@@ -1,16 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw, Sparkles } from 'lucide-react';
-import { createProceduralTextures } from '../game/textures';
-import { GamepadNavAction, WEAPON_SPECS, WeaponLevel } from '../game/types';
-import {
-  createCardboardKarambitModel,
-  createWeaponMaterials,
-  createWeaponModel,
-  disposeObject3D,
-} from '../game/weapons';
+import { ArsenalWeaponId, GamepadNavAction, WEAPON_SPECS, WeaponLevel } from '../game/types';
 
-export type ArsenalWeaponId = WeaponLevel | 'karambit';
+export type { ArsenalWeaponId };
 
 interface ArsenalItem {
   id: ArsenalWeaponId;
@@ -82,34 +74,6 @@ function buildArsenalItems(): ArsenalItem[] {
 
 const ARSENAL_ITEMS = buildArsenalItems();
 
-function buildCenteredWeaponGroup(
-  id: ArsenalWeaponId,
-  mats: ReturnType<typeof createWeaponMaterials>,
-): THREE.Group {
-  const wrapper = new THREE.Group();
-  const raw =
-    id === 'karambit'
-      ? createCardboardKarambitModel(mats)
-      : createWeaponModel(id, 'none', mats, 0, 0);
-
-  // Center the geometry cleanly around (0,0,0) so 360-degree drag rotation pivots around the weapon center
-  const box = new THREE.Box3().setFromObject(raw);
-  const center = new THREE.Vector3();
-  box.getCenter(center);
-  raw.position.sub(center);
-
-  // Orient sideways-angled hero view (barrel pointing forward-right)
-  wrapper.add(raw);
-  if (id === 'karambit') {
-    wrapper.scale.setScalar(2.15);
-    wrapper.rotation.set(0.15, -0.45, 0.25);
-  } else {
-    wrapper.scale.setScalar(1.25);
-    wrapper.rotation.set(0.06, -Math.PI * 0.34, 0.04);
-  }
-  return wrapper;
-}
-
 const SegmentedBar: React.FC<{ label: string; pct: number }> = ({ label, pct }) => {
   const filledCount = Math.max(1, Math.min(10, Math.round(pct / 10)));
   return (
@@ -121,9 +85,9 @@ const SegmentedBar: React.FC<{ label: string; pct: number }> = ({ label, pct }) 
         {Array.from({ length: 10 }).map((_, idx) => (
           <span
             key={idx}
-            className={`h-2.5 flex-1 rounded-[1px] transition-colors ${
+            className={`h-2 flex-1 rounded-[1px] transition-colors ${
               idx < filledCount
-                ? 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.45)]'
+                ? 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.4)]'
                 : 'bg-white/15'
             }`}
           />
@@ -136,12 +100,20 @@ const SegmentedBar: React.FC<{ label: string; pct: number }> = ({ label, pct }) 
   );
 };
 
+export interface ArsenalStageControls {
+  onSelectWeapon: (id: ArsenalWeaponId, slideDir?: -1 | 0 | 1) => void;
+  onSetDragging: (dragging: boolean) => void;
+  onRotate: (dx: number, dy: number) => void;
+  onResetRotation: () => void;
+}
+
 interface ArsenalCarouselModalProps {
   initialWeapon: WeaponLevel;
   onClose: () => void;
   onSelectMenuWeapon: (level: WeaponLevel) => void;
   subscribeGamepadNav: (listener: (action: GamepadNavAction) => void) => () => void;
   onPlayMenuNavSound: (isConfirm?: boolean) => void;
+  stageControls: ArsenalStageControls;
 }
 
 export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
@@ -150,6 +122,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
   onSelectMenuWeapon,
   subscribeGamepadNav,
   onPlayMenuNavSound,
+  stageControls,
 }) => {
   const initialIdx = Math.max(
     0,
@@ -158,37 +131,29 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
   const [selectedIdx, setSelectedIdx] = useState(initialIdx);
   const [equippedMenuWeapon, setEquippedMenuWeapon] = useState<WeaponLevel>(initialWeapon);
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const selectedIdxRef = useRef(selectedIdx);
   selectedIdxRef.current = selectedIdx;
 
-  // Interactive 3D orbit angles for the center weapon
-  const dragStateRef = useRef({
-    dragging: false,
-    lastX: 0,
-    lastY: 0,
-    yawOffset: 0,
-    pitchOffset: 0,
-    targetYawOffset: 0,
-    targetPitchOffset: 0,
-    idleSpin: 0,
-    slideDir: 0,
-    slideAnim: 0,
-  });
+  const dragRef = useRef({ dragging: false, lastX: 0, lastY: 0 });
 
   const currentItem = ARSENAL_ITEMS[selectedIdx];
   const prevItem = ARSENAL_ITEMS[(selectedIdx - 1 + ARSENAL_ITEMS.length) % ARSENAL_ITEMS.length];
   const nextItem = ARSENAL_ITEMS[(selectedIdx + 1) % ARSENAL_ITEMS.length];
 
-  const stepCarousel = (delta: -1 | 1) => {
-    onPlayMenuNavSound(false);
-    setSelectedIdx((prev) => (prev + delta + ARSENAL_ITEMS.length) % ARSENAL_ITEMS.length);
-    const d = dragStateRef.current;
-    d.targetYawOffset = 0;
-    d.targetPitchOffset = 0;
-    d.slideDir = delta;
-    d.slideAnim = 1.0;
-  };
+  // Ensure initial weapon is synced to the shared GameEngine Arsenal stage on mount
+  useEffect(() => {
+    stageControls.onSelectWeapon(ARSENAL_ITEMS[initialIdx].id, 0);
+  }, [initialIdx, stageControls]);
+
+  const stepCarousel = useCallback(
+    (delta: -1 | 1) => {
+      onPlayMenuNavSound(false);
+      const nextIdx = (selectedIdxRef.current + delta + ARSENAL_ITEMS.length) % ARSENAL_ITEMS.length;
+      setSelectedIdx(nextIdx);
+      stageControls.onSelectWeapon(ARSENAL_ITEMS[nextIdx].id, delta);
+    },
+    [onPlayMenuNavSound, stageControls],
+  );
 
   // Keyboard & Gamepad navigation inside Arsenal
   useEffect(() => {
@@ -207,7 +172,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, onPlayMenuNavSound, stepCarousel]);
 
   useEffect(() => {
     return subscribeGamepadNav((action) => {
@@ -227,197 +192,28 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         }
       }
     });
-  }, [subscribeGamepadNav, onClose, onSelectMenuWeapon, onPlayMenuNavSound]);
-
-  // Dedicated Three.js 3D Carousel Stage
-  useEffect(() => {
-    const container = stageRef.current;
-    if (!container) return;
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: window.devicePixelRatio <= 1.5,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
-    renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
-    container.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-
-    const camera = new THREE.PerspectiveCamera(
-      42,
-      (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight),
-      0.05,
-      30,
-    );
-    camera.position.set(0, 0.34, 1.92);
-    camera.lookAt(0, 0.14, 0);
-
-    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x3b3328, 1.25);
-    scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xffe9c4, 2.0);
-    keyLight.position.set(2.2, 3.4, 2.8);
-    scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.9);
-    rimLight.position.set(-2.5, 1.2, -2.0);
-    scene.add(rimLight);
-    const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
-    fillLight.position.set(0, -1.5, 2.0);
-    scene.add(fillLight);
-
-    // Glowing Pedestal Disc + Outer Ring
-    const pedestalGroup = new THREE.Group();
-    pedestalGroup.position.set(0, -0.22, 0);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x1c2026,
-      roughness: 0.45,
-      metalness: 0.65,
-    });
-    const baseCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.06, 48), baseMat);
-    pedestalGroup.add(baseCyl);
-
-    const glowRingMat = new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.012, 12, 56), glowRingMat);
-    glowRing.rotation.x = Math.PI / 2;
-    glowRing.position.y = 0.032;
-    pedestalGroup.add(glowRing);
-
-    const innerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xfde68a,
-      transparent: true,
-      opacity: 0.45,
-    });
-    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.006, 10, 48), innerRingMat);
-    innerRing.rotation.x = Math.PI / 2;
-    innerRing.position.y = 0.033;
-    pedestalGroup.add(innerRing);
-    scene.add(pedestalGroup);
-
-    const textures = createProceduralTextures(2);
-    const mats = createWeaponMaterials(textures);
-
-    // Pre-build all 8 weapon groups so switching carousel slots is instantaneous with 0 stutter!
-    const weaponGroups = ARSENAL_ITEMS.map((item) => {
-      const g = buildCenteredWeaponGroup(item.id, mats);
-      g.visible = false;
-      scene.add(g);
-      return g;
-    });
-
-    const handleResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', handleResize);
-
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const animate = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-
-      const d = dragStateRef.current;
-      if (!d.dragging) {
-        d.idleSpin += dt * 0.42;
-      }
-      d.yawOffset += (d.targetYawOffset - d.yawOffset) * Math.min(1, dt * 10);
-      d.pitchOffset += (d.targetPitchOffset - d.pitchOffset) * Math.min(1, dt * 10);
-      if (d.slideAnim > 0) {
-        d.slideAnim = Math.max(0, d.slideAnim - dt * 4.5);
-      }
-
-      const idx = selectedIdxRef.current;
-      const total = weaponGroups.length;
-      const prevIdx = (idx - 1 + total) % total;
-      const nextIdx = (idx + 1) % total;
-
-      const slideOffset = d.slideAnim * d.slideAnim * d.slideDir * 0.55;
-
-      for (let i = 0; i < total; i++) {
-        const g = weaponGroups[i];
-        if (i === idx) {
-          g.visible = true;
-          const bob = Math.sin(now * 0.0022) * 0.016;
-          g.position.set(slideOffset, 0.14 + bob, 0.08);
-          g.scale.setScalar(1.0);
-          g.rotation.set(
-            d.pitchOffset,
-            d.yawOffset + d.idleSpin,
-            0,
-          );
-        } else if (i === prevIdx) {
-          g.visible = true;
-          g.position.set(-1.02 + slideOffset * 0.5, 0.22, -0.68);
-          g.scale.setScalar(0.56);
-          g.rotation.set(0.06, 0.35 + Math.sin(now * 0.0012) * 0.08, 0);
-        } else if (i === nextIdx) {
-          g.visible = true;
-          g.position.set(1.02 + slideOffset * 0.5, 0.22, -0.68);
-          g.scale.setScalar(0.56);
-          g.rotation.set(0.06, -0.35 + Math.sin(now * 0.0012) * 0.08, 0);
-        } else {
-          g.visible = false;
-        }
-      }
-
-      glowRingMat.opacity = 0.72 + Math.sin(now * 0.003) * 0.18;
-      renderer.render(scene, camera);
-      rafId = requestAnimationFrame(animate);
-    };
-
-    rafId = requestAnimationFrame(animate);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', handleResize);
-      weaponGroups.forEach((g) => disposeObject3D(g, mats.sharedSet));
-      disposeObject3D(pedestalGroup);
-      baseMat.dispose();
-      glowRingMat.dispose();
-      innerRingMat.dispose();
-      mats.dispose();
-      textures.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentElement === container) {
-        container.removeChild(renderer.domElement);
-      }
-    };
-  }, []);
+  }, [subscribeGamepadNav, onClose, onSelectMenuWeapon, onPlayMenuNavSound, stepCarousel]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragStateRef.current;
-    d.dragging = true;
-    d.lastX = e.clientX;
-    d.lastY = e.clientY;
+    dragRef.current.dragging = true;
+    dragRef.current.lastX = e.clientX;
+    dragRef.current.lastY = e.clientY;
+    stageControls.onSetDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragStateRef.current;
-    if (!d.dragging) return;
-    const dx = e.clientX - d.lastX;
-    const dy = e.clientY - d.lastY;
-    d.lastX = e.clientX;
-    d.lastY = e.clientY;
-    d.targetYawOffset += dx * 0.011;
-    d.targetPitchOffset = Math.max(-0.85, Math.min(0.85, d.targetPitchOffset + dy * 0.009));
+    if (!dragRef.current.dragging) return;
+    const dx = e.clientX - dragRef.current.lastX;
+    const dy = e.clientY - dragRef.current.lastY;
+    dragRef.current.lastX = e.clientX;
+    dragRef.current.lastY = e.clientY;
+    stageControls.onRotate(dx, dy);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragStateRef.current.dragging = false;
+    dragRef.current.dragging = false;
+    stageControls.onSetDragging(false);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -425,30 +221,22 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
     }
   };
 
-  const handleResetRotation = () => {
-    const d = dragStateRef.current;
-    d.targetYawOffset = 0;
-    d.targetPitchOffset = 0;
-    d.idleSpin = 0;
-  };
-
   const isBlowgun = typeof currentItem.id === 'number';
   const isEquippedInMenu = isBlowgun && currentItem.id === equippedMenuWeapon;
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-auto flex flex-col justify-between bg-[radial-gradient(circle_at_50%_42%,rgba(34,29,22,0.88)_0%,rgba(12,14,18,0.96)_68%,rgba(8,10,12,0.99)_100%)] backdrop-blur-md select-none">
-      {/* Interactive 3D Weapon Carousel Stage (Click & Drag to rotate 3D weapon!) */}
+    <div className="fixed inset-0 z-30 pointer-events-auto flex flex-col justify-between select-none">
+      {/* Lightweight vignette + interactive drag surface over the shared GameEngine WebGL canvas */}
       <div
-        ref={stageRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="absolute inset-0 cursor-grab active:cursor-grabbing"
+        className="absolute inset-0 cursor-grab active:cursor-grabbing bg-[radial-gradient(circle_at_50%_40%,rgba(251,191,36,0.06)_0%,rgba(8,10,14,0.22)_58%,rgba(5,7,10,0.68)_100%)]"
       />
 
       {/* TOP HEADER BAR */}
-      <div className="relative z-10 pointer-events-none flex items-center justify-between gap-4 px-6 md:px-10 pt-5">
+      <div className="relative z-10 pointer-events-none flex items-center justify-between gap-4 px-6 md:px-10 pt-8">
         <div className="pointer-events-auto flex items-center gap-4">
           <button
             type="button"
@@ -456,16 +244,16 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
               onPlayMenuNavSound(false);
               onClose();
             }}
-            className="px-4 py-2 bg-black/65 hover:bg-black/85 border border-white/30 hover:border-amber-400/70 text-white font-display text-xs font-bold tracking-[0.14em] rounded-sm cursor-pointer flex items-center gap-1.5 transition-colors"
+            className="px-4 py-2 bg-black/75 hover:bg-black/90 border border-white/30 hover:border-amber-400/70 text-white font-display text-xs font-bold tracking-[0.14em] rounded-sm cursor-pointer flex items-center gap-1.5 transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
             <span>VOLTAR</span>
           </button>
           <div>
-            <h2 className="font-display text-xl md:text-2xl font-extrabold tracking-[0.12em] text-white">
+            <h2 className="font-display text-lg md:text-xl font-extrabold tracking-[0.12em] text-white leading-tight">
               ARSENAL
             </h2>
-            <p className="text-[11px] tracking-[0.12em] text-white/65">
+            <p className="text-[10px] tracking-[0.12em] text-white/65">
               INSPECIONE TODAS AS ARMAS DO JOGO EM 3D
             </p>
           </div>
@@ -474,23 +262,23 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         <div className="pointer-events-auto flex items-center gap-2.5">
           <button
             type="button"
-            onClick={handleResetRotation}
+            onClick={stageControls.onResetRotation}
             title="Centralizar ângulo 3D"
-            className="px-3 py-1.5 bg-black/55 hover:bg-black/80 border border-white/20 text-white/80 hover:text-amber-300 text-[11px] font-display font-bold tracking-wider rounded-sm cursor-pointer flex items-center gap-1.5"
+            className="px-3 py-1.5 bg-black/65 hover:bg-black/85 border border-white/20 text-white/80 hover:text-amber-300 text-[11px] font-display font-bold tracking-wider rounded-sm cursor-pointer flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">RECENTRAR 3D</span>
           </button>
-          <div className="px-3.5 py-1.5 bg-black/65 border border-amber-400/35 rounded-sm font-mono-num text-xs font-bold text-amber-300">
+          <div className="px-3.5 py-1.5 bg-black/75 border border-amber-400/35 rounded-sm font-mono-num text-xs font-bold text-amber-300">
             {selectedIdx + 1} / {ARSENAL_ITEMS.length}
           </div>
         </div>
       </div>
 
       {/* CENTER-TOP WEAPON TITLE BANNER */}
-      <div className="relative z-10 pointer-events-none flex flex-col items-center mt-2 px-4">
-        <div className="px-6 py-2.5 bg-[rgba(14,16,20,0.82)] border border-white/25 shadow-xl rounded-sm text-center backdrop-blur-sm">
-          <div className="font-display text-lg md:text-2xl font-extrabold tracking-[0.08em] text-white">
+      <div className="relative z-10 pointer-events-none flex flex-col items-center mt-1 px-4">
+        <div className="px-6 py-2 bg-[rgba(14,16,20,0.88)] border border-white/25 shadow-xl rounded-sm text-center">
+          <div className="font-display text-base md:text-xl font-extrabold tracking-[0.08em] text-white">
             {currentItem.title}
           </div>
           <div className="text-[11px] font-display tracking-[0.16em] text-amber-300/90 mt-0.5">
@@ -506,24 +294,24 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
             type="button"
             onClick={() => stepCarousel(-1)}
             aria-label="Arma anterior"
-            className="pointer-events-auto w-12 h-14 bg-black/65 hover:bg-amber-400/20 border border-white/30 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-all shadow-lg"
+            className="pointer-events-auto w-12 h-14 bg-black/75 hover:bg-amber-400/20 border border-white/30 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-all shadow-lg"
           >
             <ChevronLeft className="w-7 h-7" />
           </button>
-          <div className="hidden md:block px-2.5 py-1 bg-black/60 border border-white/15 rounded-sm text-[10px] font-display font-bold tracking-wider text-white/70">
+          <div className="hidden md:block px-2.5 py-1 bg-black/70 border border-white/15 rounded-sm text-[10px] font-display font-bold tracking-wider text-white/75">
             {prevItem.badge}: {prevItem.id === 'karambit' ? 'KARAMBIT' : WEAPON_SPECS[prevItem.id].shortName}
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="hidden md:block px-2.5 py-1 bg-black/60 border border-white/15 rounded-sm text-[10px] font-display font-bold tracking-wider text-white/70">
+          <div className="hidden md:block px-2.5 py-1 bg-black/70 border border-white/15 rounded-sm text-[10px] font-display font-bold tracking-wider text-white/75">
             {nextItem.badge}: {nextItem.id === 'karambit' ? 'KARAMBIT' : WEAPON_SPECS[nextItem.id].shortName}
           </div>
           <button
             type="button"
             onClick={() => stepCarousel(1)}
             aria-label="Próxima arma"
-            className="pointer-events-auto w-12 h-14 bg-black/65 hover:bg-amber-400/20 border border-white/30 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-all shadow-lg"
+            className="pointer-events-auto w-12 h-14 bg-black/75 hover:bg-amber-400/20 border border-white/30 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-all shadow-lg"
           >
             <ChevronRight className="w-7 h-7" />
           </button>
@@ -531,9 +319,9 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
       </div>
 
       {/* BOTTOM ATTRIBUTES PANEL + EQUIP / CAROUSEL DOTS */}
-      <div className="relative z-10 pointer-events-none flex flex-col items-center px-4 pb-5 gap-2.5">
-        <div className="pointer-events-auto w-full max-w-md bg-[rgba(12,15,19,0.88)] border border-white/25 rounded-sm p-4 shadow-2xl backdrop-blur-sm space-y-2.5">
-          <div className="flex items-center justify-between border-b border-white/12 pb-1.5">
+      <div className="relative z-10 pointer-events-none flex flex-col items-center px-4 pb-4 gap-2">
+        <div className="pointer-events-auto w-full max-w-md bg-[rgba(12,15,19,0.92)] border border-white/25 rounded-sm p-3.5 shadow-2xl space-y-2">
+          <div className="flex items-center justify-between border-b border-white/12 pb-1">
             <span className="font-display text-xs font-extrabold tracking-[0.16em] text-white">
               ATRIBUTOS
             </span>
@@ -556,9 +344,9 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
             </span>
           </div>
 
-          <p className="text-[11px] leading-relaxed text-white/70">{currentItem.description}</p>
+          <p className="text-[11px] leading-snug text-white/70">{currentItem.description}</p>
 
-          <div className="pt-1 flex items-center justify-center gap-2.5">
+          <div className="pt-0.5 flex items-center justify-center gap-2.5">
             {isBlowgun ? (
               <button
                 type="button"
@@ -568,7 +356,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
                   setEquippedMenuWeapon(lvl);
                   onSelectMenuWeapon(lvl);
                 }}
-                className={`px-5 py-2 font-display text-xs font-extrabold tracking-[0.12em] rounded-sm cursor-pointer transition-colors flex items-center gap-1.5 ${
+                className={`px-5 py-1.5 font-display text-xs font-extrabold tracking-[0.12em] rounded-sm cursor-pointer transition-colors flex items-center gap-1.5 ${
                   isEquippedInMenu
                     ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
                     : 'bg-amber-400 hover:bg-amber-300 text-[#12100c]'
@@ -586,16 +374,16 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         </div>
 
         {/* Quick-jump dots for all 8 weapons */}
-        <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-black/60 border border-white/15 rounded-full">
+        <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-black/75 border border-white/15 rounded-full">
           {ARSENAL_ITEMS.map((item, idx) => (
             <button
               key={String(item.id)}
               type="button"
               onClick={() => {
                 onPlayMenuNavSound(false);
+                const dir = idx > selectedIdxRef.current ? 1 : idx < selectedIdxRef.current ? -1 : 0;
                 setSelectedIdx(idx);
-                dragStateRef.current.targetYawOffset = 0;
-                dragStateRef.current.targetPitchOffset = 0;
+                stageControls.onSelectWeapon(item.id, dir);
               }}
               title={item.title}
               className={`h-2 rounded-full transition-all cursor-pointer ${

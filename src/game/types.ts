@@ -1,4 +1,5 @@
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type ArsenalWeaponId = WeaponLevel | 'karambit';
 
 export type GameMode = 'time_attack' | 'free_play';
 
@@ -257,7 +258,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     gravityScale: 0.72,
     airDrag: 0.20,
     crosshairSpread: 20,
-    hasFrontSight: false,
+    hasFrontSight: true,
     hasScope: false,
     isDoubleBarrel: false,
     isFiveBarrel: true,

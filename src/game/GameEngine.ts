@@ -40,6 +40,7 @@ import {
   ActiveSlotNumber,
   AMMO_HOLDER_SPECS,
   AmmoHolderKind,
+  ArsenalWeaponId,
   AttachmentKind,
   BAG_SPECS,
   BagLevel,
@@ -583,6 +584,23 @@ export class GameEngine {
   private radarThrottle = 0;
   private menuOrbitTime = 0;
   private backgroundRenderPaused = false;
+
+  // Integrated Arsenal 3D inspection stage (reuses existing WebGLRenderer, textures & weaponMats)
+  private arsenalActive = false;
+  private arsenalScene: THREE.Scene | null = null;
+  private arsenalCamera: THREE.PerspectiveCamera | null = null;
+  private arsenalPedestal: THREE.Group | null = null;
+  private arsenalGlowRingMat: THREE.MeshBasicMaterial | null = null;
+  private arsenalWeapons = new Map<ArsenalWeaponId, THREE.Group>();
+  private arsenalWeaponId: ArsenalWeaponId = 1;
+  private arsenalDragging = false;
+  private arsenalYaw = 0;
+  private arsenalPitch = 0;
+  private arsenalTargetYaw = 0;
+  private arsenalTargetPitch = 0;
+  private arsenalIdleSpin = 0;
+  private arsenalSlideDir = 0;
+  private arsenalSlideAnim = 0;
 
   // Multiplayer state & remote player avatars
   private multiplayerMode: MultiplayerMode | null = null;
@@ -1352,6 +1370,194 @@ export class GameEngine {
 
   public setBackgroundRenderPaused(paused: boolean) {
     this.backgroundRenderPaused = paused;
+  }
+
+  private ensureArsenalScene() {
+    if (this.arsenalScene && this.arsenalCamera) return;
+
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d1015);
+    if (this.scene.environment) {
+      scene.environment = this.scene.environment;
+    }
+
+    const camera = new THREE.PerspectiveCamera(40, w / h, 0.05, 25);
+    camera.position.set(0, 0.28, 1.78);
+    camera.lookAt(0, 0.04, 0);
+
+    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x3b3328, 1.3);
+    scene.add(hemi);
+    const keyLight = new THREE.DirectionalLight(0xffe9c4, 2.0);
+    keyLight.position.set(2.2, 3.4, 2.8);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.95);
+    rimLight.position.set(-2.5, 1.2, -2.0);
+    scene.add(rimLight);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
+    fillLight.position.set(0, -1.5, 2.0);
+    scene.add(fillLight);
+
+    const pedestalGroup = new THREE.Group();
+    pedestalGroup.position.set(0, -0.06, 0);
+
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2026,
+      roughness: 0.45,
+      metalness: 0.65,
+    });
+    const baseCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.46, 0.055, 36), baseMat);
+    pedestalGroup.add(baseCyl);
+
+    const glowRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.011, 10, 44), glowRingMat);
+    glowRing.rotation.x = Math.PI / 2;
+    glowRing.position.y = 0.03;
+    pedestalGroup.add(glowRing);
+
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.45,
+    });
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.0055, 8, 36), innerRingMat);
+    innerRing.rotation.x = Math.PI / 2;
+    innerRing.position.y = 0.031;
+    pedestalGroup.add(innerRing);
+    scene.add(pedestalGroup);
+
+    this.arsenalScene = scene;
+    this.arsenalCamera = camera;
+    this.arsenalPedestal = pedestalGroup;
+    this.arsenalGlowRingMat = glowRingMat;
+  }
+
+  private getOrCreateArsenalWeapon(id: ArsenalWeaponId): THREE.Group {
+    const cached = this.arsenalWeapons.get(id);
+    if (cached) return cached;
+
+    const wrapper = new THREE.Group();
+    const raw =
+      id === 'karambit'
+        ? createCardboardKarambitModel(this.weaponMats)
+        : createWeaponModel(id, 'none', this.weaponMats, 0, 0);
+
+    raw.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = false;
+        o.receiveShadow = false;
+      }
+    });
+
+    const box = new THREE.Box3().setFromObject(raw);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    raw.position.sub(center);
+
+    const heroPivot = new THREE.Group();
+    heroPivot.add(raw);
+    if (id === 'karambit') {
+      heroPivot.scale.setScalar(2.05);
+      heroPivot.rotation.set(0.15, -0.45, 0.25);
+    } else {
+      // Orient sideways 3/4 hero profile so the full length of the blowgun is clearly visible
+      heroPivot.scale.setScalar(1.22);
+      heroPivot.rotation.set(0.08, Math.PI * 0.44, 0.03);
+    }
+    wrapper.add(heroPivot);
+    wrapper.visible = false;
+    this.arsenalScene?.add(wrapper);
+    this.arsenalWeapons.set(id, wrapper);
+    return wrapper;
+  }
+
+  public setArsenalActive(active: boolean, initialWeapon?: ArsenalWeaponId) {
+    this.arsenalActive = active;
+    this.backgroundRenderPaused = active;
+    if (active) {
+      this.ensureArsenalScene();
+      if (this.arsenalCamera) {
+        const w = this.container.clientWidth || window.innerWidth;
+        const h = this.container.clientHeight || window.innerHeight;
+        this.arsenalCamera.aspect = w / h;
+        this.arsenalCamera.updateProjectionMatrix();
+      }
+      this.arsenalDragging = false;
+      this.arsenalYaw = 0;
+      this.arsenalPitch = 0;
+      this.arsenalTargetYaw = 0;
+      this.arsenalTargetPitch = 0;
+      this.arsenalIdleSpin = 0;
+      this.arsenalSlideAnim = 0;
+      this.setArsenalWeapon(initialWeapon ?? this.menuShowcaseWeapon, 0);
+    }
+  }
+
+  public setArsenalWeapon(id: ArsenalWeaponId, slideDir: -1 | 0 | 1 = 0) {
+    this.arsenalWeaponId = id;
+    this.arsenalTargetYaw = 0;
+    this.arsenalTargetPitch = 0;
+    this.arsenalSlideDir = slideDir;
+    this.arsenalSlideAnim = slideDir !== 0 ? 1.0 : 0;
+
+    if (!this.arsenalScene) return;
+    const activeGroup = this.getOrCreateArsenalWeapon(id);
+    this.arsenalWeapons.forEach((g) => {
+      g.visible = g === activeGroup;
+    });
+  }
+
+  public setArsenalDragging(dragging: boolean) {
+    this.arsenalDragging = dragging;
+  }
+
+  public rotateArsenalWeapon(dx: number, dy: number) {
+    this.arsenalTargetYaw += dx * 0.011;
+    this.arsenalTargetPitch = Math.max(-0.85, Math.min(0.85, this.arsenalTargetPitch + dy * 0.009));
+  }
+
+  public resetArsenalRotation() {
+    this.arsenalTargetYaw = 0;
+    this.arsenalTargetPitch = 0;
+    this.arsenalIdleSpin = 0;
+  }
+
+  private updateAndRenderArsenal(dt: number, now: number) {
+    if (!this.arsenalScene || !this.arsenalCamera) return;
+
+    if (!this.arsenalDragging) {
+      this.arsenalIdleSpin += dt * 0.38;
+    }
+    const lerpFactor = Math.min(1, dt * 10);
+    this.arsenalYaw += (this.arsenalTargetYaw - this.arsenalYaw) * lerpFactor;
+    this.arsenalPitch += (this.arsenalTargetPitch - this.arsenalPitch) * lerpFactor;
+    if (this.arsenalSlideAnim > 0) {
+      this.arsenalSlideAnim = Math.max(0, this.arsenalSlideAnim - dt * 4.5);
+    }
+
+    const activeGroup = this.getOrCreateArsenalWeapon(this.arsenalWeaponId);
+    const slideOffset = this.arsenalSlideAnim * this.arsenalSlideAnim * this.arsenalSlideDir * 0.55;
+    const bob = Math.sin(now * 0.0022) * 0.014;
+    activeGroup.visible = true;
+    activeGroup.position.set(slideOffset, 0.25 + bob, 0.04);
+    activeGroup.rotation.set(this.arsenalPitch, this.arsenalYaw + this.arsenalIdleSpin, 0);
+
+    if (this.arsenalGlowRingMat) {
+      this.arsenalGlowRingMat.opacity = 0.72 + Math.sin(now * 0.003) * 0.16;
+    }
+
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.clear();
+    this.renderer.render(this.arsenalScene, this.arsenalCamera);
   }
 
   public playMenuNavSound(isConfirm = false) {
@@ -2319,6 +2525,10 @@ export class GameEngine {
     const h = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.arsenalCamera) {
+      this.arsenalCamera.aspect = w / h;
+      this.arsenalCamera.updateProjectionMatrix();
+    }
     this.renderer.setSize(w, h);
   };
 
@@ -4596,7 +4806,7 @@ export class GameEngine {
       ? -0.068
       : useIronSights
         ? spec.isFiveBarrel
-          ? -0.058
+          ? -0.065
           : spec.isDoubleBarrel
             ? -0.044
             : -0.038
@@ -5839,8 +6049,7 @@ export class GameEngine {
           this.settings.autoLootAttachments &&
           popSettled &&
           dist <= 1.25 &&
-          isUpgrade &&
-          active.mouthpieceLevel === 0
+          isUpgrade
         ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
@@ -5855,12 +6064,15 @@ export class GameEngine {
         const supports = WEAPON_SPECS[active.level].supportsAttachments;
         const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
         const alreadySame = active.ammoHolder === targetHolder;
+        const isHolderUpgrade =
+          active.ammoHolder === 'none' ||
+          (active.ammoHolder === 'quiver' && targetHolder === 'drum');
         if (
           supports &&
           this.settings.autoLootAttachments &&
           popSettled &&
           dist <= 1.25 &&
-          active.ammoHolder === 'none'
+          isHolderUpgrade
         ) {
           this.collectNonWeaponPickup(p);
         } else if (dist <= 2.9 && !prompt) {
@@ -6514,7 +6726,9 @@ export class GameEngine {
 
     this.updateRemotePlayers(dt);
 
-    if (!this.backgroundRenderPaused) {
+    if (this.arsenalActive && this.phase === 'menu') {
+      this.updateAndRenderArsenal(dt, now);
+    } else if (!this.backgroundRenderPaused) {
       const w = this.container.clientWidth || window.innerWidth;
       const h = this.container.clientHeight || window.innerHeight;
       this.renderer.setScissorTest(false);
@@ -6547,6 +6761,16 @@ export class GameEngine {
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+
+    this.arsenalWeapons.forEach((g) => disposeObject3D(g, this.weaponMats.sharedSet));
+    this.arsenalWeapons.clear();
+    if (this.arsenalPedestal) {
+      disposeObject3D(this.arsenalPedestal);
+      this.arsenalPedestal = null;
+    }
+    this.arsenalGlowRingMat = null;
+    this.arsenalScene = null;
+    this.arsenalCamera = null;
 
     this.clearDynamicWorld();
     this.craftingRig.dispose();

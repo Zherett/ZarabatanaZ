@@ -29,8 +29,10 @@ export type HandPoseName =
 export interface FingerJointPair {
   base: THREE.Group;
   distal: THREE.Group;
+  tip?: THREE.Group;
   restBaseRot: THREE.Euler;
   restDistalRot: THREE.Euler;
+  restTipRot?: THREE.Euler;
 }
 
 export interface ArticulatedHandRig {
@@ -53,6 +55,7 @@ interface FingerPoseAngles {
   baseY?: number;
   baseZ?: number;
   distalX: number;
+  tipX?: number;
 }
 
 type FullHandPoseSpec = {
@@ -72,18 +75,18 @@ const HAND_POSES: Record<HandPoseName, FullHandPoseSpec> = {
     pinky: { baseX: 0.1, distalX: 0.1 },
   },
   grip_pipe: {
-    thumb: { baseX: 0.56, baseZ: 0.42, distalX: 0.45 },
-    index: { baseX: 1.04, distalX: 0.98 },
-    middle: { baseX: 1.08, distalX: 1.02 },
-    ring: { baseX: 1.1, distalX: 1.04 },
-    pinky: { baseX: 1.12, distalX: 1.05 },
+    thumb: { baseX: 0.42, baseZ: 0.36, distalX: 0.34, tipX: 0.24 },
+    index: { baseX: 0.74, distalX: 0.76, tipX: 0.58 },
+    middle: { baseX: 0.78, distalX: 0.8, tipX: 0.6 },
+    ring: { baseX: 0.8, distalX: 0.82, tipX: 0.62 },
+    pinky: { baseX: 0.82, distalX: 0.82, tipX: 0.6 },
   },
   grip_handle: {
-    thumb: { baseX: 0.64, baseZ: 0.68, distalX: 0.55 },
-    index: { baseX: 1.12, distalX: 1.08 },
-    middle: { baseX: 1.18, distalX: 1.12 },
-    ring: { baseX: 1.2, distalX: 1.14 },
-    pinky: { baseX: 1.22, distalX: 1.15 },
+    thumb: { baseX: 0.42, baseZ: 0.46, distalX: 0.36, tipX: 0.28 },
+    index: { baseX: 0.72, distalX: 0.78, tipX: 0.62 },
+    middle: { baseX: 0.76, distalX: 0.82, tipX: 0.65 },
+    ring: { baseX: 0.78, distalX: 0.84, tipX: 0.66 },
+    pinky: { baseX: 0.8, distalX: 0.84, tipX: 0.64 },
   },
   grip_karambit: {
     thumb: { baseX: 0.58, baseZ: 0.62, distalX: 0.5 },
@@ -302,6 +305,10 @@ function applyFingerTarget(
   joint.base.rotation.y = THREE.MathUtils.lerp(joint.base.rotation.y, targetBaseY, blend);
   joint.base.rotation.z = THREE.MathUtils.lerp(joint.base.rotation.z, targetBaseZ, blend);
   joint.distal.rotation.x = THREE.MathUtils.lerp(joint.distal.rotation.x, targetDistalX, blend);
+  if (joint.tip && joint.restTipRot) {
+    const targetTipX = joint.restTipRot.x - (target.tipX ?? target.distalX * 0.72);
+    joint.tip.rotation.x = THREE.MathUtils.lerp(joint.tip.rotation.x, targetTipX, blend);
+  }
 }
 
 /**

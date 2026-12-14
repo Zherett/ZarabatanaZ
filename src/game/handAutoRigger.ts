@@ -288,8 +288,10 @@ export async function buildAutoRiggedGlbHand(
     return {
       base: fd.baseBone as unknown as THREE.Group,
       distal: fd.midBone as unknown as THREE.Group,
+      tip: fd.distalBone as unknown as THREE.Group,
       restBaseRot: fd.baseBone.rotation.clone(),
       restDistalRot: fd.midBone.rotation.clone(),
+      restTipRot: fd.distalBone.rotation.clone(),
     };
   };
 

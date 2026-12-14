@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ArsenalStageControls } from './components/ArsenalCarouselModal';
 import { GameHUD } from './components/GameHUD';
 import { GameOverlays } from './components/GameOverlays';
 import { GameEngine } from './game/GameEngine';
@@ -200,8 +201,26 @@ export default function App() {
   }, []);
 
   const handleSetArsenalOpen = useCallback((open: boolean) => {
-    engineRef.current?.setBackgroundRenderPaused(open);
+    engineRef.current?.setArsenalActive(open);
   }, []);
+
+  const arsenalStageControls = useMemo<ArsenalStageControls>(
+    () => ({
+      onSelectWeapon: (id, slideDir = 0) => {
+        engineRef.current?.setArsenalWeapon(id, slideDir);
+      },
+      onSetDragging: (dragging) => {
+        engineRef.current?.setArsenalDragging(dragging);
+      },
+      onRotate: (dx, dy) => {
+        engineRef.current?.rotateArsenalWeapon(dx, dy);
+      },
+      onResetRotation: () => {
+        engineRef.current?.resetArsenalRotation();
+      },
+    }),
+    [],
+  );
 
   const handleRegisterRadarDraw = useCallback(
     (drawFn: ((snapshot: RadarSnapshot) => void) | null) => {
@@ -402,6 +421,7 @@ export default function App() {
         onSuspendGamepadNav={handleSuspendGamepadNav}
         onPlayMenuNavSound={handlePlayMenuNavSound}
         onArsenalOpenChange={handleSetArsenalOpen}
+        arsenalStageControls={arsenalStageControls}
       />
     </main>
   );
