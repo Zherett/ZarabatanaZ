@@ -52,7 +52,12 @@ import {
   TARGET_SPAWNS,
 } from './maze';
 import { createProceduralTextures, ProceduralTextures } from './textures';
-import { LocalNetworkPlayerPayload } from './multiplayer';
+import {
+  CoopEntityHitPayload,
+  LocalNetworkPlayerPayload,
+  PlayerDamagedPayload,
+  RemoteDartPayload,
+} from './multiplayer';
 import {
   ActiveBoostHud,
   ActiveSlotNumber,
@@ -76,10 +81,12 @@ import {
   GamePhase,
   GameSettings,
   HudToast,
+  KillFeedItem,
   MOUTHPIECE_SPECS,
   MouthpieceLevel,
   MULTIPLAYER_MODE_SPECS,
   MultiplayerMode,
+  MultiplayerScoreEntry,
   RadarBlip,
   RadarSnapshot,
   ReloadSource,
@@ -303,6 +310,7 @@ interface FlyingDrone {
 interface ActiveChest {
   id: string;
   x: number;
+  y: number;
   z: number;
   rotY: number;
   group: THREE.Group;
@@ -698,6 +706,29 @@ export class GameEngine {
   private multiplayerMode: MultiplayerMode | null = null;
   private multiplayerRoomCode: string | null = null;
   private multiplayerPlayerCount = 0;
+  private mpKillFeed: KillFeedItem[] = [];
+  private mpKillFeedSeq = 1;
+  private mpScoreboard: MultiplayerScoreEntry[] = [];
+  private mpTeamScore = 0;
+  private mpRespawnTimer = 0;
+  private mpEliminatedBy: string | null = null;
+  private mpMatchWinner: string | null = null;
+  private mpVisualDarts: Array<{
+    mesh: THREE.Group;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    gravity: number;
+    drag: number;
+    life: number;
+  }> = [];
+  private mpCallbacks: {
+    onDartFired: (dart: Omit<RemoteDartPayload, 'shooterId'>) => void;
+    onChestOpened: (chestId: string) => void;
+    onPickupTaken: (pickupId: string) => void;
+    onPlayerHit: (targetId: string, damage: number, isHeadshot: boolean) => void;
+    onPlayerRespawn: () => void;
+    onCoopEntityHit: (entityKind: 'target' | 'balloon' | 'drone', entityId: number, points: number) => void;
+  } | null = null;
   private remotePlayersGroup = new THREE.Group();
   private remoteAvatars = new Map<string, StylizedCharacterAvatar>();
 
@@ -831,7 +862,7 @@ export class GameEngine {
   }
 
   private hasHealthMechanic(): boolean {
-    return this.gameMode === 'robot_invasion';
+    return this.gameMode === 'robot_invasion' || this.multiplayerMode === 'arena';
   }
 
   private getReserveMax(): number {
@@ -911,6 +942,7 @@ export class GameEngine {
       }
     }
     for (const ch of this.chests) {
+      if (ch.y > 0.2) continue; // Half-wall chests sit at y=1.54m, never block floor movement!
       boxes.push({
         x: ch.x,
         z: ch.z,
@@ -1032,6 +1064,7 @@ export class GameEngine {
     this.robots.forEach((r) => r.model.dispose());
     this.robots = [];
     this.enemyDarts = [];
+    this.mpVisualDarts = [];
     this.targets.forEach((t) => t.discMat.dispose());
     this.targets = [];
     this.balloons.forEach((b) => b.dispose());
@@ -1424,15 +1457,17 @@ export class GameEngine {
     chestDefs.forEach((def) => {
       const cell = cellToWorld(def.col, def.row);
       const cx = cell.x + def.ox;
+      const cy = def.y ?? 0;
       const cz = cell.z + def.oz;
       const built = createLootChestMesh(this.textures.chestMap, this.weaponMats);
-      built.group.position.set(cx, 0, cz);
+      built.group.position.set(cx, cy, cz);
       built.group.rotation.y = def.rotY;
       this.worldDynamicGroup.add(built.group);
 
       this.chests.push({
         id: def.id,
         x: cx,
+        y: cy,
         z: cz,
         rotY: def.rotY,
         group: built.group,
@@ -1789,9 +1824,197 @@ export class GameEngine {
     this.multiplayerMode = mode;
     this.multiplayerRoomCode = roomCode;
     this.multiplayerPlayerCount = playerCount;
+    this.mpKillFeed = [];
+    this.mpScoreboard = [];
+    this.mpTeamScore = 0;
+    this.mpRespawnTimer = 0;
+    this.mpEliminatedBy = null;
+    this.mpMatchWinner = null;
     this.clearRemoteAvatars();
     // Both Co-op & Arena use the open 17x17 courtyard (free_play arena geometry)
     this.beginMatchCountdown('free_play');
+  }
+
+  public setMultiplayerCallbacks(
+    callbacks: {
+      onDartFired: (dart: Omit<RemoteDartPayload, 'shooterId'>) => void;
+      onChestOpened: (chestId: string) => void;
+      onPickupTaken: (pickupId: string) => void;
+      onPlayerHit: (targetId: string, damage: number, isHeadshot: boolean) => void;
+      onPlayerRespawn: () => void;
+      onCoopEntityHit: (entityKind: 'target' | 'balloon' | 'drone', entityId: number, points: number) => void;
+    } | null,
+  ) {
+    this.mpCallbacks = callbacks;
+  }
+
+  public spawnRemoteDart(dart: RemoteDartPayload) {
+    if (this.phase !== 'playing') return;
+    const mesh = createPaperDartMesh(this.weaponMats, dart.isSniper ? 1.55 : 1.32);
+    const pos = new THREE.Vector3(dart.ox, dart.oy, dart.oz);
+    const vel = new THREE.Vector3(dart.vx, dart.vy, dart.vz);
+    mesh.position.copy(pos);
+    mesh.lookAt(pos.clone().add(vel));
+    mesh.rotateY(Math.PI);
+    this.worldDynamicGroup.add(mesh);
+    this.mpVisualDarts.push({
+      mesh,
+      pos,
+      vel,
+      gravity: dart.gravity,
+      drag: dart.drag,
+      life: 0,
+    });
+    const dist = pos.distanceTo(this.playerPos);
+    if (dist < 28) {
+      this.sound.playBlow(dart.isSniper, dart.isDouble);
+    }
+  }
+
+  public applyRemoteChestOpened(chestId: string) {
+    const ch = this.chests.find((c) => c.id === chestId);
+    if (!ch || ch.opened) return;
+    ch.opened = true;
+    ch.glowRing.visible = false;
+    ch.respawnTimer =
+      this.multiplayerMode !== null
+        ? MULTIPLAYER_MODE_SPECS[this.multiplayerMode].chestRespawnSeconds
+        : CHEST_RESPAWN_SECONDS;
+  }
+
+  public applyRemotePickupTaken(pickupId: string) {
+    const p = this.pickups.find((item) => item.id === pickupId);
+    if (!p || p.collected) return;
+    p.collected = true;
+    p.group.visible = false;
+  }
+
+  public applyRemotePlayerDamaged(payload: PlayerDamagedPayload) {
+    if (this.multiplayerMode !== 'arena' || this.phase !== 'playing' || this.mpRespawnTimer > 0) return;
+    this.playerHealth = Math.max(0, payload.newHealth);
+    this.damageFlash = 1.0;
+    this.recoilKick = Math.min(1, this.recoilKick + 0.35);
+    this.sound.playPlayerDamage();
+    this.triggerGamepadRumble(160, 0.65, 0.5);
+
+    if (payload.killed || this.playerHealth <= 0) {
+      this.playerHealth = 0;
+      this.mpRespawnTimer = 3.0;
+      this.mpEliminatedBy = payload.attackerName;
+      this.showToast(
+        payload.isHeadshot
+          ? `Eliminado por ${payload.attackerName} (HEADSHOT)! Renascendo em 3s...`
+          : `Eliminado por ${payload.attackerName}! Renascendo em 3s...`,
+        'red',
+      );
+    }
+    this.emitHud();
+  }
+
+  public pushKillFeed(text: string, accent: 'red' | 'gold' | 'cyan' = 'red') {
+    this.mpKillFeed = [
+      { id: this.mpKillFeedSeq++, text, accent },
+      ...this.mpKillFeed,
+    ].slice(0, 5);
+    this.emitHud();
+  }
+
+  public setMultiplayerScoreboard(scoreboard: MultiplayerScoreEntry[], teamScore: number) {
+    this.mpScoreboard = scoreboard;
+    this.mpTeamScore = teamScore;
+    this.emitHud();
+  }
+
+  public applyRemoteCoopEntityHit(payload: CoopEntityHitPayload) {
+    if (this.multiplayerMode !== 'coop') return;
+    if (payload.entityKind === 'target') {
+      const t = this.targets.find((x) => x.id === payload.entityId);
+      if (t && t.state === 'alive') {
+        t.state = 'destroyed';
+        t.group.visible = false;
+        t.respawnTimer = TARGET_RESPAWN_SECONDS;
+        this.spawnImpactBurst(t.group.position, true);
+      }
+    } else if (payload.entityKind === 'balloon') {
+      const b = this.balloons.find((x) => x.id === payload.entityId);
+      if (b && b.state === 'alive') {
+        b.state = 'popped';
+        b.group.visible = false;
+        b.respawnTimer = BALLOON_RESPAWN_SECONDS;
+        this.spawnImpactBurst(b.group.position, true, b.colorHex);
+      }
+    } else if (payload.entityKind === 'drone') {
+      const d = this.drones.find((x) => x.id === payload.entityId);
+      if (d && d.state === 'alive') {
+        d.state = 'destroyed';
+        d.group.visible = false;
+        d.respawnTimer = DRONE_RESPAWN_SECONDS;
+        this.spawnImpactBurst(d.group.position, true, 0x38bdf8);
+      }
+    }
+    this.pushKillFeed(`${payload.byName} acertou (+${payload.points} pts)`, 'cyan');
+  }
+
+  public applyMultiplayerMatchWinner(winnerName: string, kills: number) {
+    this.mpMatchWinner = `${winnerName} venceu a Arena (${kills} eliminações)!`;
+    this.pushKillFeed(this.mpMatchWinner, 'gold');
+    this.showToast(this.mpMatchWinner, 'gold');
+    this.emitHud();
+  }
+
+  private updateMpVisualDartsAndRespawn(dt: number) {
+    // 1. Arena PvP Respawn Countdown
+    if (this.mpRespawnTimer > 0) {
+      this.mpRespawnTimer = Math.max(0, this.mpRespawnTimer - dt);
+      if (this.mpRespawnTimer <= 0) {
+        // Pick a spawn point farthest from other players
+        let bestSpawn = PLAYER_SPAWN_POINTS[0];
+        let bestMinDist = -1;
+        for (const sp of PLAYER_SPAWN_POINTS) {
+          const pos = cellToWorld(sp.col, sp.row);
+          let minD = 999;
+          for (const av of this.remoteAvatars.values()) {
+            const d = Math.hypot(av.targetPos.x - pos.x, av.targetPos.z - pos.z);
+            if (d < minD) minD = d;
+          }
+          if (minD > bestMinDist) {
+            bestMinDist = minD;
+            bestSpawn = sp;
+          }
+        }
+        const pos = cellToWorld(bestSpawn.col, bestSpawn.row);
+        this.playerPos.set(pos.x, this.eyeHeight, pos.z);
+        this.playerYaw = bestSpawn.yaw;
+        this.playerPitch = 0;
+        this.playerY = 0;
+        this.playerVy = 0;
+        this.playerHealth = this.playerMaxHealth;
+        this.mpEliminatedBy = null;
+        this.mpCallbacks?.onPlayerRespawn();
+        this.showToast('Você renasceu com 100/100 de vida!', 'cyan');
+        this.emitHud();
+      }
+    }
+
+    // 2. Remote visual darts flight
+    if (this.mpVisualDarts.length === 0) return;
+    const grid = this.getCurrentGrid();
+    for (let i = this.mpVisualDarts.length - 1; i >= 0; i--) {
+      const d = this.mpVisualDarts[i];
+      d.life += dt;
+      const dragFactor = Math.max(0.4, 1 - d.drag * dt);
+      d.vel.x *= dragFactor;
+      d.vel.z *= dragFactor;
+      d.vel.y -= d.gravity * dt;
+      d.pos.addScaledVector(d.vel, dt);
+      d.mesh.position.copy(d.pos);
+      d.mesh.lookAt(d.pos.x + d.vel.x, d.pos.y + d.vel.y, d.pos.z + d.vel.z);
+      d.mesh.rotateY(Math.PI);
+      if (d.pos.y <= 0.04 || d.life > 3.0 || isPointInsideWall(d.pos.x, d.pos.y, d.pos.z, grid)) {
+        this.worldDynamicGroup.remove(d.mesh);
+        this.mpVisualDarts.splice(i, 1);
+      }
+    }
   }
 
   public getLocalNetworkState(): LocalNetworkPlayerPayload {
@@ -1806,7 +2029,9 @@ export class GameEngine {
       isMelee: this.activeSlot === 1,
       isSprinting: this.isSprinting,
       isSliding: this.isSliding,
+      isCrouching: this.isCrouching,
       isAiming: this.aimProgress > 0.35,
+      health: this.playerHealth,
     };
   }
 
@@ -1821,8 +2046,9 @@ export class GameEngine {
         this.remotePlayersGroup.add(avatar.root);
       }
 
-      const footY = Math.max(0, p.y - this.eyeHeight);
+      const footY = Math.max(0, p.y - (p.isCrouching ? 1.08 : this.eyeHeight));
       avatar.targetPos.set(p.x, footY, p.z);
+      avatar.root.scale.y = p.isCrouching ? 0.72 : 1.0;
       avatar.targetYaw = p.yaw;
       avatar.targetPitch = p.pitch;
       avatar.isSprinting = p.isSprinting;
@@ -3017,18 +3243,36 @@ export class GameEngine {
     this.worldDynamicGroup.add(dartMesh);
 
     const bocal = MOUTHPIECE_SPECS[active.mouthpieceLevel];
+    const dartVel = launchDir.multiplyScalar(spec.dartSpeed * bocal.speedMult);
+    const dartGrav = 9.81 * spec.gravityScale * bocal.gravityMult;
+    const dartDrag = spec.airDrag * bocal.dragMult;
     this.flyingDarts.push({
       mesh: dartMesh,
       originPos: this.camera.position.clone(),
       pos: startPos,
-      vel: launchDir.multiplyScalar(spec.dartSpeed * bocal.speedMult),
-      gravity: 9.81 * spec.gravityScale * bocal.gravityMult,
-      drag: spec.airDrag * bocal.dragMult,
+      vel: dartVel,
+      gravity: dartGrav,
+      drag: dartDrag,
       life: 0,
       trailTimer: 0,
       bounced: false,
       isSniper: spec.hasScope,
     });
+
+    if (this.multiplayerMode !== null) {
+      this.mpCallbacks?.onDartFired({
+        ox: startPos.x,
+        oy: startPos.y,
+        oz: startPos.z,
+        vx: dartVel.x,
+        vy: dartVel.y,
+        vz: dartVel.z,
+        gravity: dartGrav,
+        drag: dartDrag,
+        isSniper: spec.hasScope,
+        isDouble: spec.isDoubleBarrel,
+      });
+    }
 
     this.emitHud();
   }
@@ -3130,9 +3374,9 @@ export class GameEngine {
       }
     }
 
-    // 1. Prioritize nearest unopened supply chest within 2.7m
+    // 1. Prioritize nearest unopened supply chest within 3.0m (comfortable reach for half-wall chests too!)
     let nearestChest: ActiveChest | null = null;
-    let nearestChestDist = 2.7;
+    let nearestChestDist = 3.0;
     for (const ch of this.chests) {
       if (ch.opened) continue;
       const dist = Math.hypot(this.playerPos.x - ch.x, this.playerPos.z - ch.z);
@@ -3224,7 +3468,7 @@ export class GameEngine {
       chest.revealMesh = null;
     }
     const showcase = createItemShowcaseMesh(kind, this.weaponMats, opts);
-    showcase.position.set(chest.x, 0.28, chest.z);
+    showcase.position.set(chest.x, chest.y + 0.28, chest.z);
     showcase.scale.setScalar(0.35);
     this.worldDynamicGroup.add(showcase);
     chest.revealMesh = showcase;
@@ -3281,17 +3525,21 @@ export class GameEngine {
           : -1;
 
     this.sound.playChestOpen();
-    this.spawnImpactBurst(new THREE.Vector3(chest.x, 0.55, chest.z), true, 0xfbbf24);
+    if (this.multiplayerMode !== null) {
+      this.mpCallbacks?.onChestOpened(chest.id);
+    }
+    this.spawnImpactBurst(new THREE.Vector3(chest.x, chest.y + 0.55, chest.z), true, 0xfbbf24);
 
-    // Compute clean drop spot slightly in front of the chest toward the player
+    // Compute clean drop spot in front of the chest toward the player (farther out if perched on a half-wall so it lands on floor!)
     let dx = this.playerPos.x - chest.x;
     let dz = this.playerPos.z - chest.z;
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
+    const dropOffset = chest.y > 0.2 ? Math.min(2.25, Math.max(1.85, len - 0.55)) : 0.85;
     const resolvedDrop = resolveMazeCollision(
-      chest.x + dx * 0.78,
-      chest.z + dz * 0.78,
+      chest.x + dx * dropOffset,
+      chest.z + dz * dropOffset,
       0.32,
       this.getCurrentGrid(),
     );
@@ -3585,6 +3833,9 @@ export class GameEngine {
 
       p.collected = true;
       p.group.visible = false;
+      if (this.multiplayerMode !== null) {
+        this.mpCallbacks?.onPickupTaken(p.id);
+      }
 
       this.rebuildEquippedWeaponMesh();
       this.sound.playPickup('weapon');
@@ -3711,6 +3962,9 @@ export class GameEngine {
       }
       p.collected = true;
       p.group.visible = false;
+      if (this.multiplayerMode !== null) {
+        this.mpCallbacks?.onPickupTaken(p.id);
+      }
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       this.refreshBagPickupAuras();
       const bSpec = BAG_SPECS[this.bagLevel];
@@ -3727,6 +3981,9 @@ export class GameEngine {
       }
       p.collected = true;
       p.group.visible = false;
+      if (this.multiplayerMode !== null) {
+        this.mpCallbacks?.onPickupTaken(p.id);
+      }
       this.scissorsLevel = nextLvl;
       this.craftingRig.setScissorsLevel(nextLvl);
       const sSpec = SCISSORS_SPECS[nextLvl];
@@ -3776,6 +4033,9 @@ export class GameEngine {
       }
       p.collected = true;
       p.group.visible = false;
+      if (this.multiplayerMode !== null) {
+        this.mpCallbacks?.onPickupTaken(p.id);
+      }
       const before = this.playerHealth;
       this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 20);
       const healed = this.playerHealth - before;
@@ -3790,6 +4050,9 @@ export class GameEngine {
         p.kind === 'boost_stamina' ? 'stamina' : p.kind === 'boost_combat' ? 'combat' : 'craft';
       p.collected = true;
       p.group.visible = false;
+      if (this.multiplayerMode !== null) {
+        this.mpCallbacks?.onPickupTaken(p.id);
+      }
       this.grantBoost(bKind);
       const bSpec = BOOST_SPECS[bKind];
       const mins = Math.round(bSpec.durationSeconds / 60);
@@ -5745,6 +6008,9 @@ export class GameEngine {
       shotDist < 8 ? Math.max(0.7, shotDist / 8) : Math.min(3.0, 1.0 + (shotDist - 8) * 0.08);
     const points = Math.max(50, Math.round(140 * distMult));
     this.score += points;
+    if (this.multiplayerMode === 'coop') {
+      this.mpCallbacks?.onCoopEntityHit('drone', drone.id, points);
+    }
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.32;
     this.sound.playDroneDestroy();
@@ -5823,7 +6089,7 @@ export class GameEngine {
           const bob = Math.sin(elapsed * 4.5 + ch.x) * 0.045;
           ch.revealMesh.position.set(
             ch.x,
-            THREE.MathUtils.lerp(0.28, 0.96, riseEase) + bob * riseEase,
+            THREE.MathUtils.lerp(ch.y + 0.28, ch.y + 0.96, riseEase) + bob * riseEase,
             ch.z,
           );
           ch.revealMesh.rotation.y = elapsed * 2.6;
@@ -6062,6 +6328,47 @@ export class GameEngine {
         continue;
       }
 
+      // 1-pvp. Multiplayer ARENA: Check swept hit against Remote Players!
+      if (!dart.bounced && this.multiplayerMode === 'arena' && this.remoteAvatars.size > 0 && segLen > 1e-4) {
+        let hitPeerId: string | null = null;
+        let hitPeerHeadshot = false;
+        let hitPeerPoint: THREE.Vector3 | null = null;
+        let bestPeerT = wallHitT;
+        const segLenSq = segLen * segLen;
+
+        for (const [peerId, av] of this.remoteAvatars.entries()) {
+          const ax = av.root.position.x;
+          const ay = av.root.position.y;
+          const az = av.root.position.z;
+          const hScale = av.root.scale.y || 1;
+          const centerY = ay + 0.9 * hScale;
+          _v3.set(ax - prevPos.x, centerY - prevPos.y, az - prevPos.z);
+          const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+          if (proj > bestPeerT + 0.04) continue;
+          const closest = prevPos.clone().addScaledVector(segVec, proj);
+          const horizD = Math.hypot(closest.x - ax, closest.z - az);
+          if (horizD <= 0.48 && closest.y >= ay && closest.y <= ay + 1.85 * hScale) {
+            bestPeerT = proj;
+            hitPeerId = peerId;
+            hitPeerHeadshot = closest.y >= ay + 1.38 * hScale;
+            hitPeerPoint = closest;
+          }
+        }
+
+        if (hitPeerId && hitPeerPoint) {
+          this.worldDynamicGroup.remove(dart.mesh);
+          this.flyingDarts.splice(i, 1);
+          const dmg = hitPeerHeadshot ? 40 : 20;
+          this.shotsHit += 1;
+          this.hitMarker = hitPeerHeadshot ? 'bullseye' : 'hit';
+          this.hitMarkerTimer = 0.22;
+          this.sound.playTargetHit(hitPeerHeadshot);
+          this.spawnImpactBurst(hitPeerPoint, hitPeerHeadshot, hitPeerHeadshot ? 0xfbbf24 : 0xef4444);
+          this.mpCallbacks?.onPlayerHit(hitPeerId, dmg, hitPeerHeadshot);
+          continue;
+        }
+      }
+
       // 1d. Check swept hit against Cardboard Robots (Invasão Robótica):
       //     Head-top bullseye target = damage; any other part of robot body = dart crumples & falls!
       if (!dart.bounced && this.robots.length > 0 && segLen > 1e-4) {
@@ -6176,6 +6483,9 @@ export class GameEngine {
       shotDist < 8 ? Math.max(0.6, shotDist / 8) : Math.min(2.6, 1.0 + (shotDist - 8) * 0.07);
     const points = Math.max(25, Math.round(75 * distMult));
     this.score += points;
+    if (this.multiplayerMode === 'coop') {
+      this.mpCallbacks?.onCoopEntityHit('balloon', balloon.id, points);
+    }
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.28;
     this.sound.playBalloonPop();
@@ -6345,6 +6655,9 @@ export class GameEngine {
     target.state = 'hit_spin';
     target.hitTimer = 0;
     target.spinSpeed = isBullseye ? 18 : 13;
+    if (this.multiplayerMode === 'coop') {
+      this.mpCallbacks?.onCoopEntityHit('target', target.id, points);
+    }
 
     this.showToast(
       `${isBullseye ? 'NO CENTRO!' : 'ALVO ATINGIDO!'} +${points} pts · ${sizeSpec.label} (${sizeSpec.scoreMult}x) · ${shotDist.toFixed(1)}m`,
@@ -6395,7 +6708,7 @@ export class GameEngine {
     for (const ch of this.chests) {
       if (ch.opened) continue;
       const dist = Math.hypot(this.playerPos.x - ch.x, this.playerPos.z - ch.z);
-      if (dist <= 2.6) {
+      if (dist <= 3.0) {
         prompt = `[${keyLbl}] Abrir Baú de Suprimentos`;
         promptTone = 'crate';
         break;
@@ -7422,13 +7735,16 @@ export class GameEngine {
         const nx = r.x + Math.sin(r.bodyYaw) * step;
         const nz = r.z + Math.cos(r.bodyYaw) * step;
         const mRes = resolveMazeCollision(nx, nz, 0.62, grid, 0);
-        const resolved = resolvePlatformBoxesCollision(
-          mRes.x,
-          mRes.z,
-          0.62,
-          0,
-          this.getClimbableBoxes(),
-        );
+        // Only avoid wooden crafting crates (chests are now tucked in wall niches or on top of half-walls!)
+        const crateOnlyBoxes: SolidPlatformBox[] = CRATE_WORKBENCHES.map((c) => ({
+          x: c.x,
+          z: c.z,
+          halfW: c.size * 0.5,
+          halfD: c.size * 0.5,
+          topY: c.size,
+          rotY: c.rotY,
+        }));
+        const resolved = resolvePlatformBoxesCollision(mRes.x, mRes.z, 0.62, 0, crateOnlyBoxes);
         actualMoved = Math.hypot(resolved.x - r.x, resolved.z - r.z);
         r.x = resolved.x;
         r.z = resolved.z;
@@ -7490,12 +7806,14 @@ export class GameEngine {
       r.model.group.rotation.y = r.bodyYaw;
       r.model.headPivot.rotation.y = r.headYaw;
 
-      // Weapon reload & firing (Weapon Lv.2 + Mouthpiece Lv.3 ballistics; 0.35s cadence on 5-barrel!)
+      // Weapon reload & firing (Weapon Lv.2 + Mouthpiece Lv.3 ballistics; variable organic shot cadence 0.45s..0.75s!)
       if (r.reloadTimer > 0) {
         r.reloadTimer = Math.max(0, r.reloadTimer - dt);
         if (r.reloadTimer <= 0) {
           r.shotsInClip = r.clipMax;
-          r.shotCooldown = 0.25;
+          // Variable pre-shot rhythm: shorter for 5-barrel (0.45..0.58s), slightly longer for 1-barrel (0.58..0.75s)
+          r.shotCooldown =
+            r.clipMax > 1 ? 0.45 + Math.random() * 0.13 : 0.58 + Math.random() * 0.17;
         }
       } else {
         if (r.shotCooldown > 0) {
@@ -7507,8 +7825,8 @@ export class GameEngine {
           if (r.shotsInClip <= 0) {
             r.reloadTimer = r.reloadDuration;
           } else {
-            // 5-barrel fires 1 dart every ~0.35s!
-            r.shotCooldown = 0.35;
+            // 5-barrel & Boss fluctuate smoothly in the shorter part of the 0.45s..0.75s window!
+            r.shotCooldown = 0.45 + Math.random() * 0.14;
           }
         }
       }
@@ -8047,6 +8365,12 @@ export class GameEngine {
       multiplayerMode: this.multiplayerMode,
       multiplayerRoomCode: this.multiplayerRoomCode,
       multiplayerPlayerCount: this.multiplayerPlayerCount,
+      mpKillFeed: this.mpKillFeed,
+      mpScoreboard: this.mpScoreboard,
+      mpTeamScore: this.mpTeamScore,
+      mpRespawnSeconds: this.mpRespawnTimer,
+      mpEliminatedBy: this.mpEliminatedBy,
+      mpMatchWinner: this.mpMatchWinner,
     });
   }
 
@@ -8223,13 +8547,14 @@ export class GameEngine {
       this.elapsedSeconds += dt;
       this.tickBoostTimers(dt);
 
-      const moveSpeedNorm = this.updatePlayerMovement(dt);
+      const moveSpeedNorm = this.mpRespawnTimer > 0 ? 0 : this.updatePlayerMovement(dt);
       this.updateWeaponStateMachine(dt, moveSpeedNorm);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateCanTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
       this.updateRobots(dt);
       this.updateEnemyDarts(dt);
+      this.updateMpVisualDartsAndRespawn(dt);
       this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
       this.updateFlyingDarts(dt);

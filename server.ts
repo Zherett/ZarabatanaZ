@@ -18,6 +18,7 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.argv.includes('--prod') || process.env.NODE_ENV === 'production';
 const BASE_PATH = '/ZarabatanaZ';
 const MAX_PLAYERS_PER_ROOM = 8;
+const ARENA_WIN_KILLS = 15;
 
 const PLAYER_COLORS = [
   '#fbbf24', // amber
@@ -41,6 +42,10 @@ interface RoomPlayerEntry {
   id: string;
   nickname: string;
   color: string;
+  kills: number;
+  deaths: number;
+  score: number;
+  health: number;
 }
 
 interface ServerRoom {
@@ -49,6 +54,7 @@ interface ServerRoom {
   status: 'lobby' | 'playing';
   seed: number;
   hostId: string;
+  teamScore: number;
   players: Map<string, RoomPlayerEntry>;
 }
 
@@ -93,6 +99,24 @@ function buildRoomState(room: ServerRoom): MultiplayerRoomState {
     seed: room.seed,
     hostId: room.hostId,
     players,
+  };
+}
+
+function buildScoreboardPayload(room: ServerRoom) {
+  const scoreboard = Array.from(room.players.values())
+    .map((p) => ({
+      id: p.id,
+      nickname: p.nickname,
+      color: p.color,
+      kills: p.kills,
+      deaths: p.deaths,
+      score: p.score,
+    }))
+    .sort((a, b) => (room.mode === 'arena' ? b.kills - a.kills || b.score - a.score : b.score - a.score));
+  return {
+    type: 'scoreboard_update',
+    scoreboard,
+    teamScore: room.teamScore,
   };
 }
 
@@ -218,12 +242,17 @@ async function startServer() {
           status: 'lobby',
           seed: Math.floor(Math.random() * 1_000_000_000),
           hostId: session.id,
+          teamScore: 0,
           players: new Map(),
         };
         room.players.set(session.id, {
           id: session.id,
           nickname,
           color: PLAYER_COLORS[0],
+          kills: 0,
+          deaths: 0,
+          score: 0,
+          health: 100,
         });
         rooms.set(code, room);
         session.roomCode = code;
@@ -254,6 +283,10 @@ async function startServer() {
           id: session.id,
           nickname,
           color,
+          kills: 0,
+          deaths: 0,
+          score: 0,
+          health: 100,
         });
         session.roomCode = room.code;
 
@@ -269,6 +302,7 @@ async function startServer() {
             seed: room.seed,
             room: roomState,
           });
+          sendJson(ws, buildScoreboardPayload(room));
         }
         return;
       }
@@ -288,6 +322,13 @@ async function startServer() {
           return;
         }
         room.status = 'playing';
+        room.teamScore = 0;
+        for (const p of room.players.values()) {
+          p.kills = 0;
+          p.deaths = 0;
+          p.score = 0;
+          p.health = 100;
+        }
         const roomState = buildRoomState(room);
         broadcastToRoom(room, {
           type: 'match_started',
@@ -295,6 +336,7 @@ async function startServer() {
           seed: room.seed,
           room: roomState,
         });
+        broadcastToRoom(room, buildScoreboardPayload(room));
         return;
       }
 
@@ -326,12 +368,150 @@ async function startServer() {
               isMelee: Boolean(msg.isMelee),
               isSprinting: Boolean(msg.isSprinting),
               isSliding: Boolean(msg.isSliding),
+              isCrouching: Boolean(msg.isCrouching),
               isAiming: Boolean(msg.isAiming),
+              health: Number.isFinite(Number(msg.health)) ? Number(msg.health) : entry.health,
               updatedAt: Date.now(),
             },
           },
           session.id
         );
+        return;
+      }
+
+      if (type === 'dart_fired') {
+        if (!session.roomCode) return;
+        const room = rooms.get(session.roomCode);
+        if (!room || room.status !== 'playing') return;
+        broadcastToRoom(
+          room,
+          {
+            type: 'dart_fired',
+            shooterId: session.id,
+            ox: Number(msg.ox) || 0,
+            oy: Number(msg.oy) || 1.6,
+            oz: Number(msg.oz) || 0,
+            vx: Number(msg.vx) || 0,
+            vy: Number(msg.vy) || 0,
+            vz: Number(msg.vz) || 0,
+            gravity: Number(msg.gravity) || 9.81,
+            drag: Number(msg.drag) || 0.2,
+            isSniper: Boolean(msg.isSniper),
+            isDouble: Boolean(msg.isDouble),
+          },
+          session.id
+        );
+        return;
+      }
+
+      if (type === 'chest_opened') {
+        if (!session.roomCode) return;
+        const room = rooms.get(session.roomCode);
+        if (!room || room.status !== 'playing') return;
+        const chestId = typeof msg.chestId === 'string' ? msg.chestId : '';
+        if (!chestId) return;
+        broadcastToRoom(room, { type: 'chest_opened', chestId, byId: session.id }, session.id);
+        return;
+      }
+
+      if (type === 'pickup_taken') {
+        if (!session.roomCode) return;
+        const room = rooms.get(session.roomCode);
+        if (!room || room.status !== 'playing') return;
+        const pickupId = typeof msg.pickupId === 'string' ? msg.pickupId : '';
+        if (!pickupId) return;
+        broadcastToRoom(room, { type: 'pickup_taken', pickupId, byId: session.id }, session.id);
+        return;
+      }
+
+      if (type === 'player_respawn') {
+        if (!session.roomCode) return;
+        const room = rooms.get(session.roomCode);
+        if (!room) return;
+        const entry = room.players.get(session.id);
+        if (entry) entry.health = 100;
+        return;
+      }
+
+      if (type === 'player_hit') {
+        if (!session.roomCode) return;
+        const room = rooms.get(session.roomCode);
+        if (!room || room.status !== 'playing' || room.mode !== 'arena') return;
+        const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
+        if (!targetId || targetId === session.id) return;
+        const attacker = room.players.get(session.id);
+        const victim = room.players.get(targetId);
+        const victimSession = sessions.get(targetId);
+        if (!attacker || !victim || !victimSession || victim.health <= 0) return;
+
+        const isHeadshot = Boolean(msg.isHeadshot);
+        const dmg = Math.max(5, Math.min(60, Math.round(Number(msg.damage) || (isHeadshot ? 40 : 20))));
+        victim.health = Math.max(0, victim.health - dmg);
+        const killed = victim.health <= 0;
+
+        sendJson(victimSession.ws, {
+          type: 'player_damaged',
+          attackerId: attacker.id,
+          attackerName: attacker.nickname,
+          damage: dmg,
+          newHealth: victim.health,
+          isHeadshot,
+          killed,
+        });
+
+        if (killed) {
+          attacker.kills += 1;
+          attacker.score += isHeadshot ? 150 : 100;
+          victim.deaths += 1;
+          broadcastToRoom(room, {
+            type: 'kill_feed',
+            text: isHeadshot
+              ? `${attacker.nickname} eliminou ${victim.nickname} (HEADSHOT!)`
+              : `${attacker.nickname} eliminou ${victim.nickname}`,
+            accent: isHeadshot ? 'gold' : 'red',
+          });
+          broadcastToRoom(room, buildScoreboardPayload(room));
+
+          if (attacker.kills >= ARENA_WIN_KILLS) {
+            broadcastToRoom(room, {
+              type: 'match_winner',
+              winnerId: attacker.id,
+              winnerName: attacker.nickname,
+              kills: attacker.kills,
+            });
+          }
+        }
+        return;
+      }
+
+      if (type === 'coop_entity_hit') {
+        if (!session.roomCode) return;
+        const room = rooms.get(session.roomCode);
+        if (!room || room.status !== 'playing' || room.mode !== 'coop') return;
+        const attacker = room.players.get(session.id);
+        if (!attacker) return;
+
+        const entityKind =
+          msg.entityKind === 'balloon' || msg.entityKind === 'drone' ? msg.entityKind : 'target';
+        const entityId = Number(msg.entityId);
+        const points = Math.max(0, Math.min(2000, Math.round(Number(msg.points) || 100)));
+        if (!Number.isFinite(entityId)) return;
+
+        attacker.score += points;
+        room.teamScore += points;
+        broadcastToRoom(
+          room,
+          {
+            type: 'coop_entity_hit',
+            byId: attacker.id,
+            byName: attacker.nickname,
+            entityKind,
+            entityId,
+            points,
+          },
+          session.id
+        );
+        broadcastToRoom(room, buildScoreboardPayload(room));
       }
     });
 

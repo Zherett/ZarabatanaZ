@@ -5,8 +5,8 @@ export type GameMode = 'time_attack' | 'free_play' | 'can_range' | 'robot_invasi
 
 export type MultiplayerMode = 'coop' | 'arena';
 
-/** Feature gate for Multiplayer (Co-op & Arena) — locked while under development */
-export const MULTIPLAYER_ENABLED = false;
+/** Feature gate for Multiplayer (Co-op & Arena) */
+export const MULTIPLAYER_ENABLED = true;
 
 export type MultiplayerConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -39,8 +39,25 @@ export interface RemotePlayerState {
   isMelee: boolean;
   isSprinting: boolean;
   isSliding: boolean;
+  isCrouching?: boolean;
   isAiming: boolean;
+  health?: number;
   updatedAt: number;
+}
+
+export interface MultiplayerScoreEntry {
+  id: string;
+  nickname: string;
+  color: string;
+  kills: number;
+  deaths: number;
+  score: number;
+}
+
+export interface KillFeedItem {
+  id: number;
+  text: string;
+  accent: 'red' | 'gold' | 'cyan';
 }
 
 export interface MultiplayerModeSpec {
@@ -884,4 +901,10 @@ export interface GameHudState {
   multiplayerMode: MultiplayerMode | null;
   multiplayerRoomCode: string | null;
   multiplayerPlayerCount: number;
+  mpKillFeed: KillFeedItem[];
+  mpScoreboard: MultiplayerScoreEntry[];
+  mpTeamScore: number;
+  mpRespawnSeconds: number;
+  mpEliminatedBy: string | null;
+  mpMatchWinner: string | null;
 }

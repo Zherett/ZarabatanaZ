@@ -118,6 +118,12 @@ const INITIAL_HUD: GameHudState = {
   multiplayerMode: null,
   multiplayerRoomCode: null,
   multiplayerPlayerCount: 0,
+  mpKillFeed: [],
+  mpScoreboard: [],
+  mpTeamScore: 0,
+  mpRespawnSeconds: 0,
+  mpEliminatedBy: null,
+  mpMatchWinner: null,
 };
 
 const INITIAL_MP_SNAPSHOT: MultiplayerSnapshot = {
@@ -149,9 +155,44 @@ export default function App() {
       onRemotePlayersChange: (players) => {
         engineRef.current?.setRemotePlayers(players);
       },
+      onDartFired: (dart) => {
+        engineRef.current?.spawnRemoteDart(dart);
+      },
+      onChestOpened: (chestId) => {
+        engineRef.current?.applyRemoteChestOpened(chestId);
+      },
+      onPickupTaken: (pickupId) => {
+        engineRef.current?.applyRemotePickupTaken(pickupId);
+      },
+      onPlayerDamaged: (payload) => {
+        engineRef.current?.applyRemotePlayerDamaged(payload);
+      },
+      onKillFeed: (text, accent) => {
+        engineRef.current?.pushKillFeed(text, accent);
+      },
+      onScoreboardUpdate: (scoreboard, teamScore) => {
+        engineRef.current?.setMultiplayerScoreboard(scoreboard, teamScore);
+      },
+      onCoopEntityHit: (payload) => {
+        engineRef.current?.applyRemoteCoopEntityHit(payload);
+      },
+      onMatchWinner: (winnerName, kills) => {
+        engineRef.current?.applyMultiplayerMatchWinner(winnerName, kills);
+      },
     });
     mpClientRef.current = client;
+    engineRef.current?.setMultiplayerCallbacks({
+      onDartFired: (dart) => client.sendDartFired(dart),
+      onChestOpened: (chestId) => client.sendChestOpened(chestId),
+      onPickupTaken: (pickupId) => client.sendPickupTaken(pickupId),
+      onPlayerHit: (targetId, damage, isHeadshot) =>
+        client.sendPlayerHit(targetId, damage, isHeadshot),
+      onPlayerRespawn: () => client.sendPlayerRespawn(),
+      onCoopEntityHit: (entityKind, entityId, points) =>
+        client.sendCoopEntityHit(entityKind, entityId, points),
+    });
     return () => {
+      engineRef.current?.setMultiplayerCallbacks(null);
       client.disconnect(true);
       mpClientRef.current = null;
     };
@@ -188,6 +229,19 @@ export default function App() {
       gpNavListenersRef.current.forEach((fn) => fn(action));
     });
     engine.setRadarDrawCallback(dispatchRadar);
+    if (mpClientRef.current) {
+      const client = mpClientRef.current;
+      engine.setMultiplayerCallbacks({
+        onDartFired: (dart) => client.sendDartFired(dart),
+        onChestOpened: (chestId) => client.sendChestOpened(chestId),
+        onPickupTaken: (pickupId) => client.sendPickupTaken(pickupId),
+        onPlayerHit: (targetId, damage, isHeadshot) =>
+          client.sendPlayerHit(targetId, damage, isHeadshot),
+        onPlayerRespawn: () => client.sendPlayerRespawn(),
+        onCoopEntityHit: (entityKind, entityId, points) =>
+          client.sendCoopEntityHit(entityKind, entityId, points),
+      });
+    }
 
     return () => {
       engine.setGamepadNavCallback(null);

@@ -274,6 +274,95 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
   return (
     <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden select-none">
+      {/* MULTIPLAYER ARENA RESPAWN OVERLAY */}
+      {hud.multiplayerMode === 'arena' && hud.mpRespawnSeconds > 0 && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[rgba(24,6,8,0.62)] text-center px-6">
+          <div className="font-display text-xs font-extrabold tracking-[0.22em] text-red-300 mb-1">
+            ELIMINADO NA ARENA
+          </div>
+          {hud.mpEliminatedBy && (
+            <div className="font-display text-2xl font-bold text-white mb-2">
+              Eliminado por <span className="text-amber-300">{hud.mpEliminatedBy}</span>
+            </div>
+          )}
+          <div className="font-mono-num text-5xl font-black text-white tabular-nums">
+            {Math.max(1, Math.ceil(hud.mpRespawnSeconds))}s
+          </div>
+          <div className="mt-1.5 text-xs text-white/70">Renascendo em um ponto seguro...</div>
+        </div>
+      )}
+
+      {/* MULTIPLAYER TOP-RIGHT KILL FEED & LIVE SCOREBOARD */}
+      {!isCrafting && hud.multiplayerMode !== null && (
+        <div className="absolute top-16 right-6 z-20 flex flex-col items-end gap-2 max-w-xs">
+          {/* Match Winner Banner (Arena 15 kills) */}
+          {hud.mpMatchWinner && (
+            <div className="px-3.5 py-2 bg-[rgba(48,36,12,0.92)] border-2 border-amber-400 text-amber-200 font-display text-xs font-extrabold tracking-wider shadow-lg">
+              ★ {hud.mpMatchWinner}
+            </div>
+          )}
+
+          {/* Compact Live Scoreboard */}
+          <div className="w-60 px-3 py-2 bg-[rgba(10,14,18,0.78)] border border-white/15 text-xs">
+            <div className="flex items-center justify-between font-display text-[10px] font-extrabold tracking-[0.14em] text-cyan-300 pb-1.5 mb-1.5 border-b border-white/12">
+              <span>
+                {hud.multiplayerMode === 'arena' ? 'ARENA · PLACAR (15 KILLS)' : 'CO-OP · EQUIPE'}
+              </span>
+              {hud.multiplayerRoomCode && (
+                <span className="font-mono-num text-white/60">#{hud.multiplayerRoomCode}</span>
+              )}
+            </div>
+            {hud.multiplayerMode === 'coop' && (
+              <div className="flex items-center justify-between text-[11px] font-mono-num text-emerald-300 mb-1.5">
+                <span>PONTOS DA EQUIPE</span>
+                <strong>{hud.mpTeamScore}</strong>
+              </div>
+            )}
+            <div className="space-y-1">
+              {hud.mpScoreboard.slice(0, 5).map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 text-[11px] font-mono-num"
+                >
+                  <span className="flex items-center gap-1.5 truncate text-white/90">
+                    <span
+                      className="inline-block w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: entry.color }}
+                    />
+                    <span className="truncate">{entry.nickname}</span>
+                  </span>
+                  <span className="text-amber-300 shrink-0">
+                    {hud.multiplayerMode === 'arena'
+                      ? `${entry.kills}K / ${entry.deaths}D`
+                      : `${entry.score} pts`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Kill Feed / Team Feed */}
+          {hud.mpKillFeed.length > 0 && (
+            <div className="flex flex-col items-end gap-1">
+              {hud.mpKillFeed.map((item) => (
+                <div
+                  key={item.id}
+                  className={`px-2.5 py-1 text-[10px] font-display font-bold tracking-wide bg-[rgba(10,14,18,0.82)] border ${
+                    item.accent === 'gold'
+                      ? 'border-amber-400/70 text-amber-200'
+                      : item.accent === 'cyan'
+                        ? 'border-cyan-400/60 text-cyan-200'
+                        : 'border-red-400/70 text-red-200'
+                  }`}
+                >
+                  {item.text}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* RED DAMAGE VIGNETTE FLASH (Invasão Robótica / Health modes) */}
       {hud.damageFlash > 0.02 && (
         <div

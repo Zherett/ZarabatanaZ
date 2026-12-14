@@ -101,7 +101,11 @@ export interface ChestSpawnDef {
   row: number;
   ox: number;
   oz: number;
+  /** Base elevation (0 for floor/wall-niche chests, HALF_WALL_TOP for chests perched on low brick walls!) */
+  y?: number;
   rotY: number;
+  /** Optional wall direction to carve a recessed decorative masonry alcove around the chest */
+  wallNiche?: 'north' | 'south' | 'east' | 'west';
 }
 
 export const PLAYER_SPAWN = {
@@ -280,22 +284,22 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'scissors-5', col: 15, row: 3, kind: 'scissors', scissorsLevel: 2, label: 'TESOURA PRETA (NV.2)' },
 ];
 
-/** Single-use loot chests for Modo Tempo */
+/** Single-use loot chests for Modo Tempo — tucked cleanly inside carved wall niches so corridors stay wide open */
 export const CHEST_SPAWNS_TIME: ChestSpawnDef[] = [
-  { id: 'chest-t1', col: 4, row: 1, ox: 0.0, oz: -1.12, rotY: 0 },
-  { id: 'chest-t2', col: 6, row: 5, ox: 0.95, oz: -1.05, rotY: -0.4 },
-  { id: 'chest-t3', col: 10, row: 7, ox: 1.0, oz: -1.05, rotY: -0.6 },
-  { id: 'chest-t4', col: 3, row: 11, ox: -0.95, oz: 1.05, rotY: 2.8 },
-  { id: 'chest-t5', col: 15, row: 7, ox: 1.05, oz: 0.0, rotY: -Math.PI / 2 },
-  { id: 'chest-t6', col: 11, row: 15, ox: 0.0, oz: 1.1, rotY: Math.PI },
+  { id: 'chest-t1', col: 4, row: 1, ox: 0.0, oz: -1.68, y: 0, rotY: 0, wallNiche: 'north' },
+  { id: 'chest-t2', col: 6, row: 5, ox: 0.0, oz: -1.68, y: 0, rotY: 0, wallNiche: 'north' },
+  { id: 'chest-t3', col: 10, row: 7, ox: 0.0, oz: -1.68, y: 0, rotY: 0, wallNiche: 'north' },
+  { id: 'chest-t4', col: 3, row: 11, ox: 0.0, oz: 1.68, y: 0, rotY: Math.PI, wallNiche: 'south' },
+  { id: 'chest-t5', col: 15, row: 7, ox: 1.68, oz: 0.0, y: 0, rotY: -Math.PI / 2, wallNiche: 'east' },
+  { id: 'chest-t6', col: 11, row: 15, ox: 0.0, oz: 1.68, y: 0, rotY: Math.PI, wallNiche: 'south' },
 ];
 
-/** Respawning loot chests for Modo Livre (respawn after 2x target respawn time!) */
+/** Respawning loot chests for Modo Livre & Invasão Robótica: 2 perched on low half-walls + 2 tucked into carved wall niches! */
 export const CHEST_SPAWNS_FREE: ChestSpawnDef[] = [
-  { id: 'chest-f1', col: 5, row: 5, ox: 0.95, oz: -1.0, rotY: -0.45 },
-  { id: 'chest-f2', col: 11, row: 3, ox: 0.0, oz: -1.05, rotY: 0.1 },
-  { id: 'chest-f3', col: 1, row: 9, ox: -1.05, oz: 0.0, rotY: Math.PI / 2 },
-  { id: 'chest-f4', col: 13, row: 15, ox: 0.0, oz: 1.05, rotY: Math.PI },
+  { id: 'chest-f1', col: 6, row: 1, ox: 0.0, oz: 0.0, y: HALF_WALL_TOP, rotY: Math.PI / 2 },
+  { id: 'chest-f2', col: 10, row: 9, ox: 0.0, oz: 0.0, y: HALF_WALL_TOP, rotY: -Math.PI / 2 },
+  { id: 'chest-f3', col: 1, row: 9, ox: -1.68, oz: 0.0, y: 0, rotY: Math.PI / 2, wallNiche: 'west' },
+  { id: 'chest-f4', col: 13, row: 15, ox: 0.0, oz: 1.68, y: 0, rotY: Math.PI, wallNiche: 'south' },
 ];
 
 export interface CrateWorkbenchDef {
@@ -628,6 +632,56 @@ export function buildMazeGeometry(
     crateInst.computeBoundingSphere();
     group.add(crateInst);
     disposables.push(crateGeo, crateMat);
+  }
+
+  // 4b. Carved masonry wall niches framing wall-recessed supply chests so corridors remain completely unobstructed!
+  const modeChests = isFreePlay ? CHEST_SPAWNS_FREE : CHEST_SPAWNS_TIME;
+  const nicheChests = modeChests.filter((c) => c.wallNiche);
+  if (nicheChests.length > 0) {
+    const recessMat = new THREE.MeshStandardMaterial({
+      color: 0x24211f,
+      roughness: 0.95,
+      metalness: 0.02,
+    });
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: isFreePlay ? 0x8e8d89 : 0x625e55,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const backGeo = new THREE.BoxGeometry(1.18, 1.38, 0.08);
+    const jambGeo = new THREE.BoxGeometry(0.14, 1.44, 0.24);
+    const lintelGeo = new THREE.BoxGeometry(1.46, 0.18, 0.28);
+    disposables.push(recessMat, frameMat, backGeo, jambGeo, lintelGeo);
+
+    for (const nc of nicheChests) {
+      const center = cellToWorld(nc.col, nc.row);
+      const wallOffset = CELL_SIZE * 0.5 - 0.02;
+      const nGroup = new THREE.Group();
+      if (nc.wallNiche === 'north') {
+        nGroup.position.set(center.x, 0, center.z - wallOffset);
+        nGroup.rotation.y = 0;
+      } else if (nc.wallNiche === 'south') {
+        nGroup.position.set(center.x, 0, center.z + wallOffset);
+        nGroup.rotation.y = Math.PI;
+      } else if (nc.wallNiche === 'west') {
+        nGroup.position.set(center.x - wallOffset, 0, center.z);
+        nGroup.rotation.y = Math.PI / 2;
+      } else if (nc.wallNiche === 'east') {
+        nGroup.position.set(center.x + wallOffset, 0, center.z);
+        nGroup.rotation.y = -Math.PI / 2;
+      }
+
+      const back = new THREE.Mesh(backGeo, recessMat);
+      back.position.set(0, 0.72, 0.02);
+      const leftJamb = new THREE.Mesh(jambGeo, frameMat);
+      leftJamb.position.set(-0.64, 0.72, 0.09);
+      const rightJamb = new THREE.Mesh(jambGeo, frameMat);
+      rightJamb.position.set(0.64, 0.72, 0.09);
+      const lintel = new THREE.Mesh(lintelGeo, frameMat);
+      lintel.position.set(0, 1.48, 0.11);
+      nGroup.add(back, leftJamb, rightJamb, lintel);
+      group.add(nGroup);
+    }
   }
 
   // 5. Sunlit open sky dome surrounding the labyrinth

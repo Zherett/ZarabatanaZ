@@ -2,6 +2,7 @@ import {
   MultiplayerConnectionStatus,
   MultiplayerMode,
   MultiplayerRoomState,
+  MultiplayerScoreEntry,
   RemotePlayerState,
   WeaponLevel,
 } from './types';
@@ -16,7 +17,40 @@ export interface LocalNetworkPlayerPayload {
   isMelee: boolean;
   isSprinting: boolean;
   isSliding: boolean;
+  isCrouching: boolean;
   isAiming: boolean;
+  health: number;
+}
+
+export interface RemoteDartPayload {
+  shooterId: string;
+  ox: number;
+  oy: number;
+  oz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  drag: number;
+  isSniper: boolean;
+  isDouble: boolean;
+}
+
+export interface PlayerDamagedPayload {
+  attackerId: string;
+  attackerName: string;
+  damage: number;
+  newHealth: number;
+  isHeadshot: boolean;
+  killed: boolean;
+}
+
+export interface CoopEntityHitPayload {
+  byId: string;
+  byName: string;
+  entityKind: 'target' | 'balloon' | 'drone';
+  entityId: number;
+  points: number;
 }
 
 export interface MultiplayerSnapshot {
@@ -62,15 +96,39 @@ export class MultiplayerClient {
   private onSnapshotChange: (snap: MultiplayerSnapshot) => void;
   private onMatchStarted: (mode: MultiplayerMode, seed: number, room: MultiplayerRoomState) => void;
   private onRemotePlayersChange: (players: RemotePlayerState[]) => void;
+  private onDartFired?: (dart: RemoteDartPayload) => void;
+  private onChestOpened?: (chestId: string) => void;
+  private onPickupTaken?: (pickupId: string) => void;
+  private onPlayerDamaged?: (payload: PlayerDamagedPayload) => void;
+  private onKillFeed?: (text: string, accent: 'red' | 'gold' | 'cyan') => void;
+  private onScoreboardUpdate?: (scoreboard: MultiplayerScoreEntry[], teamScore: number) => void;
+  private onCoopEntityHit?: (payload: CoopEntityHitPayload) => void;
+  private onMatchWinner?: (winnerName: string, kills: number) => void;
 
   constructor(opts: {
     onSnapshotChange: (snap: MultiplayerSnapshot) => void;
     onMatchStarted: (mode: MultiplayerMode, seed: number, room: MultiplayerRoomState) => void;
     onRemotePlayersChange: (players: RemotePlayerState[]) => void;
+    onDartFired?: (dart: RemoteDartPayload) => void;
+    onChestOpened?: (chestId: string) => void;
+    onPickupTaken?: (pickupId: string) => void;
+    onPlayerDamaged?: (payload: PlayerDamagedPayload) => void;
+    onKillFeed?: (text: string, accent: 'red' | 'gold' | 'cyan') => void;
+    onScoreboardUpdate?: (scoreboard: MultiplayerScoreEntry[], teamScore: number) => void;
+    onCoopEntityHit?: (payload: CoopEntityHitPayload) => void;
+    onMatchWinner?: (winnerName: string, kills: number) => void;
   }) {
     this.onSnapshotChange = opts.onSnapshotChange;
     this.onMatchStarted = opts.onMatchStarted;
     this.onRemotePlayersChange = opts.onRemotePlayersChange;
+    this.onDartFired = opts.onDartFired;
+    this.onChestOpened = opts.onChestOpened;
+    this.onPickupTaken = opts.onPickupTaken;
+    this.onPlayerDamaged = opts.onPlayerDamaged;
+    this.onKillFeed = opts.onKillFeed;
+    this.onScoreboardUpdate = opts.onScoreboardUpdate;
+    this.onCoopEntityHit = opts.onCoopEntityHit;
+    this.onMatchWinner = opts.onMatchWinner;
   }
 
   public getSnapshot(): MultiplayerSnapshot {
@@ -273,6 +331,80 @@ export class MultiplayerClient {
       if (!player || !player.id || player.id === this.playerId) return;
       this.remotePlayers.set(player.id, player);
       this.emitRemotePlayers();
+      return;
+    }
+
+    if (type === 'dart_fired') {
+      this.onDartFired?.({
+        shooterId: String(msg.shooterId ?? ''),
+        ox: Number(msg.ox) || 0,
+        oy: Number(msg.oy) || 1.6,
+        oz: Number(msg.oz) || 0,
+        vx: Number(msg.vx) || 0,
+        vy: Number(msg.vy) || 0,
+        vz: Number(msg.vz) || 0,
+        gravity: Number(msg.gravity) || 9.81,
+        drag: Number(msg.drag) || 0.2,
+        isSniper: Boolean(msg.isSniper),
+        isDouble: Boolean(msg.isDouble),
+      });
+      return;
+    }
+
+    if (type === 'chest_opened') {
+      const chestId = typeof msg.chestId === 'string' ? msg.chestId : '';
+      if (chestId) this.onChestOpened?.(chestId);
+      return;
+    }
+
+    if (type === 'pickup_taken') {
+      const pickupId = typeof msg.pickupId === 'string' ? msg.pickupId : '';
+      if (pickupId) this.onPickupTaken?.(pickupId);
+      return;
+    }
+
+    if (type === 'player_damaged') {
+      this.onPlayerDamaged?.({
+        attackerId: String(msg.attackerId ?? ''),
+        attackerName: String(msg.attackerName ?? 'Jogador'),
+        damage: Number(msg.damage) || 20,
+        newHealth: Number(msg.newHealth) || 0,
+        isHeadshot: Boolean(msg.isHeadshot),
+        killed: Boolean(msg.killed),
+      });
+      return;
+    }
+
+    if (type === 'kill_feed') {
+      const text = typeof msg.text === 'string' ? msg.text : '';
+      const accent = msg.accent === 'gold' || msg.accent === 'cyan' ? msg.accent : 'red';
+      if (text) this.onKillFeed?.(text, accent);
+      return;
+    }
+
+    if (type === 'scoreboard_update') {
+      const scoreboard = Array.isArray(msg.scoreboard)
+        ? (msg.scoreboard as MultiplayerScoreEntry[])
+        : [];
+      const teamScore = Number(msg.teamScore) || 0;
+      this.onScoreboardUpdate?.(scoreboard, teamScore);
+      return;
+    }
+
+    if (type === 'coop_entity_hit') {
+      this.onCoopEntityHit?.({
+        byId: String(msg.byId ?? ''),
+        byName: String(msg.byName ?? 'Aliado'),
+        entityKind:
+          msg.entityKind === 'balloon' || msg.entityKind === 'drone' ? msg.entityKind : 'target',
+        entityId: Number(msg.entityId) || 0,
+        points: Number(msg.points) || 0,
+      });
+      return;
+    }
+
+    if (type === 'match_winner') {
+      this.onMatchWinner?.(String(msg.winnerName ?? 'Jogador'), Number(msg.kills) || 15);
     }
   }
 
@@ -316,6 +448,42 @@ export class MultiplayerClient {
     if (!this.room || this.room.status !== 'playing') return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ type: 'player_state', ...payload }));
+  }
+
+  public sendDartFired(payload: Omit<RemoteDartPayload, 'shooterId'>) {
+    if (!this.room || this.room.status !== 'playing') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'dart_fired', ...payload }));
+  }
+
+  public sendChestOpened(chestId: string) {
+    if (!this.room || this.room.status !== 'playing') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'chest_opened', chestId }));
+  }
+
+  public sendPickupTaken(pickupId: string) {
+    if (!this.room || this.room.status !== 'playing') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'pickup_taken', pickupId }));
+  }
+
+  public sendPlayerHit(targetId: string, damage: number, isHeadshot: boolean) {
+    if (!this.room || this.room.status !== 'playing' || this.room.mode !== 'arena') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'player_hit', targetId, damage, isHeadshot }));
+  }
+
+  public sendPlayerRespawn() {
+    if (!this.room || this.room.status !== 'playing') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'player_respawn' }));
+  }
+
+  public sendCoopEntityHit(entityKind: 'target' | 'balloon' | 'drone', entityId: number, points: number) {
+    if (!this.room || this.room.status !== 'playing' || this.room.mode !== 'coop') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'coop_entity_hit', entityKind, entityId, points }));
   }
 
   public disconnect(silent = false) {
