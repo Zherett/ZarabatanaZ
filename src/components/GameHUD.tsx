@@ -282,9 +282,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       {isCountdown && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[rgba(6,10,14,0.42)] px-6 text-center">
           <div className="font-display text-xs font-extrabold tracking-[0.22em] text-amber-300 mb-2">
-            {hud.gameMode === 'time_attack'
-              ? 'MODO TEMPO · PREPARE-SE'
-              : 'MODO LIVRE · PREPARE-SE'}
+            {hud.gameMode === 'can_range'
+              ? 'MODO LATAS · ESTANDE DE SNIPER'
+              : hud.gameMode === 'time_attack'
+                ? 'MODO TEMPO · PREPARE-SE'
+                : 'MODO LIVRE · PREPARE-SE'}
           </div>
           <div className="font-display text-8xl md:text-9xl font-black text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)] leading-none tabular-nums">
             {Math.max(1, Math.ceil(hud.countdownSeconds))}
@@ -376,7 +378,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         <FullArenaMapOverlay
           onRegisterDraw={onRegisterFullMapDraw}
           areaLabel={
-            hud.gameMode === 'free_play' ? 'PÁTIO DE TIJOLOS · MODO LIVRE' : 'LABIRINTO · MODO TEMPO'
+            hud.gameMode === 'can_range'
+              ? 'ESTANDE DE TIRO · MODO LATAS'
+              : hud.gameMode === 'free_play'
+                ? 'PÁTIO DE TIJOLOS · MODO LIVRE'
+                : 'LABIRINTO · MODO TEMPO'
           }
         />
       )}
@@ -484,7 +490,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               ) : (
                 <>
                   <span>
-                    ALVOS{' '}
+                    {hud.gameMode === 'can_range' ? 'LATAS' : 'ALVOS'}{' '}
                     <strong className="text-white">
                       {hud.targetsTotal - hud.targetsRemaining}/{hud.targetsTotal}
                     </strong>
@@ -1148,7 +1154,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <RadarMinimap
             onRegisterDraw={onRegisterRadarDraw}
             initialLabel={
-              hud.gameMode === 'free_play' ? 'PÁTIO DE TIJOLOS · LIVRE' : 'LABIRINTO · MODO TEMPO'
+              hud.gameMode === 'can_range'
+                ? 'ESTANDE DE TIRO · MODO LATAS'
+                : hud.gameMode === 'free_play'
+                  ? 'PÁTIO DE TIJOLOS · LIVRE'
+                  : 'LABIRINTO · MODO TEMPO'
             }
           />
         </div>

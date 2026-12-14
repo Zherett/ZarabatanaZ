@@ -1,7 +1,7 @@
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type ArsenalWeaponId = WeaponLevel | 'karambit';
 
-export type GameMode = 'time_attack' | 'free_play';
+export type GameMode = 'time_attack' | 'free_play' | 'can_range';
 
 export type MultiplayerMode = 'coop' | 'arena';
 

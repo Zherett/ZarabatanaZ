@@ -1055,10 +1055,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         if (modeSelectOpen) {
           if (action === 'up' || action === 'left') {
             onPlayMenuNavSound(false);
-            setModeFocusIdx((prev) => (prev + 2) % 3);
+            setModeFocusIdx((prev) => (prev + 3) % 4);
           } else if (action === 'down' || action === 'right') {
             onPlayMenuNavSound(false);
-            setModeFocusIdx((prev) => (prev + 1) % 3);
+            setModeFocusIdx((prev) => (prev + 1) % 4);
           } else if (action === 'back') {
             onPlayMenuNavSound(false);
             setModeSelectOpen(false);
@@ -1070,6 +1070,9 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
             } else if (modeFocusIdx === 1) {
               setModeSelectOpen(false);
               onStart('free_play');
+            } else if (modeFocusIdx === 2) {
+              setModeSelectOpen(false);
+              onStart('can_range');
             } else {
               setModeSelectOpen(false);
             }
@@ -1340,9 +1343,11 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
   if (isMenu || isPaused) {
     const pausedRibbon =
-      hud.gameMode === 'free_play'
-        ? `MODO LIVRE • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
-        : `MODO TEMPO • ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`;
+      hud.gameMode === 'can_range'
+        ? `MODO LATAS • LATAS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`
+        : hud.gameMode === 'free_play'
+          ? `MODO LIVRE • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
+          : `MODO TEMPO • ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`;
 
     return (
       <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between select-none">
@@ -1970,9 +1975,52 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     </button>
                   </div>
 
-                  {/* BACK BUTTON */}
+                  {/* MODE 3: MODO LATAS (ESTANDE DE SNIPER) */}
                   <div className="relative flex items-center">
                     {modeFocusIdx === 2 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-cyan-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(34,211,238,0.7)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setModeFocusIdx(2)}
+                      onClick={() => {
+                        setModeSelectOpen(false);
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        onStart('can_range');
+                      }}
+                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(14,28,38,0.9)] hover:bg-[rgba(20,42,56,0.96)] border-2 border-cyan-400/90 shadow-[0_0_22px_rgba(34,211,238,0.24)] rounded-sm transition-all cursor-pointer ${
+                        modeFocusIdx === 2 ? 'ring-2 ring-cyan-300/80' : ''
+                      }`}
+                    >
+                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <Crosshair className="w-5 h-5 text-cyan-300 shrink-0" />
+                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-cyan-300 group-hover:text-cyan-200">
+                            [ MODO LATAS ]
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-cyan-400/20 border border-cyan-300/45 text-cyan-200">
+                          SNIPER · 25 LATAS
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-cyan-50/85">
+                        Estande de tiro gigante de cimento com baia de disparo e munição ilimitada!
+                        Use o Cano Sniper para derrubar todas as 25 latas empilhadas a média e longa
+                        distância no menor tempo possível.
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* BACK BUTTON */}
+                  <div className="relative flex items-center">
+                    {modeFocusIdx === 3 && (
                       <span
                         aria-hidden="true"
                         className="absolute -left-5 text-amber-400 text-lg leading-none"
@@ -1982,10 +2030,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     )}
                     <button
                       type="button"
-                      onMouseEnter={() => setModeFocusIdx(2)}
+                      onMouseEnter={() => setModeFocusIdx(3)}
                       onClick={() => setModeSelectOpen(false)}
                       className={`w-full text-left px-4 py-2.5 bg-[rgba(16,18,20,0.82)] hover:bg-[rgba(28,32,36,0.92)] border rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/85 ${
-                        modeFocusIdx === 2
+                        modeFocusIdx === 3
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/25 hover:border-white/50'
                       }`}
@@ -2837,11 +2885,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           {isVictory ? 'MISSÃO CONCLUÍDA' : 'FIM DE JOGO'}
         </div>
         <h2 className="font-display text-3xl md:text-4xl font-bold text-white">
-          {isVictory ? 'TODOS OS ALVOS DESTRUÍDOS!' : 'SEM MUNIÇÃO'}
+          {isVictory
+            ? hud.gameMode === 'can_range'
+              ? 'TODAS AS LATAS DERRUBADAS!'
+              : 'TODOS OS ALVOS DESTRUÍDOS!'
+            : 'SEM MUNIÇÃO'}
         </h2>
         <p className="mt-2 text-sm text-white/75">
           {isVictory
-            ? 'Excelente pontaria com a zarabatana de PVC! Você completou o Modo Tempo.'
+            ? hud.gameMode === 'can_range'
+              ? 'Mira de sniper impecável! Você derrubou todas as latas do estande de tiro.'
+              : 'Excelente pontaria com a zarabatana de PVC! Você completou o Modo Tempo.'
             : 'Todos os dardos de papel acabaram antes de destruir os alvos restantes.'}
         </p>
 

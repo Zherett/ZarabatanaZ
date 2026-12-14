@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAN_RANGE_RADAR_GRID } from './canRange';
 import { ProceduralTextures } from './textures';
 import { GameMode, MouthpieceLevel, ScissorsLevel, WeaponLevel } from './types';
 
@@ -59,6 +60,7 @@ export const FREE_MAZE_GRID: number[][] = [
 ];
 
 export function getGridForMode(mode: GameMode): number[][] {
+  if (mode === 'can_range') return CAN_RANGE_RADAR_GRID;
   return mode === 'free_play' ? FREE_MAZE_GRID : MAZE_GRID;
 }
 

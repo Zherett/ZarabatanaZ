@@ -9,6 +9,8 @@ export interface ProceduralTextures {
   floorBump: THREE.CanvasTexture;
   concreteFloorMap: THREE.CanvasTexture;
   concreteFloorBump: THREE.CanvasTexture;
+  concreteWallMap: THREE.CanvasTexture;
+  concreteWallBump: THREE.CanvasTexture;
   targetMap: THREE.CanvasTexture;
   pvcMap: THREE.CanvasTexture;
   tapeMap: THREE.CanvasTexture;
@@ -1017,11 +1019,140 @@ function generatePuffSprite(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Architectural poured concrete wall texture + bump with panel formwork seams & tie-rod holes (Modo Latas) */
+function generateConcreteWallTextures(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const [c, ctx] = createCanvas(size, size);
+  const [bc, bctx] = createCanvas(size, size);
+  const rand = seededRand(8419);
+
+  // Neutral raw concrete grey
+  ctx.fillStyle = '#929593';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#909090';
+  bctx.fillRect(0, 0, size, size);
+
+  // Subtle horizontal formwork board tonal bands
+  const panelsY = 4;
+  const panelsX = 2;
+  const ph = size / panelsY;
+  const pw = size / panelsX;
+
+  for (let r = 0; r < panelsY; r++) {
+    for (let col = 0; col < panelsX; col++) {
+      const shade = 136 + Math.floor(rand() * 20);
+      const warm = Math.floor(rand() * 6) - 2;
+      ctx.fillStyle = `rgb(${shade + warm}, ${shade + 1}, ${shade - 2})`;
+      ctx.fillRect(col * pw, r * ph, pw, ph);
+
+      const bVal = 138 + Math.floor(rand() * 22);
+      bctx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+      bctx.fillRect(col * pw + 2, r * ph + 2, pw - 4, ph - 4);
+    }
+  }
+
+  // Broad weathered concrete clouds & vertical rain streaks
+  for (let i = 0; i < 48; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const pr = 28 + rand() * 75;
+    const dark = rand() < 0.52;
+    const grad = ctx.createRadialGradient(px, py, pr * 0.1, px, py, pr);
+    grad.addColorStop(0, dark ? 'rgba(60, 62, 60, 0.16)' : 'rgba(220, 222, 218, 0.14)');
+    grad.addColorStop(1, 'rgba(146, 149, 147, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (let i = 0; i < 28; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size * 0.5;
+    const sh = 90 + rand() * 240;
+    const grad = ctx.createLinearGradient(sx, sy, sx, sy + sh);
+    grad.addColorStop(0, 'rgba(52, 54, 52, 0.18)');
+    grad.addColorStop(1, 'rgba(52, 54, 52, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx, sy, 2 + rand() * 6, sh);
+  }
+
+  // Fine aggregate grit
+  for (let i = 0; i < 3600; i++) {
+    const gx = rand() * size;
+    const gy = rand() * size;
+    const gSize = 1 + rand() * 2.2;
+    const dark = rand() < 0.55;
+    ctx.fillStyle = dark ? 'rgba(42, 44, 44, 0.14)' : 'rgba(235, 236, 232, 0.12)';
+    ctx.fillRect(gx, gy, gSize, gSize);
+    bctx.fillStyle = dark ? 'rgba(90, 90, 90, 0.25)' : 'rgba(195, 195, 195, 0.25)';
+    bctx.fillRect(gx, gy, gSize, gSize);
+  }
+
+  // Formwork panel seams + recessed tie-rod bolt holes
+  ctx.strokeStyle = 'rgba(44, 46, 46, 0.55)';
+  ctx.lineWidth = 2.5;
+  bctx.strokeStyle = '#383838';
+  bctx.lineWidth = 3;
+  for (let r = 0; r <= panelsY; r++) {
+    const y = r * ph;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+    bctx.beginPath();
+    bctx.moveTo(0, y);
+    bctx.lineTo(size, y);
+    bctx.stroke();
+  }
+  for (let col = 0; col <= panelsX; col++) {
+    const x = col * pw;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, size);
+    ctx.stroke();
+    bctx.beginPath();
+    bctx.moveTo(x, 0);
+    bctx.lineTo(x, size);
+    bctx.stroke();
+  }
+
+  for (let r = 0; r < panelsY; r++) {
+    for (let col = 0; col < panelsX; col++) {
+      for (const fx of [0.22, 0.78]) {
+        const hx = col * pw + pw * fx;
+        const hy = r * ph + ph * 0.5;
+        ctx.fillStyle = 'rgba(38, 40, 40, 0.65)';
+        ctx.beginPath();
+        ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(215, 218, 214, 0.32)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        bctx.fillStyle = '#242424';
+        bctx.beginPath();
+        bctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+        bctx.fill();
+      }
+    }
+  }
+
+  return {
+    map: configureTexture(c, true, maxAniso, 1, 1),
+    bump: configureTexture(bc, false, maxAniso, 1, 1),
+  };
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
   const wall = generateWallTextures(maxAnisotropy);
   const redBrick = generateRedBrickTextures(maxAnisotropy);
   const floor = generateFloorTextures(maxAnisotropy);
   const concreteFloor = generateConcreteFloorTextures(maxAnisotropy);
+  const concreteWall = generateConcreteWallTextures(maxAnisotropy);
   const targetMap = generateTargetTexture(maxAnisotropy);
   const pvcMap = generatePvcTexture(maxAnisotropy);
   const tapeMap = generateTapeTexture(maxAnisotropy);
@@ -1043,6 +1174,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     floor.bump,
     concreteFloor.map,
     concreteFloor.bump,
+    concreteWall.map,
+    concreteWall.bump,
     targetMap,
     pvcMap,
     tapeMap,
@@ -1065,6 +1198,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     floorBump: floor.bump,
     concreteFloorMap: concreteFloor.map,
     concreteFloorBump: concreteFloor.bump,
+    concreteWallMap: concreteWall.map,
+    concreteWallBump: concreteWall.bump,
     targetMap,
     pvcMap,
     tapeMap,

@@ -912,5 +912,74 @@ export class SoundEngine {
     noise.start(now);
     noise.stop(now + 0.26);
   }
+
+  /** Crisp hollow metallic tin-can "PING / TINK!" when a dart strikes a Conservas can */
+  public playCanHit(distanceMeters = 30) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitchVar = 0.92 + Math.random() * 0.16;
+    const distAtten = Math.max(0.42, 1 - distanceMeters / 220);
+
+    // Metallic inharmonic tin overtones
+    const partials = [
+      { freq: 1180 * pitchVar, gain: 0.22 * distAtten, decay: 0.22 },
+      { freq: 2140 * pitchVar, gain: 0.18 * distAtten, decay: 0.17 },
+      { freq: 3420 * pitchVar, gain: 0.11 * distAtten, decay: 0.11 },
+    ];
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(p.freq, now);
+      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.94, now + p.decay);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(p.gain, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, now + p.decay);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + p.decay + 0.02);
+    }
+
+    // Crisp transient metallic click
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(2900 * pitchVar, now);
+      hp.Q.value = 3.0;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.16 * distAtten, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      noise.connect(hp);
+      hp.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.05);
+    }
+  }
+
+  /** Subtle hollow tin bounce/clatter when a knocked can hits concrete */
+  public playCanClatter(volume = 0.5) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const v = Math.max(0.08, Math.min(1, volume));
+    const freq = (860 + Math.random() * 440);
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.85, now + 0.09);
+    g.gain.setValueAtTime(0.08 * v, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
 }
 

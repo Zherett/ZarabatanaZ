@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
+import { createCanModel } from './canModel';
+import {
+  buildCanRangeGeometry,
+  buildCanTargetSpawns,
+  CAN_RANGE_AMMO_STATION,
+  CAN_RANGE_PLAYER_SPAWN,
+  CAN_RANGE_PROPS,
+  isPointInsideCanRangeSolid,
+  resolveCanRangePlayerCollision,
+} from './canRange';
 import {
   applyHandPose,
   createStylizedCharacterAvatar,
@@ -400,6 +410,21 @@ export class GameEngine {
   private mazeGroup: THREE.Group | null = null;
   private mazeDispose: () => void = () => {};
   private targets: FloatingTarget[] = [];
+  private canTargets: Array<{
+    id: number;
+    group: THREE.Group;
+    radius: number;
+    height: number;
+    x: number;
+    y: number;
+    z: number;
+    supportSurfaceY: number;
+    rangeMeters: number;
+    state: 'standing' | 'falling_upright' | 'knocked' | 'settled';
+    vel: THREE.Vector3;
+    angVel: THREE.Vector3;
+    bounces: number;
+  }> = [];
   private balloons: RoamingBalloon[] = [];
   private drones: FlyingDrone[] = [];
   private chests: ActiveChest[] = [];
@@ -650,7 +675,7 @@ export class GameEngine {
     pmrem.dispose();
 
     // Camera
-    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.03, 190);
+    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.03, 360);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -834,6 +859,9 @@ export class GameEngine {
     grid: number[][],
     boxes: SolidPlatformBox[],
   ): { x: number; z: number } {
+    if (this.gameMode === 'can_range') {
+      return resolveCanRangePlayerCollision(x, z, radius);
+    }
     const m = resolveMazeCollision(x, z, radius, grid, playerY);
     return resolvePlatformBoxesCollision(m.x, m.z, radius, playerY, boxes);
   }
@@ -844,14 +872,19 @@ export class GameEngine {
       this.mazeDispose();
       this.mazeGroup = null;
     }
-    const built = buildMazeGeometry(this.textures, mode);
+    const built =
+      mode === 'can_range'
+        ? buildCanRangeGeometry(this.textures)
+        : buildMazeGeometry(this.textures, mode);
     this.mazeGroup = built.group;
     this.mazeDispose = built.dispose;
     this.builtArenaMode = mode;
     this.scene.add(this.mazeGroup);
 
-    // Subtle atmosphere tint matching classic mossy maze vs sunlit clean red-brick concrete yard
-    if (mode === 'free_play') {
+    // Subtle atmosphere tint matching each mode
+    if (mode === 'can_range') {
+      this.scene.fog = new THREE.FogExp2(0xcbdbe8, 0.0038);
+    } else if (mode === 'free_play') {
       this.scene.fog = new THREE.FogExp2(0xc4d5e3, 0.0135);
     } else {
       this.scene.fog = new THREE.FogExp2(0xb6cde0, 0.0175);
@@ -921,6 +954,9 @@ export class GameEngine {
     }
   }
   private clearDynamicWorld() {
+    // Detach reusable shared-resource tin cans BEFORE disposeObject3D runs!
+    this.canTargets.forEach((c) => this.worldDynamicGroup.remove(c.group));
+    this.canTargets = [];
     this.targets.forEach((t) => t.discMat.dispose());
     this.targets = [];
     this.balloons.forEach((b) => b.dispose());
@@ -1046,6 +1082,51 @@ export class GameEngine {
     this.nearbyPrompt = null;
     this.nearbyPromptTone = 'default';
     this.outOfAmmoDelay = 0;
+
+    // Dedicated MODO LATAS setup: Sniper loadout + 25 stacked/positioned 3D "Conservas Especiais" cans!
+    if (mode === 'can_range') {
+      this.playerPos.set(CAN_RANGE_PLAYER_SPAWN.x, this.eyeHeight, CAN_RANGE_PLAYER_SPAWN.z);
+      this.playerYaw = CAN_RANGE_PLAYER_SPAWN.yaw;
+      this.bagLevel = 2; // 18 reserve darts
+      this.reserveDarts = this.getReserveMax();
+      this.weaponSlots = [
+        {
+          id: `wpn-${this.dynamicIdCounter++}`,
+          level: 6, // Cano Sniper (70cm + Luneta)
+          loadedDarts: 1,
+          ammoHolder: 'quiver',
+          holderDarts: AMMO_HOLDER_SPECS.quiver.capacity,
+          mouthpieceLevel: 1,
+        },
+        null,
+      ];
+
+      const canDefs = buildCanTargetSpawns();
+      for (const def of canDefs) {
+        const built = createCanModel({ scale: def.scale });
+        built.group.position.set(def.x, def.y, def.z);
+        built.group.rotation.y = def.rotY;
+        this.worldDynamicGroup.add(built.group);
+        this.canTargets.push({
+          id: def.id,
+          group: built.group,
+          radius: built.radius,
+          height: built.height,
+          x: def.x,
+          y: def.y,
+          z: def.z,
+          supportSurfaceY: def.supportSurfaceY,
+          rangeMeters: def.rangeMeters,
+          state: 'standing',
+          vel: new THREE.Vector3(),
+          angVel: new THREE.Vector3(),
+          bounces: 0,
+        });
+      }
+
+      this.rebuildEquippedWeaponMesh();
+      return;
+    }
 
     // 1. Spawn targets (15 floating targets for Modo Tempo; 18 floating + wall-mounted targets for Modo Livre)
     const rimMat = new THREE.MeshStandardMaterial({
@@ -2911,6 +2992,18 @@ export class GameEngine {
   }
 
   private tryManualCollectOrSwap() {
+    // 0. MODO LATAS: Unlimited Ammo Station inside the shooting booth -> refills 100% of carry capacity!
+    if (this.gameMode === 'can_range') {
+      const distAmmo = Math.hypot(
+        this.playerPos.x - CAN_RANGE_AMMO_STATION.x,
+        this.playerPos.z - CAN_RANGE_AMMO_STATION.z,
+      );
+      if (distAmmo <= 2.85) {
+        this.refillAllCanRangeAmmo();
+        return;
+      }
+    }
+
     // 1. Prioritize nearest unopened supply chest within 2.7m
     let nearestChest: ActiveChest | null = null;
     let nearestChestDist = 2.7;
@@ -4266,14 +4359,17 @@ export class GameEngine {
     );
 
     // 3D Platform Support (floor = 0, wooden crafting crates, supply chests & low brick walls!)
-    const supportY = getSupportGroundY(
-      this.playerPos.x,
-      this.playerPos.z,
-      0.34,
-      this.playerY,
-      grid,
-      climbBoxes,
-    );
+    const supportY =
+      this.gameMode === 'can_range'
+        ? 0
+        : getSupportGroundY(
+            this.playerPos.x,
+            this.playerPos.z,
+            0.34,
+            this.playerY,
+            grid,
+            climbBoxes,
+          );
     if (this.isGrounded && this.playerY > supportY + 0.04) {
       // Walked or slid off an elevated crate/chest/low wall -> smoothly drop under gravity preserving momentum
       this.airVelX = this.lastHorizVelX;
@@ -4970,8 +5066,24 @@ export class GameEngine {
     const dy = _forward.y;
     const dz = _forward.z;
 
-    let bestDist = 95;
+    let bestDist = this.gameMode === 'can_range' ? 180 : 95;
     let found = false;
+
+    // 0. Check distance to standing tin cans (Modo Latas)
+    for (const c of this.canTargets) {
+      if (c.state !== 'standing' && c.state !== 'falling_upright') continue;
+      const vx = c.x - ox;
+      const vy = c.y + c.height * 0.5 - oy;
+      const vz = c.z - oz;
+      const proj = vx * dx + vy * dy + vz * dz;
+      if (proj <= 0.5 || proj >= bestDist) continue;
+      const perpSq = vx * vx + vy * vy + vz * vz - proj * proj;
+      const hitRad = Math.max(c.radius, c.height * 0.55) + 0.14;
+      if (perpSq <= hitRad * hitRad) {
+        bestDist = proj;
+        found = true;
+      }
+    }
 
     // 1. Check distance to alive targets
     for (const t of this.targets) {
@@ -5020,11 +5132,15 @@ export class GameEngine {
 
     // 3. March against walls/floor up to bestDist
     const grid = this.getCurrentGrid();
+    const isCanRange = this.gameMode === 'can_range';
     for (let d = 1.0; d < bestDist; d += 0.45) {
       const px = ox + dx * d;
       const py = oy + dy * d;
       const pz = oz + dz * d;
-      if (py <= 0.05 || isPointInsideWall(px, py, pz, grid)) {
+      if (
+        py <= 0.05 ||
+        (isCanRange ? isPointInsideCanRangeSolid(px, py, pz) : isPointInsideWall(px, py, pz, grid))
+      ) {
         return d;
       }
     }
@@ -5657,6 +5773,7 @@ export class GameEngine {
       let wallHitT = 1.01;
       const segVec = _v2.subVectors(dart.pos, prevPos);
       const segLen = segVec.length();
+      const isCanRange = this.gameMode === 'can_range';
       if (segLen > 1e-4) {
         const steps = Math.max(1, Math.ceil(segLen / 0.22));
         for (let s = 1; s <= steps; s++) {
@@ -5664,10 +5781,38 @@ export class GameEngine {
           const sx = prevPos.x + segVec.x * frac;
           const sy = prevPos.y + segVec.y * frac;
           const sz = prevPos.z + segVec.z * frac;
-          if (isPointInsideWall(sx, sy, sz, grid)) {
+          if (isCanRange ? isPointInsideCanRangeSolid(sx, sy, sz) : isPointInsideWall(sx, sy, sz, grid)) {
             wallHitT = frac;
             break;
           }
+        }
+      }
+
+      // 1-can. Check swept hit against standing 3D tin cans (Modo Latas) BEFORE wallHitT
+      if (!dart.bounced && this.canTargets.length > 0 && segLen > 1e-4) {
+        let hitCan: (typeof this.canTargets)[number] | null = null;
+        let hitCanPoint: THREE.Vector3 | null = null;
+        let bestCanT = wallHitT;
+        const segLenSq = segLen * segLen;
+        for (const c of this.canTargets) {
+          if (c.state !== 'standing' && c.state !== 'falling_upright') continue;
+          const centerY = c.y + c.height * 0.5;
+          _v3.set(c.x - prevPos.x, centerY - prevPos.y, c.z - prevPos.z);
+          const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+          if (proj > bestCanT + 0.04) continue;
+          const closest = prevPos.clone().addScaledVector(segVec, proj);
+          const horizDist = Math.hypot(closest.x - c.x, closest.z - c.z);
+          const withinY = closest.y >= c.y - 0.06 && closest.y <= c.y + c.height + 0.08;
+          if (withinY && horizDist <= c.radius + 0.09) {
+            bestCanT = proj;
+            hitCan = c;
+            hitCanPoint = closest;
+          }
+        }
+        if (hitCan && hitCanPoint) {
+          this.handleCanHit(hitCan, dart, hitCanPoint);
+          this.flyingDarts.splice(i, 1);
+          continue;
         }
       }
 
@@ -5997,6 +6142,18 @@ export class GameEngine {
     let promptTone: 'default' | 'better' | 'worse' | 'item' | 'crate' = 'default';
     const active = this.getActiveWeapon();
     const keyLbl = formatKeyCodeLabel(this.settings.interactKey);
+
+    // 0. MODO LATAS: Unlimited ammo refill crate on the booth counter
+    if (this.gameMode === 'can_range') {
+      const distAmmo = Math.hypot(
+        this.playerPos.x - CAN_RANGE_AMMO_STATION.x,
+        this.playerPos.z - CAN_RANGE_AMMO_STATION.z,
+      );
+      if (distAmmo <= 2.85) {
+        prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
+        promptTone = 'crate';
+      }
+    }
 
     // 1. Supply chests proximity
     for (const ch of this.chests) {
@@ -6352,7 +6509,206 @@ export class GameEngine {
     }
   }
 
+  /** MODO LATAS: Refills 100% of carry capacity (reserve bag + weapon holder + chamber) from the unlimited ammo station */
+  private refillAllCanRangeAmmo() {
+    const active = this.getActiveWeapon();
+    const spec = WEAPON_SPECS[active.level];
+    const holderCap =
+      active.ammoHolder !== 'none' ? AMMO_HOLDER_SPECS[active.ammoHolder].capacity : 0;
+    const maxReserve = this.getReserveMax();
+
+    const alreadyFull =
+      this.reserveDarts >= maxReserve &&
+      active.holderDarts >= holderCap &&
+      active.loadedDarts >= spec.capacity;
+
+    this.reserveDarts = maxReserve;
+    if (holderCap > 0) {
+      active.holderDarts = holderCap;
+    }
+    if (active.loadedDarts < spec.capacity) {
+      active.loadedDarts = spec.capacity;
+    }
+
+    if (this.activeSlot !== 1) {
+      this.rebuildEquippedWeaponMesh();
+    }
+
+    this.sound.playPickup('dart');
+    this.ammoPulseId += 1;
+    this.showToast(
+      alreadyFull
+        ? `Munição já está cheia! (${this.reserveDarts}/${maxReserve} na bolsa)`
+        : `Munição 100% recarregada! (${this.reserveDarts} bolsa + ${active.holderDarts} suporte)`,
+      'cyan',
+    );
+    this.emitHud();
+  }
+
+  /** MODO LATAS: Handles a dart striking a standing 3D Conservas tin can */
+  private handleCanHit(
+    can: (typeof this.canTargets)[number],
+    dart: FlyingDart,
+    hitPoint: THREE.Vector3,
+  ) {
+    this.worldDynamicGroup.remove(dart.mesh);
+
+    const distMeters = dart.originPos.distanceTo(hitPoint);
+    const isLongShot = distMeters >= 55;
+
+    can.state = 'knocked';
+    const dir = dart.vel.clone().normalize();
+    const knockSpeed = 6.5 + Math.random() * 3.0;
+    can.vel.set(
+      dir.x * knockSpeed + (Math.random() - 0.5) * 2.2,
+      3.2 + Math.random() * 2.0,
+      dir.z * knockSpeed + (Math.random() - 0.5) * 1.4,
+    );
+    can.angVel.set(
+      (Math.random() - 0.5) * 18,
+      (Math.random() - 0.5) * 12,
+      (Math.random() - 0.5) * 18,
+    );
+
+    // Check if any upper can was stacked on top of this can -> let it drop upright onto the surface below!
+    for (const other of this.canTargets) {
+      if (other.id === can.id || other.state !== 'standing') continue;
+      const horizDist = Math.hypot(other.x - can.x, other.z - can.z);
+      if (other.y >= can.y + can.height * 0.7 && horizDist <= (can.radius + other.radius) * 1.35) {
+        other.state = 'falling_upright';
+        other.vel.set(0, 0, 0);
+      }
+    }
+
+    // Metallic puff/spark particles at impact point
+    for (let k = 0; k < 6; k++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.textures.puffSprite,
+        color: k < 2 ? 0xfde68a : 0xe2e8f0,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(hitPoint);
+      sprite.scale.setScalar(0.11);
+      this.worldDynamicGroup.add(sprite);
+      this.particles.push({
+        sprite,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 3.6,
+          1.2 + Math.random() * 2.2,
+          (Math.random() - 0.5) * 3.6,
+        ),
+        life: 0,
+        maxLife: 0.36,
+        startScale: 0.1,
+        endScale: 0.28,
+        gravity: 6.5,
+      });
+    }
+
+    this.shotsHit += 1;
+    this.targetsDestroyedCount += 1;
+    const distMult = THREE.MathUtils.clamp(distMeters / 30, 0.8, 3.8);
+    const pts = Math.round(100 * distMult);
+    this.score += pts;
+    if (isLongShot) {
+      this.bullseyes += 1;
+    }
+
+    this.hitMarker = isLongShot ? 'bullseye' : 'hit';
+    this.hitMarkerTimer = 0.22;
+    this.sound.playCanHit(distMeters);
+    this.showToast(
+      `Lata derrubada! (${distMeters.toFixed(0)}m · +${pts} pts)`,
+      isLongShot ? 'gold' : 'default',
+    );
+
+    this.checkVictoryCondition();
+    this.emitHud();
+    this.emitRadar();
+  }
+
+  /** MODO LATAS: Simulates gravity drop for unsupported stacked cans and tumbling physics for knocked cans */
+  private updateCanTargets(dt: number) {
+    if (this.canTargets.length === 0) return;
+
+    for (const c of this.canTargets) {
+      if (c.state === 'falling_upright') {
+        c.vel.y -= 18.0 * dt;
+        c.y += c.vel.y * dt;
+        // Find highest support below this can (either its supportSurfaceY or another standing can underneath)
+        let floorY = c.supportSurfaceY;
+        for (const other of this.canTargets) {
+          if (other.id === c.id || other.state !== 'standing') continue;
+          const hd = Math.hypot(other.x - c.x, other.z - c.z);
+          if (hd <= (c.radius + other.radius) * 1.15 && other.y + other.height <= c.y + 0.12) {
+            floorY = Math.max(floorY, other.y + other.height);
+          }
+        }
+        if (c.y <= floorY) {
+          c.y = floorY;
+          c.vel.set(0, 0, 0);
+          c.state = 'standing';
+          this.sound.playCanClatter(0.45);
+        }
+        c.group.position.set(c.x, c.y, c.z);
+      } else if (c.state === 'knocked') {
+        c.vel.y -= 17.5 * dt;
+        c.x += c.vel.x * dt;
+        c.y += c.vel.y * dt;
+        c.z += c.vel.z * dt;
+
+        c.group.rotation.x += c.angVel.x * dt;
+        c.group.rotation.y += c.angVel.y * dt;
+        c.group.rotation.z += c.angVel.z * dt;
+
+        // Determine floor/prop height under tumbling can
+        let groundY = c.radius * 0.85;
+        for (const p of CAN_RANGE_PROPS) {
+          if (c.x >= p.minX && c.x <= p.maxX && c.z >= p.minZ && c.z <= p.maxZ && c.y >= p.maxY - 0.25) {
+            groundY = Math.max(groundY, p.maxY + c.radius * 0.85);
+          }
+        }
+
+        if (c.y <= groundY) {
+          c.y = groundY;
+          if (Math.abs(c.vel.y) > 1.4 && c.bounces < 4) {
+            c.vel.y = -c.vel.y * 0.36;
+            c.vel.x *= 0.68;
+            c.vel.z *= 0.68;
+            c.angVel.multiplyScalar(0.62);
+            c.bounces += 1;
+            this.sound.playCanClatter(Math.min(0.85, Math.abs(c.vel.y) / 6));
+          } else {
+            c.vel.set(0, 0, 0);
+            c.angVel.set(0, 0, 0);
+            c.state = 'settled';
+          }
+        }
+
+        c.group.position.set(c.x, c.y, c.z);
+      }
+    }
+  }
+
   private checkVictoryCondition() {
+    if (this.gameMode === 'can_range') {
+      const remaining = this.canTargets.filter(
+        (c) => c.state === 'standing' || c.state === 'falling_upright',
+      ).length;
+      if (this.canTargets.length > 0 && remaining === 0 && this.phase === 'playing') {
+        this.phase = 'victory';
+        this.wasPointerLocked = false;
+        if (document.pointerLockElement === this.renderer.domElement) {
+          document.exitPointerLock?.();
+        }
+        this.sound.playPickup('weapon');
+        this.emitHud();
+      }
+      return;
+    }
     if (this.gameMode !== 'time_attack') return;
     const alive = this.targets.filter((t) => t.state !== 'destroyed').length;
     if (alive === 0 && this.phase === 'playing') {
@@ -6367,7 +6723,7 @@ export class GameEngine {
   }
 
   private checkOutOfAmmo(dt: number) {
-    if (this.phase !== 'playing' || this.gameMode === 'free_play') return;
+    if (this.phase !== 'playing' || this.gameMode === 'free_play' || this.gameMode === 'can_range') return;
     const targetsLeft = this.targets.filter((t) => t.state !== 'destroyed').length;
     if (targetsLeft === 0) return;
 
@@ -6416,7 +6772,10 @@ export class GameEngine {
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
     const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
-    const targetsRemaining = this.targets.filter((t) => t.state !== 'destroyed').length;
+    const targetsRemaining =
+      this.gameMode === 'can_range'
+        ? this.canTargets.filter((c) => c.state === 'standing' || c.state === 'falling_upright').length
+        : this.targets.filter((t) => t.state !== 'destroyed').length;
     const recoverableDartsCount = this.collectibleDrops.filter((d) => !d.collected).length;
 
     const slotsCopy: [WeaponSlotItem, WeaponSlotItem | null] = [
@@ -6496,7 +6855,7 @@ export class GameEngine {
       settings: { ...this.settings },
       score: this.score,
       targetsRemaining,
-      targetsTotal: this.targets.length,
+      targetsTotal: this.gameMode === 'can_range' ? this.canTargets.length : this.targets.length,
       targetsDestroyedCount: this.targetsDestroyedCount,
       shotsFired: this.shotsFired,
       shotsHit: this.shotsHit,
@@ -6522,7 +6881,14 @@ export class GameEngine {
   private emitRadar() {
     const blips: RadarBlip[] = [];
 
-    if (this.gameMode === 'free_play') {
+    if (this.gameMode === 'can_range') {
+      for (const c of this.canTargets) {
+        if (c.state === 'standing' || c.state === 'falling_upright') {
+          blips.push({ x: c.x, z: c.z, type: 'target' });
+        }
+      }
+      blips.push({ x: CAN_RANGE_AMMO_STATION.x, z: CAN_RANGE_AMMO_STATION.z, type: 'ammo' });
+    } else if (this.gameMode === 'free_play') {
       // Modo Livre: targets are HIDDEN from minimap! Only crafting crates are marked!
       for (const c of CRATE_WORKBENCHES) {
         blips.push({ x: c.x, z: c.z, type: 'crate' });
@@ -6551,7 +6917,11 @@ export class GameEngine {
       grid: this.getCurrentGrid(),
       blips,
       areaLabel:
-        this.gameMode === 'free_play' ? 'PÁTIO DE TIJOLOS · LIVRE' : 'LABIRINTO · MODO TEMPO',
+        this.gameMode === 'can_range'
+          ? 'ESTANDE DE TIRO · MODO LATAS'
+          : this.gameMode === 'free_play'
+            ? 'PÁTIO DE TIJOLOS · LIVRE'
+            : 'LABIRINTO · MODO TEMPO',
     };
     if (this.radarDrawCallback) {
       this.radarDrawCallback(snapshot);
@@ -6654,6 +7024,7 @@ export class GameEngine {
       this.tickBoostTimers(dt);
       this.updateCraftingState(dt);
       this.updateTargets(dt, this.elapsedSeconds);
+      this.updateCanTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
       this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
@@ -6679,6 +7050,7 @@ export class GameEngine {
       const moveSpeedNorm = this.updatePlayerMovement(dt);
       this.updateWeaponStateMachine(dt, moveSpeedNorm);
       this.updateTargets(dt, this.elapsedSeconds);
+      this.updateCanTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
       this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
