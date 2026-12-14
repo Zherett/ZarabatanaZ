@@ -6558,16 +6558,16 @@ export class GameEngine {
 
     can.state = 'knocked';
     const dir = dart.vel.clone().normalize();
-    const knockSpeed = 6.5 + Math.random() * 3.0;
+    const knockSpeed = 8.0 + Math.random() * 3.2;
     can.vel.set(
-      dir.x * knockSpeed + (Math.random() - 0.5) * 2.2,
-      3.2 + Math.random() * 2.0,
+      dir.x * knockSpeed + (Math.random() - 0.5) * 2.4,
+      3.6 + Math.random() * 1.8,
       dir.z * knockSpeed + (Math.random() - 0.5) * 1.4,
     );
     can.angVel.set(
-      (Math.random() - 0.5) * 18,
-      (Math.random() - 0.5) * 12,
-      (Math.random() - 0.5) * 18,
+      (Math.random() - 0.5) * 16,
+      (Math.random() - 0.5) * 10,
+      (Math.random() - 0.5) * 16,
     );
 
     // Check if any upper can was stacked on top of this can -> let it drop upright onto the surface below!
@@ -6655,36 +6655,75 @@ export class GameEngine {
         }
         c.group.position.set(c.x, c.y, c.z);
       } else if (c.state === 'knocked') {
-        c.vel.y -= 17.5 * dt;
+        const prevY = c.y;
+        c.vel.y -= 18.5 * dt;
         c.x += c.vel.x * dt;
         c.y += c.vel.y * dt;
         c.z += c.vel.z * dt;
+
+        // Keep knocked cans inside the concrete perimeter walls
+        if (c.x < 0.7) {
+          c.x = 0.7;
+          c.vel.x = Math.abs(c.vel.x) * 0.5;
+        } else if (c.x > 53.3) {
+          c.x = 53.3;
+          c.vel.x = -Math.abs(c.vel.x) * 0.5;
+        }
+        if (c.z < 1.0) {
+          c.z = 1.0;
+          c.vel.z = Math.abs(c.vel.z) * 0.5;
+        } else if (c.z > 135.0) {
+          c.z = 135.0;
+          c.vel.z = -Math.abs(c.vel.z) * 0.5;
+        }
 
         c.group.rotation.x += c.angVel.x * dt;
         c.group.rotation.y += c.angVel.y * dt;
         c.group.rotation.z += c.angVel.z * dt;
 
-        // Determine floor/prop height under tumbling can
-        let groundY = c.radius * 0.85;
+        // Determine highest supporting surface directly underneath the can (only if coming from above!)
+        let surfaceY = 0;
         for (const p of CAN_RANGE_PROPS) {
-          if (c.x >= p.minX && c.x <= p.maxX && c.z >= p.minZ && c.z <= p.maxZ && c.y >= p.maxY - 0.25) {
-            groundY = Math.max(groundY, p.maxY + c.radius * 0.85);
+          if (
+            c.x >= p.minX &&
+            c.x <= p.maxX &&
+            c.z >= p.minZ &&
+            c.z <= p.maxZ &&
+            prevY >= p.maxY - 0.05
+          ) {
+            surfaceY = Math.max(surfaceY, p.maxY);
           }
         }
 
-        if (c.y <= groundY) {
-          c.y = groundY;
-          if (Math.abs(c.vel.y) > 1.4 && c.bounces < 4) {
-            c.vel.y = -c.vel.y * 0.36;
-            c.vel.x *= 0.68;
-            c.vel.z *= 0.68;
-            c.angVel.multiplyScalar(0.62);
+        const restY = surfaceY + c.radius * 0.5;
+        // ONLY collide/bounce when moving DOWNWARD (never interrupt the initial upward launch!)
+        if (c.vel.y <= 0 && c.y <= restY) {
+          c.y = restY;
+          if (Math.abs(c.vel.y) > 1.6 && c.bounces < 4) {
+            c.vel.y = Math.abs(c.vel.y) * 0.34;
+            c.vel.x *= 0.65;
+            c.vel.z *= 0.65;
+            c.angVel.multiplyScalar(0.6);
             c.bounces += 1;
-            this.sound.playCanClatter(Math.min(0.85, Math.abs(c.vel.y) / 6));
+            this.sound.playCanClatter(Math.min(0.85, Math.abs(c.vel.y) / 5));
           } else {
-            c.vel.set(0, 0, 0);
-            c.angVel.set(0, 0, 0);
-            c.state = 'settled';
+            // Slide with ground friction until horizontal momentum dies out (allows rolling off crate edges!)
+            c.vel.y = 0;
+            const drag = Math.max(0, 1 - 6.0 * dt);
+            c.vel.x *= drag;
+            c.vel.z *= drag;
+            c.angVel.multiplyScalar(drag);
+
+            const horizSpeed = Math.hypot(c.vel.x, c.vel.z);
+            if (horizSpeed < 0.25) {
+              c.vel.set(0, 0, 0);
+              c.angVel.set(0, 0, 0);
+              // Rest naturally lying on its side flush on the surface
+              c.group.rotation.x = Math.PI / 2;
+              c.group.rotation.z = 0;
+              c.y = surfaceY + c.radius;
+              c.state = 'settled';
+            }
           }
         }
 

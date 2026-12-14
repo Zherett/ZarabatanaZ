@@ -154,9 +154,10 @@ function getSharedCanResources(): SharedCanResources {
     metalness: 0.06,
   });
 
-  // Load the high-resolution "Conservas Especiais" cylindrical wrap texture
+  // Load the high-resolution "Conservas Especiais" cylindrical wrap texture (respecting Vite base path!)
   const loader = new THREE.TextureLoader();
-  const labelTexture = loader.load('/assets/can-label.jpg', (tex) => {
+  const labelUrl = `${import.meta.env.BASE_URL}assets/can-label.jpg`;
+  const labelTexture = loader.load(labelUrl, (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
