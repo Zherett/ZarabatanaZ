@@ -111,6 +111,7 @@ import {
   createItemShowcaseMesh,
   createLootChestMesh,
   createMenuCrateDiorama,
+  createMouthpieceMesh,
   createPaperDartMesh,
   createPickupDisplay,
   createWeaponMaterials,
@@ -539,6 +540,19 @@ export class GameEngine {
   private playerHealth = 100;
   private readonly playerMaxHealth = 100;
   private damageFlash = 0;
+  // Lightweight first-person attachment equip animation (Quiver/Drum snap+sparks & Mouthpiece screw-on)
+  private attachAnimKind: 'none' | 'quiver' | 'drum' | 'mouthpiece' = 'none';
+  private attachAnimTimer = 0;
+  private attachAnimDuration = 0.54;
+  private attachAnimSwapped = false;
+  private attachAnimSoundPlayed = false;
+  private attachAnimPropMesh: THREE.Group | null = null;
+  private attachAnimSparks: Array<{
+    sprite: THREE.Sprite;
+    vel: THREE.Vector3;
+    life: number;
+    maxLife: number;
+  }> = [];
   private hiddenSlideTuning: HiddenSlideTuning = loadHiddenSlideTuning();
   private slideCooldown = 0;
   private slideProgress = 0; // 0..1 smooth blend for crouch, tilt, hands & test leg sprite
@@ -1174,6 +1188,7 @@ export class GameEngine {
     this.karambitDrawSpinTimer = 0;
     this.inspectTimer = 0;
     this.inspectTapSoundPlayed = false;
+    this.clearAttachAnimation(false);
     this.bagLevel = 0;
     this.scissorsLevel = 0;
     this.craftingRig.setScissorsLevel(0);
@@ -1487,7 +1502,8 @@ export class GameEngine {
     const pickupDefs =
       mode === 'robot_invasion'
         ? PICKUP_SPAWNS_FREE.filter((p) => {
-            // In Invasão Robótica: NO 2-shot (Lv.5) or 5-shot (Lv.7) weapons on floor; ONLY Lv.1 scissors on floor!
+            // In Invasão Robótica: 0% floor ammo; NO 2-shot (Lv.5) or 5-shot (Lv.7) weapons on floor; ONLY Lv.1 scissors on floor!
+            if (p.kind === 'ammo') return false;
             if (p.kind === 'weapon' && (p.weaponLevel === 5 || p.weaponLevel === 7)) return false;
             if (p.kind === 'scissors' && (p.scissorsLevel ?? 1) > 1) return false;
             return true;
@@ -2266,6 +2282,9 @@ export class GameEngine {
     if (slot === this.pendingSwapSlot) return;
     if (slot === 3 && !this.weaponSlots[1]) return;
 
+    if (this.posture === 'attaching') {
+      this.clearAttachAnimation(true);
+    }
     if (
       this.posture === 'reloading' ||
       this.posture === 'refilling_holder' ||
@@ -2376,6 +2395,7 @@ export class GameEngine {
     this.posture = 'inspecting';
     this.inspectTimer = 0;
     this.inspectTapSoundPlayed = false;
+    this.clearAttachAnimation(false);
 
     if (this.activeSlot === 1) {
       this.inspectDuration = 1.55;
@@ -3536,7 +3556,7 @@ export class GameEngine {
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
-    const dropOffset = chest.y > 0.2 ? Math.min(2.25, Math.max(1.85, len - 0.55)) : 0.85;
+    const dropOffset = chest.y > 0.2 ? Math.min(2.25, Math.max(1.85, len - 0.55)) : 1.35;
     const resolvedDrop = resolveMazeCollision(
       chest.x + dx * dropOffset,
       chest.z + dz * dropOffset,
@@ -3549,12 +3569,13 @@ export class GameEngine {
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
+    const ammoThreshold = this.gameMode === 'robot_invasion' ? 0.44 : 0.48;
     if (this.hasHealthMechanic() && roll < 0.05) {
       // Exclusive Red Health Pack (+20 HP) drop from Supply Chest (5% chance in Invasão Robótica!)
       this.spawnHealthPackPickup(dropX, dropZ, chest.x, chest.z);
       this.showToast('Baú aberto! Buff de Vida (+20 HP) encontrado!', 'red');
     } else if (roll < 0.26) {
-      // Loot Type 0 (26%): Temporary Boost (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
+      // Loot Type 0: Temporary Boost (Stamina, Combat Agility, or Craft)
       const chosen = this.pickRandomBoostKind();
       this.grantBoost(chosen);
       const bSpec = BOOST_SPECS[chosen];
@@ -3577,8 +3598,8 @@ export class GameEngine {
         `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
       );
-    } else if (roll < 0.48) {
-      // Loot Type B (14%): Ammo bundle (+3 or +4 darts)
+    } else if (roll < ammoThreshold) {
+      // Loot Type B (10% in Invasão Robótica / 18% at Lv.3 bag; 14%/22% in other modes): Ammo bundle (+3 or +4 darts)
       const amount = 3 + Math.floor(Math.random() * 2);
       const res = this.addDartsToPlayer(amount);
       if (res.added > 0) {
@@ -3949,8 +3970,12 @@ export class GameEngine {
         p.group.visible = false;
       }
 
-      this.rebuildEquippedWeaponMesh();
-      this.sound.playPickup('quiver');
+      if (this.activeSlot !== 1) {
+        this.startAttachmentAnimation(targetHolder);
+      } else {
+        this.rebuildEquippedWeaponMesh();
+        this.sound.playAttachmentSnap();
+      }
       this.showToast(
         `${targetSpec.name} equipado em ${WEAPON_SPECS[active.level].shortName}! (${active.holderDarts}/${targetSpec.capacity} dardos)`,
         'gold',
@@ -4087,8 +4112,12 @@ export class GameEngine {
         p.group.visible = false;
       }
 
-      this.rebuildEquippedWeaponMesh();
-      this.sound.playPickup('quiver');
+      if (this.activeSlot !== 1) {
+        this.startAttachmentAnimation('mouthpiece', newBocal);
+      } else {
+        this.rebuildEquippedWeaponMesh();
+        this.sound.playMouthpieceScrew();
+      }
       const spec = MOUTHPIECE_SPECS[newBocal];
       this.showToast(`${spec.shortName} equipado em ${WEAPON_SPECS[active.level].shortName}!`, 'gold');
     }
@@ -5284,6 +5313,104 @@ export class GameEngine {
           this.emitHud();
         }
       }
+    } else if (this.posture === 'attaching') {
+      this.reloadDartMesh.visible = false;
+      this.attachAnimTimer += dt;
+      const p = Math.min(1, this.attachAnimTimer / Math.max(0.1, this.attachAnimDuration));
+
+      if (this.attachAnimKind === 'quiver' || this.attachAnimKind === 'drum') {
+        const snapT = 0.58;
+        if (p < snapT) {
+          // Left hand swiftly lifts quiver/drum from lower-left and snaps it onto the barrel side!
+          const u = p / snapT;
+          const ease = u * u * (3 - 2 * u);
+          const lx = THREE.MathUtils.lerp(-0.24, -0.052, ease);
+          const ly = THREE.MathUtils.lerp(-0.22, -0.008, ease);
+          const lz = THREE.MathUtils.lerp(-0.08, -0.19, ease);
+          if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.position.set(lx, ly, lz);
+            this.attachAnimPropMesh.rotation.set(
+              THREE.MathUtils.lerp(0.45, 0, ease),
+              THREE.MathUtils.lerp(-0.35, 0, ease),
+              THREE.MathUtils.lerp(0.28, 0, ease),
+            );
+          }
+          _reloadHandPos.set(lx - 0.015, ly - 0.015, lz + 0.02);
+          _reloadHandRot.set(0.22, 0.35, 0.65);
+          this.hands.applyLeftHandTarget(Math.min(1, ease * 1.35), _reloadHandPos, _reloadHandRot);
+        } else {
+          if (!this.attachAnimSwapped) {
+            this.attachAnimSwapped = true;
+            if (this.attachAnimPropMesh) {
+              this.weaponPivot.remove(this.attachAnimPropMesh);
+              this.attachAnimPropMesh = null;
+            }
+            this.rebuildEquippedWeaponMesh();
+            this.sound.playAttachmentSnap();
+            this.recoilKick = Math.min(1, this.recoilKick + 0.24);
+            this.spawnAttachmentSparks(new THREE.Vector3(-0.042, 0.0, -0.19));
+          }
+          const backU = (p - snapT) / (1 - snapT);
+          const easeBack = 1 - backU * backU * (3 - 2 * backU);
+          _reloadHandPos.set(-0.065, -0.015, -0.17);
+          _reloadHandRot.set(0.18, 0.28, 0.55);
+          this.hands.applyLeftHandTarget(easeBack, _reloadHandPos, _reloadHandRot);
+        }
+      } else if (this.attachAnimKind === 'mouthpiece') {
+        // Left hand stays on the weapon in its exact current grip (leftSupportT = 0)!
+        // Right hand brings the mouthpiece to the rear tip and twists/screws it onto the barrel!
+        const approachT = 0.24;
+        const lockT = 0.76;
+        if (p < approachT) {
+          const u = p / approachT;
+          const ease = u * u * (3 - 2 * u);
+          const mx = THREE.MathUtils.lerp(0.13, 0.0, ease);
+          const my = THREE.MathUtils.lerp(-0.14, 0.0, ease);
+          const mz = THREE.MathUtils.lerp(0.12, 0.068, ease);
+          if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.position.set(mx, my, mz);
+            this.attachAnimPropMesh.rotation.set(0, 0, 0);
+          }
+          _reloadHandPos.set(mx + 0.025, my - 0.015, mz + 0.025);
+          _reloadHandRot.set(0.28, -0.45, 0.35);
+          this.hands.applyReloadPose(0, ease, _reloadHandPos, _reloadHandRot);
+        } else if (p < lockT) {
+          if (!this.attachAnimSoundPlayed) {
+            this.attachAnimSoundPlayed = true;
+            this.sound.playMouthpieceScrew();
+          }
+          const screwU = (p - approachT) / (lockT - approachT);
+          const mz = THREE.MathUtils.lerp(0.068, 0.01, screwU);
+          const twistAngle = screwU * Math.PI * 3.5;
+          const handWristTwist = Math.sin(screwU * Math.PI * 4) * 0.52;
+          if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.position.set(0, 0, mz);
+            this.attachAnimPropMesh.rotation.set(0, 0, twistAngle);
+          }
+          _reloadHandPos.set(0.024, -0.012, mz + 0.024);
+          _reloadHandRot.set(0.26, -0.48, 0.35 + handWristTwist);
+          this.hands.applyReloadPose(0, 1, _reloadHandPos, _reloadHandRot);
+        } else {
+          if (!this.attachAnimSwapped) {
+            this.attachAnimSwapped = true;
+            if (this.attachAnimPropMesh) {
+              this.weaponPivot.remove(this.attachAnimPropMesh);
+              this.attachAnimPropMesh = null;
+            }
+            this.rebuildEquippedWeaponMesh();
+            this.recoilKick = Math.min(1, this.recoilKick + 0.12);
+          }
+          const retU = (p - lockT) / (1 - lockT);
+          const easeRet = 1 - retU * retU * (3 - 2 * retU);
+          _reloadHandPos.set(0.024, -0.012, 0.035);
+          _reloadHandRot.set(0.26, -0.48, 0.35);
+          this.hands.applyReloadPose(0, easeRet, _reloadHandPos, _reloadHandRot);
+        }
+      }
+
+      if (p >= 1) {
+        this.clearAttachAnimation(true);
+      }
     } else if (this.posture === 'inspecting') {
       this.reloadDartMesh.visible = false;
       this.inspectTimer += dt;
@@ -5381,6 +5508,25 @@ export class GameEngine {
       rx = THREE.MathUtils.lerp(rx, 0.16, holderRefillEase);
       ry = THREE.MathUtils.lerp(ry, 0.62, holderRefillEase);
       rz = THREE.MathUtils.lerp(rz, -0.26, holderRefillEase);
+    } else if (this.posture === 'attaching') {
+      const p = Math.min(1, this.attachAnimTimer / Math.max(0.1, this.attachAnimDuration));
+      const inOut = p < 0.18 ? p / 0.18 : p > 0.82 ? (1 - p) / 0.18 : 1;
+      const ease = inOut * inOut * (3 - 2 * inOut);
+      if (this.attachAnimKind === 'mouthpiece') {
+        px = THREE.MathUtils.lerp(px, 0.03, ease);
+        py = THREE.MathUtils.lerp(py, -0.145, ease);
+        pz = THREE.MathUtils.lerp(pz, -0.34, ease);
+        rx = THREE.MathUtils.lerp(rx, 0.16, ease);
+        ry = THREE.MathUtils.lerp(ry, 0.62, ease);
+        rz = THREE.MathUtils.lerp(rz, -0.16, ease);
+      } else {
+        px = THREE.MathUtils.lerp(px, 0.11, ease);
+        py = THREE.MathUtils.lerp(py, -0.155, ease);
+        pz = THREE.MathUtils.lerp(pz, -0.28, ease);
+        rx = THREE.MathUtils.lerp(rx, 0.12, ease);
+        ry = THREE.MathUtils.lerp(ry, 0.52, ease);
+        rz = THREE.MathUtils.lerp(rz, -0.22, ease);
+      }
     } else if (this.posture === 'inspecting') {
       const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
       const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
@@ -6539,6 +6685,7 @@ export class GameEngine {
     );
 
     let bonusLabel = '';
+    const balloonAmmoCutoff = this.gameMode === 'robot_invasion' ? 0.67 : 0.72;
     if (bonusRoll < 0.28) {
       this.spawnDynamicPickup('paper_strip', bonusSpot.x, bonusSpot.z, {
         stripAmount: 2,
@@ -6554,7 +6701,7 @@ export class GameEngine {
         popFromZ: balloon.z,
       });
       bonusLabel = '+1 Folha';
-    } else if (bonusRoll < 0.72) {
+    } else if (bonusRoll < balloonAmmoCutoff) {
       this.spawnDynamicPickup('ammo', bonusSpot.x, bonusSpot.z, {
         ammoAmount: 2,
         label: 'DARDOS EXTRAS (+2)',
@@ -8020,6 +8167,15 @@ export class GameEngine {
       const s = spotAt(slot);
       this.spawnRobotAmmoBox15(s.x, s.z, rx, rz);
     };
+    const dropNormalAmmo = (slot: number, amount = 4) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('ammo', s.x, s.z, {
+        ammoAmount: amount,
+        label: `DARDOS (+${amount})`,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
     const dropHealth = (slot: number) => {
       const s = spotAt(slot);
       this.spawnHealthPackPickup(s.x, s.z, rx, rz);
@@ -8085,20 +8241,20 @@ export class GameEngine {
         dropSheets(2, 4);
         return 'Caixa +15 Balas · 6 Tiras · 4 Folhas';
       case 2:
-        dropAmmoBox(0);
+        dropNormalAmmo(0, 4);
         dropHealth(1);
         dropStrips(2, 6);
-        return 'Caixa +15 Balas · Buff Vida · 6 Tiras';
+        return '+4 Balas · Buff Vida · 6 Tiras';
       case 3:
         dropScissors(0, 2);
-        dropAmmoBox(1);
+        dropNormalAmmo(1, 4);
         dropMouthpiece3(2);
-        return 'Tesoura Nv.2 · Caixa +15 Balas · Bocal Nv.3';
+        return 'Tesoura Nv.2 · +4 Balas · Bocal Nv.3';
       case 4:
-        dropAmmoBox(0);
+        dropNormalAmmo(0, 4);
         dropHealth(1);
         dropDrum(2);
-        return 'Caixa +15 Balas · Buff Vida · Tambor +6';
+        return '+4 Balas · Buff Vida · Tambor +6';
       case 5:
         dropHealth(0);
         dropStrips(1, 10);
@@ -8110,10 +8266,10 @@ export class GameEngine {
         dropMouthpiece3(2);
         return 'Tesoura Nv.3 · Caixa +15 Balas · Bocal Nv.3';
       case 7:
-        dropAmmoBox(0);
+        dropNormalAmmo(0, 4);
         dropHealth(1);
         dropDrum(2);
-        return 'Caixa +15 Balas · Buff Vida · Tambor +6';
+        return '+4 Balas · Buff Vida · Tambor +6';
       case 8:
         dropHealth(0);
         dropSheets(1, 5);
@@ -8123,8 +8279,101 @@ export class GameEngine {
       default:
         dropWeapon(0, 7);
         dropWeapon(1, 5);
-        dropAmmoBox(2);
-        return 'Arma 5 Tiros · Arma 2 Tiros · Caixa +15 Balas';
+        dropNormalAmmo(2, 4);
+        return 'Arma 5 Tiros · Arma 2 Tiros · +4 Balas';
+    }
+  }
+
+  /** Starts a snappy, lightweight first-person equip animation for Quiver (+3), Drum (+6), or Mouthpiece (Bocal) */
+  private startAttachmentAnimation(
+    kind: 'quiver' | 'drum' | 'mouthpiece',
+    mouthpieceLevel?: Exclude<MouthpieceLevel, 0>,
+  ) {
+    this.clearAttachAnimation(false);
+    this.posture = 'attaching';
+    this.attachAnimKind = kind;
+    this.attachAnimTimer = 0;
+    this.attachAnimDuration = kind === 'mouthpiece' ? 0.62 : 0.54;
+    this.attachAnimSwapped = false;
+    this.attachAnimSoundPlayed = false;
+
+    const prop =
+      kind === 'mouthpiece'
+        ? createMouthpieceMesh(mouthpieceLevel ?? 1, false, this.weaponMats)
+        : createItemShowcaseMesh(kind, this.weaponMats);
+    if (kind !== 'mouthpiece') {
+      prop.scale.setScalar(0.5);
+    }
+    prop.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.castShadow = false;
+    });
+    this.attachAnimPropMesh = prop;
+    this.weaponPivot.add(prop);
+  }
+
+  private clearAttachAnimation(ensureWeaponRebuilt: boolean) {
+    if (this.attachAnimPropMesh) {
+      this.weaponPivot.remove(this.attachAnimPropMesh);
+      this.attachAnimPropMesh = null;
+    }
+    if (ensureWeaponRebuilt && !this.attachAnimSwapped && this.attachAnimKind !== 'none') {
+      this.rebuildEquippedWeaponMesh();
+    }
+    if (this.posture === 'attaching') {
+      this.posture = 'idle';
+      this.hands.resetToRestPose();
+    }
+    this.attachAnimKind = 'none';
+    this.attachAnimTimer = 0;
+    this.attachAnimSwapped = false;
+    this.attachAnimSoundPlayed = false;
+  }
+
+  /** Lightweight 7-spark burst right along the barrel/attachment seam in weaponPivot local space */
+  private spawnAttachmentSparks(origin: THREE.Vector3) {
+    const colors = [0xfffbeb, 0xfde047, 0xf59e0b, 0x38bdf8];
+    for (let i = 0; i < 7; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.textures.puffSprite,
+        color: colors[i % colors.length],
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(origin);
+      sprite.scale.setScalar(0.022);
+      this.weaponPivot.add(sprite);
+      const ang = (i / 7) * Math.PI * 2 + Math.random() * 0.5;
+      this.attachAnimSparks.push({
+        sprite,
+        vel: new THREE.Vector3(
+          Math.cos(ang) * (0.28 + Math.random() * 0.25) - 0.08,
+          Math.sin(ang) * (0.28 + Math.random() * 0.25) + 0.08,
+          (Math.random() - 0.5) * 0.24,
+        ),
+        life: 0,
+        maxLife: 0.22 + Math.random() * 0.08,
+      });
+    }
+  }
+
+  private updateAttachSparks(dt: number) {
+    if (this.attachAnimSparks.length === 0) return;
+    for (let i = this.attachAnimSparks.length - 1; i >= 0; i--) {
+      const s = this.attachAnimSparks[i];
+      s.life += dt;
+      if (s.life >= s.maxLife) {
+        this.weaponPivot.remove(s.sprite);
+        (s.sprite.material as THREE.SpriteMaterial).dispose();
+        this.attachAnimSparks.splice(i, 1);
+        continue;
+      }
+      s.vel.y -= 1.4 * dt;
+      s.sprite.position.addScaledVector(s.vel, dt);
+      const u = s.life / s.maxLife;
+      (s.sprite.material as THREE.SpriteMaterial).opacity = 1 - u;
+      s.sprite.scale.setScalar(0.024 * (1 - u * 0.7));
     }
   }
 
@@ -8549,6 +8798,7 @@ export class GameEngine {
 
       const moveSpeedNorm = this.mpRespawnTimer > 0 ? 0 : this.updatePlayerMovement(dt);
       this.updateWeaponStateMachine(dt, moveSpeedNorm);
+      this.updateAttachSparks(dt);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateCanTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);

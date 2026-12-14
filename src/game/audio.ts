@@ -1121,5 +1121,103 @@ export class SoundEngine {
       osc.stop(t0 + 0.3);
     }
   }
+
+  /** Fast tactile snap-click + subtle spark crackle when attaching a Quiver (+3) or Drum (+6) */
+  public playAttachmentSnap() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Mechanical snap click
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(1650, now + 0.032);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.085);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+
+    // High crisp spark sizzle burst
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3400, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.18, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      noise.connect(hp);
+      hp.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.12);
+    }
+  }
+
+  /** Realistic threaded PVC twist/screw sound when screwing a Mouthpiece (Bocal) onto the pipe */
+  public playMouthpieceScrew() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Two rhythmic threaded twists + final snug lock-in click
+    const twists = [
+      { t: 0.02, dur: 0.16, f0: 680, f1: 1120 },
+      { t: 0.21, dur: 0.16, f0: 760, f1: 1280 },
+    ];
+    for (const tw of twists) {
+      const t0 = now + tw.t;
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(tw.f0, t0);
+        bp.frequency.linearRampToValueAtTime(tw.f1, t0 + tw.dur);
+        bp.Q.value = 5.5;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.001, t0);
+        ng.gain.linearRampToValueAtTime(0.16, t0 + 0.03);
+        ng.gain.exponentialRampToValueAtTime(0.001, t0 + tw.dur);
+        noise.connect(bp);
+        bp.connect(ng);
+        ng.connect(ctx.destination);
+        noise.start(t0);
+        noise.stop(t0 + tw.dur + 0.02);
+      }
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tw.f0 * 0.45, t0);
+      osc.frequency.linearRampToValueAtTime(tw.f1 * 0.45, t0 + tw.dur);
+      g.gain.setValueAtTime(0.055, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + tw.dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + tw.dur + 0.02);
+    }
+
+    // Snug seat-in click at t = 0.40s
+    const lockT = now + 0.39;
+    const lockOsc = ctx.createOscillator();
+    const lockG = ctx.createGain();
+    lockOsc.type = 'triangle';
+    lockOsc.frequency.setValueAtTime(920, lockT);
+    lockOsc.frequency.exponentialRampToValueAtTime(340, lockT + 0.055);
+    lockG.gain.setValueAtTime(0.18, lockT);
+    lockG.gain.exponentialRampToValueAtTime(0.001, lockT + 0.06);
+    lockOsc.connect(lockG);
+    lockG.connect(ctx.destination);
+    lockOsc.start(lockT);
+    lockOsc.stop(lockT + 0.07);
+  }
 }
 

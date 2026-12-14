@@ -574,7 +574,13 @@ export interface TelemetrySnapshot {
   isSoftwareGl: boolean;
 }
 
-export type WeaponPosture = 'idle' | 'aiming' | 'reloading' | 'refilling_holder' | 'inspecting';
+export type WeaponPosture =
+  | 'idle'
+  | 'aiming'
+  | 'reloading'
+  | 'refilling_holder'
+  | 'inspecting'
+  | 'attaching';
 
 export type ActiveSlotNumber = 1 | 2 | 3; // 1 = Karambit Melee, 2 = Primary Blowgun (slot 0), 3 = Secondary Blowgun (slot 1)
 
