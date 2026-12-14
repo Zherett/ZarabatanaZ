@@ -574,7 +574,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   <div className="flex items-center gap-3.5">
                     <PaperDartDiagonalIcon className="w-5 h-5 text-white shrink-0" />
                     <span>
-                      BOLSA:{' '}
+                      DARDO:{' '}
                       <strong
                         className={`font-mono-num ${
                           hud.ammoPulseId > 0 ? 'text-emerald-300' : 'text-white'
@@ -796,7 +796,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
                     <PaperDartDiagonalIcon className="w-4 h-4 text-white" />
                     <span className="text-[10px] font-display tracking-wider text-white/65">
-                      BOLSA
+                      DARDO
                     </span>
                     <span className="font-mono-num text-sm font-bold text-cyan-200">
                       {hud.reserveDarts}/{hud.reserveMax}

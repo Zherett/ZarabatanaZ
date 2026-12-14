@@ -217,7 +217,7 @@ export const PaperStripIcon: React.FC<{ className?: string }> = ({ className = '
   </svg>
 );
 
-/** Flat white angled paper dart icon matching the reference [ JOGAR ] and [ FAZER DARDO ] buttons */
+/** Flat white elongated paper-cone dart icon (rolled cone triangle with subtle spiral seam) */
 export const PaperDartDiagonalIcon: React.FC<{ className?: string }> = ({
   className = 'w-6 h-6',
 }) => (
@@ -228,12 +228,25 @@ export const PaperDartDiagonalIcon: React.FC<{ className?: string }> = ({
     className={className}
     aria-hidden="true"
   >
-    <polygon points="3,13 25,4 15.5,25 12.5,16.2" fill="currentColor" />
-    <line x1="12.5" y1="16.2" x2="24.5" y2="4.5" stroke="#0b0f13" strokeWidth="1.5" opacity="0.55" />
+    {/* Elongated narrow cone triangle pointing to top-right (25, 3) */}
+    <path d="M25.5 2.5 L3.8 18.2 L9.8 24.2 Z" fill="currentColor" />
+    {/* Open rolled-paper rear mouth ellipse */}
+    <ellipse
+      cx="6.8"
+      cy="21.2"
+      rx="4.2"
+      ry="1.7"
+      transform="rotate(45 6.8 21.2)"
+      fill="#0b0f13"
+      opacity="0.42"
+    />
+    {/* Subtle spiral rolled-paper overlap seams */}
+    <line x1="10.2" y1="14.2" x2="13.8" y2="17.8" stroke="#0b0f13" strokeWidth="1.15" opacity="0.38" />
+    <line x1="15.8" y1="9.8" x2="18.2" y2="12.2" stroke="#0b0f13" strokeWidth="1.05" opacity="0.34" />
   </svg>
 );
 
-/** Bottom-right stylized vector emblem: white paper dart flying toward bullseye target */
+/** Bottom-right stylized vector emblem: white rolled paper dart flying toward bullseye target */
 export const DartTargetEmblem: React.FC<{ className?: string }> = ({ className = 'w-20 h-9' }) => (
   <svg
     viewBox="0 0 84 36"
@@ -242,9 +255,11 @@ export const DartTargetEmblem: React.FC<{ className?: string }> = ({ className =
     className={className}
     aria-hidden="true"
   >
-    <polygon points="4,16 29,6 18,30 14,20" fill="currentColor" />
-    <line x1="14" y1="20" x2="28" y2="7" stroke="#0b0f13" strokeWidth="1.6" opacity="0.5" />
-    <line x1="33" y1="18" x2="43" y2="18" stroke="currentColor" strokeWidth="2.2" />
+    <path d="M31 18 L5 11.5 L5 24.5 Z" fill="currentColor" />
+    <ellipse cx="5.4" cy="18" rx="1.9" ry="6.2" fill="#0b0f13" opacity="0.4" />
+    <line x1="13" y1="13.6" x2="11.5" y2="22.4" stroke="#0b0f13" strokeWidth="1.2" opacity="0.38" />
+    <line x1="20" y1="15.3" x2="19" y2="20.7" stroke="#0b0f13" strokeWidth="1.1" opacity="0.35" />
+    <line x1="34" y1="18" x2="43" y2="18" stroke="currentColor" strokeWidth="2.2" />
     <polygon points="42,14.5 48,18 42,21.5" fill="currentColor" />
     <circle cx="65" cy="18" r="13" stroke="currentColor" strokeWidth="2.4" />
     <circle cx="65" cy="18" r="7.5" stroke="currentColor" strokeWidth="2.2" />

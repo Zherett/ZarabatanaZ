@@ -349,21 +349,50 @@ function createCurvedHandle(
 export function createPaperDartMesh(mats: WeaponMaterials, scale = 1): THREE.Group {
   const group = new THREE.Group();
 
-  // Sharp elongated pure white paper cone: tip at -Z, flared open base at +Z
-  const length = 0.088 * scale;
-  const baseR = 0.0092 * scale;
-  const coneGeo = new THREE.ConeGeometry(baseR, length, 16, 1, true);
+  // Authentic hand-rolled spiral paper cone dart (continuous sleek taper, NO stepped arrowhead!)
+  const length = 0.098 * scale;
+  const baseR = 0.009 * scale;
+  const tipR = 0.00035 * scale;
+
+  // Main continuous open-ended paper cone: fine rolled tip at -Z, open rolled mouth at +Z
+  const coneGeo = new THREE.CylinderGeometry(tipR, baseR, length, 20, 1, true);
   coneGeo.rotateX(-Math.PI / 2);
   const cone = new THREE.Mesh(coneGeo, mats.paper);
   cone.castShadow = true;
   group.add(cone);
 
-  // Closed pure white rolled tip point (completely white dart)
-  const tipGeo = new THREE.ConeGeometry(0.0022 * scale, 0.015 * scale, 10);
-  tipGeo.rotateX(-Math.PI / 2);
-  const tip = new THREE.Mesh(tipGeo, mats.paper);
-  tip.position.z = -length * 0.44;
-  group.add(tip);
+  // Subtle spiral paper-overlap seam winding around the cone (~2.4 turns, matching real hand-rolled paper)
+  const seamPts: THREE.Vector3[] = [];
+  const turns = 2.35;
+  const steps = 28;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps; // 0 near tip -> 1 at rear mouth
+    const z = THREE.MathUtils.lerp(-length * 0.43, length * 0.495, u);
+    const r = THREE.MathUtils.lerp(tipR, baseR, (z + length * 0.5) / length) + 0.00018 * scale;
+    const angle = u * Math.PI * 2 * turns;
+    seamPts.push(new THREE.Vector3(Math.cos(angle) * r, Math.sin(angle) * r, z));
+  }
+  const seamCurve = new THREE.CatmullRomCurve3(seamPts);
+  const seamGeo = new THREE.TubeGeometry(seamCurve, 26, 0.00026 * scale, 4, false);
+  const seam = new THREE.Mesh(seamGeo, mats.paperShadow);
+  group.add(seam);
+
+  // Subtle inner rolled-paper overlap curl at the rear open mouth (+Z)
+  const lipLen = 0.016 * scale;
+  const lipGeo = new THREE.CylinderGeometry(
+    baseR * 0.8,
+    baseR * 0.92,
+    lipLen,
+    12,
+    1,
+    true,
+    0,
+    Math.PI * 1.15,
+  );
+  lipGeo.rotateX(-Math.PI / 2);
+  const lip = new THREE.Mesh(lipGeo, mats.paperShadow);
+  lip.position.z = length * 0.5 - lipLen * 0.46;
+  group.add(lip);
 
   return group;
 }
