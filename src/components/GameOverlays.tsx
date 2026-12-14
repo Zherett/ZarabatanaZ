@@ -1810,14 +1810,14 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   ? 'JOGO PAUSADO'
                   : modeSelectOpen
                     ? 'ESCOLHA O MODO'
-                    : 'LABIRINTO DE DARDOS'
+                    : 'BATALHA DE DARDOS DE PAPEL'
               }
               ribbon={
                 isPaused
                   ? pausedRibbon
                   : modeSelectOpen
                     ? 'SELECIONE COMO DESEJA JOGAR'
-                    : 'DARDOS DE PAPEL • FPS DE ZARABATANA'
+                    : 'FPS DE ZARABATANA CASEIRA'
               }
             />
 
