@@ -1801,30 +1801,40 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </div>
         )}
 
-        {/* MAIN CONTENT ROW: Left Menu/Pause Stack + Right Active Boosts Info Card (when Paused) */}
-        <div className="flex-1 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 px-6 md:px-12 py-6">
-          <div className="w-full max-w-[440px] flex flex-col">
-            <BrandLogo
-              subtitle={
-                isPaused
-                  ? 'JOGO PAUSADO'
-                  : modeSelectOpen
-                    ? 'ESCOLHA O MODO'
-                    : 'BATALHA DE DARDOS DE PAPEL'
-              }
-              ribbon={
-                isPaused
-                  ? pausedRibbon
-                  : modeSelectOpen
-                    ? 'SELECIONE COMO DESEJA JOGAR'
-                    : 'FPS DE ZARABATANA CASEIRA'
-              }
-            />
+        {/* MAIN CONTENT ROW: Centered 2-Column Mode Selector OR Left Menu/Pause Stack + Right Active Boosts Info Card */}
+        <div
+          className={`flex-1 flex flex-col lg:flex-row gap-6 px-6 md:px-12 py-6 ${
+            isMenu && modeSelectOpen
+              ? 'items-center justify-center'
+              : 'items-start lg:items-center justify-between'
+          }`}
+        >
+          <div
+            className={`w-full flex flex-col ${
+              isMenu && modeSelectOpen ? 'max-w-4xl items-center' : 'max-w-[440px]'
+            }`}
+          >
+            {isMenu && modeSelectOpen ? (
+              <div className="mb-6 text-center">
+                <div className="font-display text-3xl md:text-4xl font-extrabold tracking-wider text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
+                  ESCOLHA O MODO
+                </div>
+                <div className="mt-1.5 inline-block bg-[#ece9e2] text-[#1a1a1a] px-4 py-1 text-[11px] font-display font-bold tracking-[0.14em] shadow-md -rotate-1 border border-black/25">
+                  SELECIONE COMO DESEJA JOGAR
+                </div>
+              </div>
+            ) : (
+              <BrandLogo
+                subtitle={isPaused ? 'JOGO PAUSADO' : 'BATALHA DE DARDOS DE PAPEL'}
+                ribbon={isPaused ? pausedRibbon : 'FPS DE ZARABATANA CASEIRA'}
+              />
+            )}
 
             {isMenu ? (
               modeSelectOpen ? (
-                /* MODE SELECTION LIST (Shown when clicking [ JOGAR ]) */
-                <div className="pointer-events-auto flex flex-col gap-3.5 pl-4">
+                /* CENTERED 2-COLUMN MODE SELECTION GRID (Future modes flow automatically into the 2 columns!) */
+                <div className="pointer-events-auto w-full flex flex-col items-center gap-5">
+                  <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* MODE 1: MODO TEMPO */}
                   <div className="relative flex items-center">
                     {modeFocusIdx === 0 && (
@@ -1995,9 +2005,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       </p>
                     </button>
                   </div>
+                  </div>
 
                   {/* BACK BUTTON */}
-                  <div className="relative flex items-center">
+                  <div className="relative flex items-center w-full max-w-xs justify-center">
                     {modeFocusIdx === 4 && (
                       <span
                         aria-hidden="true"
@@ -2010,7 +2021,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       type="button"
                       onMouseEnter={() => setModeFocusIdx(4)}
                       onClick={() => setModeSelectOpen(false)}
-                      className={`w-full text-left px-4 py-2.5 bg-[rgba(16,18,20,0.82)] hover:bg-[rgba(28,32,36,0.92)] border rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/85 ${
+                      className={`w-full justify-center px-5 py-2.5 bg-[rgba(16,18,20,0.88)] hover:bg-[rgba(28,32,36,0.96)] border rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/90 ${
                         modeFocusIdx === 4
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/25 hover:border-white/50'

@@ -116,63 +116,126 @@ export function createCardboardRobotModel(
   });
   disposables.push(cardboardMat, cardboardDarkMat, tapeMat, blackTapeMat, tubeMat, targetMat);
 
-  // 1. TANK CHASSIS (y = 0.14..1.18 — tall enough so turret cannon fires cleanly OVER 1.54m half-walls!)
-  const chassisGeo = new THREE.BoxGeometry(0.98, 1.04, 1.16);
+  // 1. TANK CHASSIS (y = 0.16..1.18 — tall enough so turret cannon fires cleanly OVER 1.54m half-walls!)
+  const chassisGeo = new THREE.BoxGeometry(0.96, 1.02, 1.14);
   const chassis = new THREE.Mesh(chassisGeo, cardboardMat);
-  chassis.position.set(0, 0.66, 0);
+  chassis.position.set(0, 0.67, 0);
   chassis.castShadow = true;
   chassis.receiveShadow = true;
   group.add(chassis);
   disposables.push(chassisGeo);
 
-  // Packing tape strips sealing the chassis edges
-  const tapeTopGeo = new THREE.BoxGeometry(0.14, 0.015, 1.18);
+  // Handcrafted packing tape strips & corrugated box seams on ALL 4 sides of chassis
+  const tapeTopGeo = new THREE.BoxGeometry(0.14, 0.015, 1.16);
   const tapeTop = new THREE.Mesh(tapeTopGeo, tapeMat);
   tapeTop.position.set(0, 1.185, 0);
-  const tapeFrontGeo = new THREE.BoxGeometry(0.14, 1.05, 0.015);
-  const tapeFront = new THREE.Mesh(tapeFrontGeo, tapeMat);
-  tapeFront.position.set(0, 0.66, 0.585);
-  group.add(tapeTop, tapeFront);
-  disposables.push(tapeTopGeo, tapeFrontGeo);
+  const tapeFBGeo = new THREE.BoxGeometry(0.14, 1.03, 0.016);
+  const tapeFront = new THREE.Mesh(tapeFBGeo, tapeMat);
+  tapeFront.position.set(0, 0.67, 0.575);
+  const tapeBack = new THREE.Mesh(tapeFBGeo, tapeMat);
+  tapeBack.position.set(0, 0.67, -0.575);
+  const sideSeamGeo = new THREE.BoxGeometry(0.016, 0.09, 1.15);
+  const tapeSideL = new THREE.Mesh(sideSeamGeo, tapeMat);
+  tapeSideL.position.set(-0.486, 0.88, 0);
+  const tapeSideR = new THREE.Mesh(sideSeamGeo, tapeMat);
+  tapeSideR.position.set(0.486, 0.88, 0);
+  const rimFrameGeo = new THREE.BoxGeometry(0.99, 0.055, 1.17);
+  const topRim = new THREE.Mesh(rimFrameGeo, cardboardDarkMat);
+  topRim.position.set(0, 1.15, 0);
+  const botRim = new THREE.Mesh(rimFrameGeo, cardboardDarkMat);
+  botRim.position.set(0, 0.19, 0);
+  group.add(tapeTop, tapeFront, tapeBack, tapeSideL, tapeSideR, topRim, botRim);
+  disposables.push(tapeTopGeo, tapeFBGeo, sideSeamGeo, rimFrameGeo);
 
-  // 2. LEFT & RIGHT CARDBOARD TANK TREADS + ROTATING GEAR WHEELS
-  const treadTrackGeo = new THREE.BoxGeometry(0.24, 0.34, 1.32);
-  const bigWheelGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.27, 14);
+  // 2. LEFT & RIGHT CARDBOARD TANK TREADS + SPOKED ROTATING GEAR WHEELS
+  const treadCoreGeo = new THREE.BoxGeometry(0.24, 0.28, 1.04);
+  const treadBeltTopGeo = new THREE.BoxGeometry(0.27, 0.04, 1.08);
+  const treadEndCapGeo = new THREE.CylinderGeometry(0.185, 0.185, 0.27, 16);
+  treadEndCapGeo.rotateZ(Math.PI / 2);
+
+  const bigWheelGeo = new THREE.CylinderGeometry(0.175, 0.175, 0.29, 16);
   bigWheelGeo.rotateZ(Math.PI / 2);
-  const smallWheelGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.27, 12);
+  const hubGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.31, 12);
+  hubGeo.rotateZ(Math.PI / 2);
+  const spokeGeo = new THREE.BoxGeometry(0.305, 0.27, 0.032);
+  const smallWheelGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.29, 14);
   smallWheelGeo.rotateZ(Math.PI / 2);
-  const lugGeo = new THREE.BoxGeometry(0.26, 0.045, 0.07);
-  disposables.push(treadTrackGeo, bigWheelGeo, smallWheelGeo, lugGeo);
+  const smallHubGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.31, 10);
+  smallHubGeo.rotateZ(Math.PI / 2);
+  const lugGeo = new THREE.BoxGeometry(0.285, 0.032, 0.055);
+  disposables.push(
+    treadCoreGeo,
+    treadBeltTopGeo,
+    treadEndCapGeo,
+    bigWheelGeo,
+    hubGeo,
+    spokeGeo,
+    smallWheelGeo,
+    smallHubGeo,
+    lugGeo,
+  );
 
   for (const side of [-1, 1]) {
     const tx = side * 0.56;
-    const trackFrame = new THREE.Mesh(treadTrackGeo, cardboardDarkMat);
-    trackFrame.position.set(tx, 0.22, 0);
-    trackFrame.castShadow = true;
-    trackFrame.receiveShadow = true;
-    group.add(trackFrame);
 
-    // Front & rear large drive wheels + 2 middle idler rollers
+    // Rounded-end tank track belt silhouette (core + front/rear rounded wheel housings)
+    const core = new THREE.Mesh(treadCoreGeo, cardboardDarkMat);
+    core.position.set(tx, 0.20, 0);
+    core.castShadow = true;
+    core.receiveShadow = true;
+    group.add(core);
+
+    const topBelt = new THREE.Mesh(treadBeltTopGeo, cardboardDarkMat);
+    topBelt.position.set(tx, 0.365, 0);
+    const botBelt = new THREE.Mesh(treadBeltTopGeo, cardboardDarkMat);
+    botBelt.position.set(tx, 0.035, 0);
+    group.add(topBelt, botBelt);
+
+    for (const endZ of [-0.52, 0.52]) {
+      const cap = new THREE.Mesh(treadEndCapGeo, cardboardDarkMat);
+      cap.position.set(tx, 0.20, endZ);
+      cap.castShadow = true;
+      group.add(cap);
+    }
+
+    // Spoked front/rear drive wheels + 2 middle idler rollers (all rotate when driving!)
     const wheelSpecs = [
-      { z: 0.48, y: 0.21, big: true },
-      { z: -0.48, y: 0.21, big: true },
-      { z: 0.16, y: 0.15, big: false },
-      { z: -0.16, y: 0.15, big: false },
+      { z: 0.50, y: 0.20, big: true },
+      { z: -0.50, y: 0.20, big: true },
+      { z: 0.16, y: 0.145, big: false },
+      { z: -0.16, y: 0.145, big: false },
     ];
     for (const ws of wheelSpecs) {
       const wMesh = new THREE.Mesh(ws.big ? bigWheelGeo : smallWheelGeo, cardboardMat);
       wMesh.position.set(tx, ws.y, ws.z);
       wMesh.castShadow = true;
+      const hub = new THREE.Mesh(ws.big ? hubGeo : smallHubGeo, cardboardDarkMat);
+      wMesh.add(hub);
+      if (ws.big) {
+        const sp1 = new THREE.Mesh(spokeGeo, cardboardDarkMat);
+        const sp2 = new THREE.Mesh(spokeGeo, cardboardDarkMat);
+        sp2.rotation.x = Math.PI / 2;
+        wMesh.add(sp1, sp2);
+      }
       group.add(wMesh);
       wheelMeshes.push(wMesh);
     }
 
-    // Corrugated cardboard tread cleats along top & front slope
-    for (let i = 0; i < 8; i++) {
-      const lz = -0.56 + i * 0.16;
+    // Evenly spaced corrugated cardboard tread cleats along top belt & wrapping front/rear arcs
+    for (let i = 0; i < 9; i++) {
+      const lz = -0.48 + i * 0.12;
       const lug = new THREE.Mesh(lugGeo, cardboardMat);
-      lug.position.set(tx, 0.4, lz);
+      lug.position.set(tx, 0.39, lz);
       group.add(lug);
+    }
+    for (const endSign of [-1, 1]) {
+      for (const deg of [25, 65, 115, 155]) {
+        const rad = (deg * Math.PI) / 180;
+        const lug = new THREE.Mesh(lugGeo, cardboardMat);
+        lug.position.set(tx, 0.20 + Math.cos(rad) * 0.195, endSign * (0.52 + Math.sin(rad) * 0.195));
+        lug.rotation.x = endSign * rad;
+        group.add(lug);
+      }
     }
   }
 
@@ -198,12 +261,20 @@ export function createCardboardRobotModel(
   headPivot.add(headBox);
   disposables.push(headGeo);
 
-  // Tape across head seams
+  // Tape & corrugated flap edges across head seams (top, back & sides)
   const headTapeGeo = new THREE.BoxGeometry(0.11, 0.015, 0.82);
   const headTape = new THREE.Mesh(headTapeGeo, tapeMat);
   headTape.position.set(0, 0.705, 0);
-  headPivot.add(headTape);
-  disposables.push(headTapeGeo);
+  const headBackTapeGeo = new THREE.BoxGeometry(0.11, 0.71, 0.015);
+  const headBackTape = new THREE.Mesh(headBackTapeGeo, tapeMat);
+  headBackTape.position.set(0, 0.35, -0.405);
+  const headRimGeo = new THREE.BoxGeometry(0.79, 0.045, 0.83);
+  const headTopRim = new THREE.Mesh(headRimGeo, cardboardDarkMat);
+  headTopRim.position.set(0, 0.68, 0);
+  const headBotRim = new THREE.Mesh(headRimGeo, cardboardDarkMat);
+  headBotRim.position.set(0, 0.025, 0);
+  headPivot.add(headTape, headBackTape, headTopRim, headBotRim);
+  disposables.push(headTapeGeo, headBackTapeGeo, headRimGeo);
 
   // Hand-drawn "X  X" eyes on front face (+Z)
   const eyeTex = createRobotEyeTexture(isBoss);
@@ -218,17 +289,33 @@ export function createCardboardRobotModel(
   headPivot.add(eyeMesh);
   disposables.push(eyeTex, eyeMat, eyeGeo);
 
-  // Rear corrugated flex hose connecting back of head down to chassis
-  const hoseSegGeo = new THREE.TorusGeometry(0.085, 0.028, 8, 14);
-  for (let s = 0; s < 9; s++) {
-    const t = s / 8;
-    const angle = t * Math.PI * 0.92;
-    const seg = new THREE.Mesh(hoseSegGeo, cardboardDarkMat);
-    seg.position.set(0, 0.34 - Math.sin(angle) * 0.32 - t * 0.24, -0.42 - Math.sin(angle) * 0.26);
-    seg.rotation.x = angle;
-    headPivot.add(seg);
+  // Continuous curved corrugated flex hose connecting back of head smoothly into top-rear of chassis!
+  const hoseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.36, -0.38),
+    new THREE.Vector3(0, 0.34, -0.60),
+    new THREE.Vector3(0, 0.14, -0.69),
+    new THREE.Vector3(0, -0.08, -0.62),
+    new THREE.Vector3(0, -0.18, -0.44),
+  ]);
+  const hoseTubeGeo = new THREE.TubeGeometry(hoseCurve, 22, 0.072, 12, false);
+  const hoseTube = new THREE.Mesh(hoseTubeGeo, tubeMat);
+  hoseTube.castShadow = true;
+  headPivot.add(hoseTube);
+
+  // Tightly-spaced accordion corrugation ribs aligned perpendicular to the tube tangent
+  const hoseRibGeo = new THREE.TorusGeometry(0.078, 0.015, 7, 14);
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const ribCount = 16;
+  for (let s = 1; s < ribCount; s++) {
+    const t = s / ribCount;
+    const pt = hoseCurve.getPoint(t);
+    const tan = hoseCurve.getTangent(t).normalize();
+    const rib = new THREE.Mesh(hoseRibGeo, cardboardDarkMat);
+    rib.position.copy(pt);
+    rib.quaternion.setFromUnitVectors(zAxis, tan);
+    headPivot.add(rib);
   }
-  disposables.push(hoseSegGeo);
+  disposables.push(hoseTubeGeo, hoseRibGeo);
 
   // 5. FRONT BLOWGUN CANNON (1 barrel OR 5-barrel taped cluster — world Y = 1.68m, clears 1.54m half-walls!)
   const barrelOriginY = 0.34;

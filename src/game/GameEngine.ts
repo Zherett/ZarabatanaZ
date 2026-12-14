@@ -373,6 +373,9 @@ interface ActiveRobot {
   visionRange: number;
   proximityRange: number;
   state: 'patrol' | 'chase';
+  waypoints: Array<{ x: number; z: number }>;
+  repathTimer: number;
+  stuckTimer: number;
   patrolTargetX: number;
   patrolTargetZ: number;
   lastSeenX: number;
@@ -7057,11 +7060,116 @@ export class GameEngine {
     return cellToWorld(8, 7);
   }
 
+  /** BFS shortest-path solver on walkable corridor cells (grid[r][c] === 0) so robots NEVER wedge into corners! */
+  private computeRobotWaypoints(
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    grid: number[][],
+  ): Array<{ x: number; z: number }> {
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const clampCell = (wx: number, wz: number) => {
+      let c = THREE.MathUtils.clamp(Math.floor(wx / CELL_SIZE), 1, cols - 2);
+      let r = THREE.MathUtils.clamp(Math.floor(wz / CELL_SIZE), 1, rows - 2);
+      if (grid[r][c] !== 0) {
+        // Snap to nearest adjacent walkable cell
+        let bestDist = Infinity;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && grid[nr][nc] === 0) {
+              const p = cellToWorld(nc, nr);
+              const d = Math.hypot(p.x - wx, p.z - wz);
+              if (d < bestDist) {
+                bestDist = d;
+                r = nr;
+                c = nc;
+              }
+            }
+          }
+        }
+      }
+      return { c, r };
+    };
+
+    const start = clampCell(fromX, fromZ);
+    const goal = clampCell(toX, toZ);
+    if (start.c === goal.c && start.r === goal.r) {
+      return [cellToWorld(goal.c, goal.r)];
+    }
+
+    const key = (c: number, r: number) => r * cols + c;
+    const visited = new Uint8Array(rows * cols);
+    const parent = new Int32Array(rows * cols).fill(-1);
+    const queue: number[] = [];
+
+    const startK = key(start.c, start.r);
+    const goalK = key(goal.c, goal.r);
+    visited[startK] = 1;
+    queue.push(startK);
+
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    let head = 0;
+    let found = false;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      if (cur === goalK) {
+        found = true;
+        break;
+      }
+      const cc = cur % cols;
+      const cr = (cur - cc) / cols;
+      for (const [dc, dr] of dirs) {
+        const nc = cc + dc;
+        const nr = cr + dr;
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+        if (grid[nr][nc] !== 0) continue;
+        const nk = key(nc, nr);
+        if (!visited[nk]) {
+          visited[nk] = 1;
+          parent[nk] = cur;
+          queue.push(nk);
+        }
+      }
+    }
+
+    if (!found) {
+      return [cellToWorld(start.c, start.r)];
+    }
+
+    const rev: Array<{ x: number; z: number }> = [];
+    let cur = goalK;
+    while (cur !== -1 && cur !== startK) {
+      const cc = cur % cols;
+      const cr = (cur - cc) / cols;
+      rev.push(cellToWorld(cc, cr));
+      cur = parent[cur];
+    }
+    rev.reverse();
+    return rev.length > 0 ? rev : [cellToWorld(goal.c, goal.r)];
+  }
+
   private spawnCardboardRobot(variant: RobotVariant) {
     const spawn = this.pickFarRobotSpawn();
     const model = createCardboardRobotModel(variant, this.textures);
     const patrol = this.pickRandomRobotPatrolTarget(spawn.x, spawn.z);
-    const initYaw = Math.atan2(patrol.x - spawn.x, patrol.z - spawn.z);
+    const waypoints = this.computeRobotWaypoints(
+      spawn.x,
+      spawn.z,
+      patrol.x,
+      patrol.z,
+      this.getCurrentGrid(),
+    );
+    const firstWp = waypoints[0] ?? patrol;
+    const initYaw = Math.atan2(firstWp.x - spawn.x, firstWp.z - spawn.z);
 
     model.group.position.set(spawn.x, 0, spawn.z);
     model.group.rotation.y = initYaw;
@@ -7086,6 +7194,9 @@ export class GameEngine {
       visionRange: isBoss ? 15.0 : 10.0,
       proximityRange: 5.0,
       state: 'patrol',
+      waypoints,
+      repathTimer: 0.6,
+      stuckTimer: 0,
       patrolTargetX: patrol.x,
       patrolTargetZ: patrol.z,
       lastSeenX: spawn.x,
@@ -7217,43 +7328,63 @@ export class GameEngine {
         }
       }
 
-      // Determine movement target & desired body/head angles
-      let moveTargetX = r.patrolTargetX;
-      let moveTargetZ = r.patrolTargetZ;
+      // Determine movement target via BFS corridor waypoints (prevents ever wedging on walls/corners!)
+      r.repathTimer = Math.max(0, r.repathTimer - dt);
       let shouldDrive = true;
 
       if (r.state === 'chase') {
-        moveTargetX = r.lastSeenX;
-        moveTargetZ = r.lastSeenZ;
         if (canSeePlayer && distToPlayer < 4.6) {
-          // Hold comfortable firing distance when directly facing player
           shouldDrive = false;
+        } else if (r.repathTimer <= 0 || r.waypoints.length === 0) {
+          r.waypoints = this.computeRobotWaypoints(r.x, r.z, r.lastSeenX, r.lastSeenZ, grid);
+          r.repathTimer = 0.55;
         }
       } else {
-        const dPatrol = Math.hypot(r.patrolTargetX - r.x, r.patrolTargetZ - r.z);
-        if (dPatrol < 1.35) {
+        if (r.waypoints.length === 0) {
           const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
           r.patrolTargetX = nextP.x;
           r.patrolTargetZ = nextP.z;
-          moveTargetX = nextP.x;
-          moveTargetZ = nextP.z;
+          r.waypoints = this.computeRobotWaypoints(r.x, r.z, nextP.x, nextP.z, grid);
         }
       }
 
-      const desiredBodyYaw = Math.atan2(moveTargetX - r.x, moveTargetZ - r.z);
+      // Advance along BFS corridor waypoint chain
+      while (r.waypoints.length > 0) {
+        const wp = r.waypoints[0];
+        if (Math.hypot(wp.x - r.x, wp.z - r.z) < 0.72) {
+          r.waypoints.shift();
+        } else {
+          break;
+        }
+      }
+      const activeWp =
+        r.waypoints[0] ??
+        (r.state === 'chase'
+          ? { x: r.lastSeenX, z: r.lastSeenZ }
+          : { x: r.patrolTargetX, z: r.patrolTargetZ });
+
+      const desiredBodyYaw = Math.atan2(activeWp.x - r.x, activeWp.z - r.z);
       let bodyDiff = desiredBodyYaw - r.bodyYaw;
       while (bodyDiff > Math.PI) bodyDiff -= Math.PI * 2;
       while (bodyDiff < -Math.PI) bodyDiff += Math.PI * 2;
-      const maxTurn = (r.state === 'chase' ? 1.85 : 1.25) * dt;
+      const maxTurn = (r.state === 'chase' ? 2.6 : 2.1) * dt;
       r.bodyYaw += THREE.MathUtils.clamp(bodyDiff, -maxTurn, maxTurn);
 
-      // Drive forward slowly with wall collision + stuck recovery
+      // Drive smoothly along corridor (pause forward push if turning sharply around a 90° corner!)
       let actualMoved = 0;
       if (shouldDrive) {
-        const step = r.moveSpeed * dt;
+        const turnSlowdown = Math.max(0.2, 1 - Math.abs(bodyDiff) / (Math.PI * 0.75));
+        const step = r.moveSpeed * turnSlowdown * dt;
         const nx = r.x + Math.sin(r.bodyYaw) * step;
         const nz = r.z + Math.cos(r.bodyYaw) * step;
-        const resolved = resolveMazeCollision(nx, nz, 0.72, grid, 0);
+        const mRes = resolveMazeCollision(nx, nz, 0.62, grid, 0);
+        const resolved = resolvePlatformBoxesCollision(
+          mRes.x,
+          mRes.z,
+          0.62,
+          0,
+          this.getClimbableBoxes(),
+        );
         actualMoved = Math.hypot(resolved.x - r.x, resolved.z - r.z);
         r.x = resolved.x;
         r.z = resolved.z;
@@ -7271,11 +7402,22 @@ export class GameEngine {
           }
         }
 
-        // If blocked by a corner while patrolling, pick a fresh waypoint
-        if (r.state === 'patrol' && actualMoved < step * 0.25) {
-          const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
-          r.patrolTargetX = nextP.x;
-          r.patrolTargetZ = nextP.z;
+        // Anti-stuck recovery: if blocked > 0.55s, snap path cleanly back through current corridor center!
+        if (actualMoved < step * 0.25) {
+          r.stuckTimer += dt;
+          if (r.stuckTimer > 0.55) {
+            r.stuckTimer = 0;
+            const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
+            r.patrolTargetX = nextP.x;
+            r.patrolTargetZ = nextP.z;
+            const curCol = THREE.MathUtils.clamp(Math.floor(r.x / CELL_SIZE), 1, grid[0].length - 2);
+            const curRow = THREE.MathUtils.clamp(Math.floor(r.z / CELL_SIZE), 1, grid.length - 2);
+            const centerWp = cellToWorld(curCol, curRow);
+            const fresh = this.computeRobotWaypoints(centerWp.x, centerWp.z, nextP.x, nextP.z, grid);
+            r.waypoints = [centerWp, ...fresh];
+          }
+        } else {
+          r.stuckTimer = 0;
         }
       }
 
