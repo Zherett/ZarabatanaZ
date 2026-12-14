@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './textures';
-import { GameMode, MouthpieceLevel, WeaponLevel } from './types';
+import { GameMode, MouthpieceLevel, ScissorsLevel, WeaponLevel } from './types';
 
 export const CELL_SIZE = 3.8;
 export const WALL_HEIGHT = 4.2;
@@ -85,9 +85,10 @@ export interface PickupSpawnDef {
   id: string;
   col: number;
   row: number;
-  kind: 'weapon' | 'quiver' | 'drum' | 'ammo' | 'mouthpiece' | 'bag';
+  kind: 'weapon' | 'quiver' | 'drum' | 'ammo' | 'mouthpiece' | 'bag' | 'scissors';
   weaponLevel?: WeaponLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+  scissorsLevel?: Exclude<ScissorsLevel, 0>;
   ammoAmount?: number;
   label: string;
 }
@@ -261,6 +262,11 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -56% QUEDA)' },
   { id: 'ammo-1', col: 1, row: 7, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
   { id: 'ammo-2', col: 8, row: 15, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
+  { id: 'scissors-1', col: 2, row: 7, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
+  { id: 'scissors-2', col: 9, row: 3, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
+  { id: 'scissors-3', col: 7, row: 13, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
+  { id: 'scissors-4', col: 14, row: 7, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
+  { id: 'scissors-5', col: 15, row: 3, kind: 'scissors', scissorsLevel: 2, label: 'TESOURA PRETA (NV.2)' },
 ];
 
 /** Single-use loot chests for Modo Tempo */

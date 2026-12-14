@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 import { applyHandPose, buildArticulatedHand, HandPoseName } from './characterModels';
+import { createScissorsPickupMesh } from './scissorsModels';
 import { ProceduralTextures } from './textures';
-import { AmmoHolderKind, BoostKind, BOOST_SPECS, MouthpieceLevel, WEAPON_SPECS, WeaponLevel } from './types';
+import {
+  AmmoHolderKind,
+  BoostKind,
+  BOOST_SPECS,
+  MouthpieceLevel,
+  ScissorsLevel,
+  TIER_AURA_SPECS,
+  WEAPON_SPECS,
+  WeaponLevel,
+} from './types';
 
 export interface WeaponMaterials {
   pvc: THREE.MeshStandardMaterial;
@@ -688,8 +698,10 @@ export function createBoostPickupMesh(boostKind: BoostKind, mats: WeaponMaterial
 }
 
 /**
- * Flared Mouthpiece ("Bocal") mod fitted over the rear blowing end (z = 0 -> +Z) of the PVC pipe.
- * Wider flared mouth-cup increases blowing seal & launch pressure across 3 progressive variations.
+ * Continuous hollow brown PVC cone Mouthpiece ("Bocal") fitted onto the rear blowing end (z = 0 -> +Z):
+ * - Standardized front radius matching the pipe & standardized 3.5 cm rear opening (radius 0.0175m) on ALL levels
+ * - Progressive rearward elongation across Lv.1 (3.2cm), Lv.2 (4.6cm), Lv.3 (6.0cm)
+ * - Lv.3 adds a protective black electrical tape band around the rear mouth rim
  */
 export function createMouthpieceMesh(
   level: Exclude<MouthpieceLevel, 0>,
@@ -697,53 +709,64 @@ export function createMouthpieceMesh(
   mats: WeaponMaterials,
 ): THREE.Group {
   const group = new THREE.Group();
-  const trimMat =
-    level === 1 ? mats.mouthpieceTrim1 : level === 2 ? mats.mouthpieceTrim2 : mats.mouthpieceTrim3;
 
-  // Coupling sleeve that slides snugly over the brown PVC rear end
-  const sleeveLen = 0.022 + level * 0.004;
+  // Standardized front & rear radii (3.5 cm diameter = 0.0175m radius at rear mouth for ALL tiers!)
+  const frontR = isDouble ? 0.0152 : 0.0116;
+  const rearR = 0.0175;
+  const coneLen = level === 1 ? 0.032 : level === 2 ? 0.046 : 0.060;
+  const wallT = 0.0018;
+
+  // Single continuous outer brown PVC cone extending rearward from z = -0.004 -> coneLen - 0.004
+  const outerGeo = new THREE.CylinderGeometry(frontR, rearR, coneLen, 24, 1, true);
+  outerGeo.rotateX(Math.PI / 2);
+  const outer = new THREE.Mesh(outerGeo, mats.pvc);
+  outer.position.z = coneLen * 0.5 - 0.004;
+  outer.castShadow = true;
+  group.add(outer);
+
+  // Dark inner hollow bore lining (BackSide material already on mats.pvcInner)
+  const innerGeo = new THREE.CylinderGeometry(
+    Math.max(0.004, frontR - wallT),
+    rearR - wallT,
+    coneLen,
+    22,
+    1,
+    true,
+  );
+  innerGeo.rotateX(Math.PI / 2);
+  const inner = new THREE.Mesh(innerGeo, mats.pvcInner);
+  inner.position.z = coneLen * 0.5 - 0.004;
+  group.add(inner);
+
+  // Clean PVC rear lip ring closing wall thickness at the 3.5 cm mouth
+  const rearRimGeo = new THREE.RingGeometry(rearR - wallT, rearR, 24);
+  const rearRim = new THREE.Mesh(rearRimGeo, mats.pvc);
+  rearRim.position.z = coneLen - 0.004;
+  group.add(rearRim);
+
+  // Clean front collar ring bridging seamlessly onto twin barrels when equipped on Double Barrel
   if (isDouble) {
-    const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.027, sleeveLen), mats.tape);
-    adapter.position.z = -sleeveLen * 0.25;
-    group.add(adapter);
-  } else {
-    const sleeveGeo = new THREE.CylinderGeometry(0.0138, 0.0138, sleeveLen, 18);
-    sleeveGeo.rotateX(Math.PI / 2);
-    const sleeve = new THREE.Mesh(sleeveGeo, mats.tape);
-    sleeve.position.z = -sleeveLen * 0.25;
-    group.add(sleeve);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.049, 0.025, 0.014), mats.pvc);
+    bridge.position.z = -0.004;
+    group.add(bridge);
   }
 
-  // Flared ergonomic mouth cup extending rearward (+Z) — wider & deeper with higher tiers
-  const cupLen = 0.024 + level * 0.007;
-  const frontR = isDouble ? 0.0155 : 0.0128;
-  const mouthR = 0.0185 + level * 0.0032; // Clearly wider lip where the mouth seals!
+  // Level 3 only: black electrical tape band around the rear end for protection & extra seal
+  if (level === 3) {
+    const tapeLen = coneLen * 0.36;
+    const tStart = 1 - 0.36;
+    const tapeFrontR = THREE.MathUtils.lerp(frontR, rearR, tStart) + 0.0007;
+    const tapeRearR = rearR + 0.0007;
+    const tapeGeo = new THREE.CylinderGeometry(tapeFrontR, tapeRearR, tapeLen, 24, 1, true);
+    tapeGeo.rotateX(Math.PI / 2);
+    const tapeMesh = new THREE.Mesh(tapeGeo, mats.tape);
+    tapeMesh.position.z = coneLen - tapeLen * 0.5 - 0.004;
+    group.add(tapeMesh);
 
-  const outerCupGeo = new THREE.CylinderGeometry(frontR, mouthR, cupLen, 20, 1, true);
-  outerCupGeo.rotateX(Math.PI / 2);
-  const outerCup = new THREE.Mesh(outerCupGeo, level === 1 ? mats.pvc : mats.tape);
-  outerCup.position.z = cupLen * 0.5 + 0.002;
-  group.add(outerCup);
-
-  const innerCupGeo = new THREE.CylinderGeometry(frontR * 0.82, mouthR * 0.84, cupLen, 18, 1, true);
-  innerCupGeo.rotateX(Math.PI / 2);
-  const innerCup = new THREE.Mesh(innerCupGeo, mats.pvcInner);
-  innerCup.position.z = cupLen * 0.5 + 0.002;
-  group.add(innerCup);
-
-  // Rounded comfort mouth-seal lip ring at the very rear (+Z)
-  const lipGeo = new THREE.TorusGeometry(mouthR * 0.94, 0.0024 + level * 0.0004, 10, 22);
-  const lip = new THREE.Mesh(lipGeo, mats.tape);
-  lip.position.z = cupLen + 0.002;
-  group.add(lip);
-
-  // Tier-identifying metallic/pressure trim ring(s) around the funnel neck
-  for (let r = 0; r < level; r++) {
-    const ringR = THREE.MathUtils.lerp(frontR, mouthR, 0.28 + r * 0.24) + 0.0008;
-    const bandGeo = new THREE.TorusGeometry(ringR, 0.0014, 8, 20);
-    const band = new THREE.Mesh(bandGeo, trimMat);
-    band.position.z = 0.007 + r * 0.0075;
-    group.add(band);
+    const tapeRimGeo = new THREE.RingGeometry(rearR - 0.0002, tapeRearR, 24);
+    const tapeRim = new THREE.Mesh(tapeRimGeo, mats.tape);
+    tapeRim.position.z = coneLen - 0.0038;
+    group.add(tapeRim);
   }
 
   return group;
@@ -1787,6 +1810,7 @@ export type PickupVisualKind =
   | 'ammo'
   | 'mouthpiece'
   | 'bag'
+  | 'scissors'
   | 'paper_sheet'
   | 'paper_strip'
   | 'boost_stamina'
@@ -1802,6 +1826,7 @@ export function createItemShowcaseMesh(
   opts?: {
     weaponLevel?: WeaponLevel;
     mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+    scissorsLevel?: Exclude<ScissorsLevel, 0>;
     weaponAmmoHolder?: AmmoHolderKind;
     weaponMouthpieceLevel?: MouthpieceLevel;
     weaponHolderDarts?: number;
@@ -1834,9 +1859,12 @@ export function createItemShowcaseMesh(
     holder.add(drum);
   } else if (kind === 'mouthpiece' && opts?.mouthpieceLevel) {
     const bocal = createMouthpieceMesh(opts.mouthpieceLevel, false, mats);
-    bocal.scale.setScalar(5.2);
+    bocal.scale.setScalar(5.0);
     bocal.rotation.set(0.45, 0.6, 0.22);
     holder.add(bocal);
+  } else if (kind === 'scissors') {
+    const sLvl = opts?.scissorsLevel ?? 1;
+    holder.add(createScissorsPickupMesh(sLvl));
   } else if (kind === 'bag') {
     const bag = createBagPickupMesh(mats);
     bag.scale.setScalar(1.35);
@@ -1872,7 +1900,27 @@ export function createItemShowcaseMesh(
 }
 
 /**
- * Builds a grounded floor pickup display (weapon upgrade, Porta-Dardos +3, Tambor +6, Bolsa, Bocal, paper, or ammo).
+ * Updates the ground tier aura (Nv.1 blue, Nv.2 incandescent yellow, Nv.3 vivid lilac) on a 3-tier pickup.
+ */
+export function updatePickupTierAura(pickupGroup: THREE.Group, tier: 1 | 2 | 3) {
+  const aura = TIER_AURA_SPECS[tier];
+  const ring = pickupGroup.getObjectByName('pickupRing') as THREE.Mesh | undefined;
+  if (ring) {
+    const mat = ring.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(aura.hex);
+    mat.opacity = aura.opacity;
+  }
+  const disc = pickupGroup.getObjectByName('pickupAuraDisc') as THREE.Mesh | undefined;
+  if (disc) {
+    disc.scale.setScalar(aura.glowScale);
+    const mat = disc.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(aura.hex);
+    mat.opacity = aura.opacity * 0.34;
+  }
+}
+
+/**
+ * Builds a grounded floor pickup display (weapon upgrade, Porta-Dardos +3, Tambor +6, Bolsa, Bocal, Tesoura, paper, or ammo).
  */
 export function createPickupDisplay(
   kind: PickupVisualKind,
@@ -1883,36 +1931,41 @@ export function createPickupDisplay(
   weaponAmmoHolder: AmmoHolderKind = 'none',
   weaponMouthpieceLevel: MouthpieceLevel = 0,
   weaponHolderDarts?: number,
+  scissorsLevel?: Exclude<ScissorsLevel, 0>,
+  bagNextTier?: 1 | 2 | 3,
 ): THREE.Group {
   const root = new THREE.Group();
 
+  const itemTier: (1 | 2 | 3) | null =
+    kind === 'mouthpiece'
+      ? mouthpieceLevel ?? 1
+      : kind === 'scissors'
+        ? scissorsLevel ?? 1
+        : kind === 'bag'
+          ? bagNextTier ?? 1
+          : null;
+
   // Subtle floor ring halo grounded cleanly above floor (y = 0.025 to avoid Z-fighting)
   const haloColor =
-    kind === 'weapon'
-      ? (weaponLevel ?? 1) > currentEquippedLevel
-        ? 0x22c55e
-        : 0xef4444
-      : kind === 'quiver'
-        ? 0x10b981
-        : kind === 'drum'
-          ? 0xf59e0b
-          : kind === 'bag'
-            ? 0xa3e635
-            : kind === 'mouthpiece'
-              ? mouthpieceLevel === 3
-                ? 0x38bdf8
-                : mouthpieceLevel === 2
-                  ? 0xf59e0b
-                  : 0xcbd5e1
-              : kind === 'paper_strip'
-                ? 0xfde68a
-                : 0xe2e8f0;
+    itemTier !== null
+      ? TIER_AURA_SPECS[itemTier].hex
+      : kind === 'weapon'
+        ? (weaponLevel ?? 1) > currentEquippedLevel
+          ? 0x22c55e
+          : 0xef4444
+        : kind === 'quiver'
+          ? 0x10b981
+          : kind === 'drum'
+            ? 0xf59e0b
+            : kind === 'paper_strip'
+              ? 0xfde68a
+              : 0xe2e8f0;
   const ringGeo = new THREE.RingGeometry(0.3, 0.39, 28);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({
     color: haloColor,
     transparent: true,
-    opacity: 0.65,
+    opacity: itemTier !== null ? TIER_AURA_SPECS[itemTier].opacity : 0.65,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -1921,10 +1974,30 @@ export function createPickupDisplay(
   ring.position.y = 0.025;
   root.add(ring);
 
+  // Soft glowing inner aura disc for 3-tier items (Bocal, Tesoura, Bolsa)
+  if (itemTier !== null) {
+    const aura = TIER_AURA_SPECS[itemTier];
+    const discGeo = new THREE.CircleGeometry(0.31, 24);
+    discGeo.rotateX(-Math.PI / 2);
+    const discMat = new THREE.MeshBasicMaterial({
+      color: aura.hex,
+      transparent: true,
+      opacity: aura.opacity * 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const disc = new THREE.Mesh(discGeo, discMat);
+    disc.name = 'pickupAuraDisc';
+    disc.position.y = 0.022;
+    disc.scale.setScalar(aura.glowScale);
+    root.add(disc);
+  }
+
   // Floating inner item container (animated in loop)
   const itemHolder = createItemShowcaseMesh(kind, mats, {
     weaponLevel,
     mouthpieceLevel,
+    scissorsLevel,
     weaponAmmoHolder,
     weaponMouthpieceLevel,
     weaponHolderDarts,

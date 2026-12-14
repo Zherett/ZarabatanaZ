@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { applyHandPose } from './characterModels';
-import { CraftingStage } from './types';
+import {
+  ActiveScissorsLevel,
+  createRiggedCraftScissors,
+  RiggedCraftScissors,
+} from './scissorsModels';
+import { CraftingStage, ScissorsLevel } from './types';
 import { buildSingleHand, createPaperDartMesh, WeaponMaterials } from './weapons';
 
 const STACK_BASE_X = 0.21;
@@ -44,12 +49,12 @@ export class CraftingBenchRig {
   private stackMeshes: THREE.Group[] = [];
   private stackHitTargets: THREE.Object3D[] = [];
 
-  // Active folding strip, emerging pure-white 3D paper cone dart & articulated hinged scissors
+  // Active folding strip, emerging pure-white 3D paper cone dart & 3-level rigged GLB scissors
   private foldingStrip: THREE.Mesh;
   private craftedDart: THREE.Group;
   private scissorsProp: THREE.Group;
-  private scissorsJawA: THREE.Group;
-  private scissorsJawB: THREE.Group;
+  private scissorsLevel: ScissorsLevel = 0;
+  private scissorsRigs = new Map<ActiveScissorsLevel, RiggedCraftScissors>();
 
   // Dedicated disposables created locally by this rig
   private disposables: { dispose: () => void }[] = [];
@@ -164,59 +169,37 @@ export class CraftingBenchRig {
     this.craftedDart.visible = false;
     this.group.add(this.craftedDart);
 
-    // 6. Articulated 2-piece hinged craft scissors resting on the right side of the crate workspace
+    // 6. Auto-rigged 3-level craft scissors (hidden when player has no scissors!)
     this.scissorsProp = new THREE.Group();
-    this.scissorsJawA = new THREE.Group();
-    this.scissorsJawB = new THREE.Group();
-
-    const bladeMainGeo = new THREE.BoxGeometry(0.0105, 0.082, 0.0022);
-    const bladeTipGeo = new THREE.ConeGeometry(0.0056, 0.022, 4);
-    const shankGeo = new THREE.BoxGeometry(0.0075, 0.036, 0.003);
-    const ringGeo = new THREE.TorusGeometry(0.0155, 0.0038, 8, 18);
-    const rivetGeo = new THREE.CylinderGeometry(0.0032, 0.0032, 0.0075, 12);
-    this.disposables.push(bladeMainGeo, bladeTipGeo, shankGeo, ringGeo, rivetGeo);
-
-    const buildJaw = (side: 1 | -1, zOffset: number): THREE.Group => {
-      const jaw = new THREE.Group();
-      // Polished steel blade extending forward (+Y) from central pivot
-      const blade = new THREE.Mesh(bladeMainGeo, mats.metalPin);
-      blade.position.set(side * 0.0032, 0.041, zOffset);
-      blade.castShadow = true;
-
-      const tip = new THREE.Mesh(bladeTipGeo, mats.metalPin);
-      tip.position.set(side * 0.0022, 0.091, zOffset);
-      tip.rotation.y = Math.PI / 4;
-
-      // Shank connecting pivot to finger ring (-Y)
-      const shank = new THREE.Mesh(shankGeo, mats.tape);
-      shank.position.set(-side * 0.005, -0.017, zOffset);
-      shank.rotation.z = side * 0.18;
-
-      // Black ergonomic finger ring handle
-      const ring = new THREE.Mesh(ringGeo, mats.tape);
-      ring.position.set(-side * 0.014, -0.044, zOffset);
-      ring.scale.set(0.88, 1.15, 1);
-
-      jaw.add(blade, tip, shank, ring);
-      return jaw;
-    };
-
-    this.scissorsJawA = buildJaw(1, 0.0014);
-    this.scissorsJawB = buildJaw(-1, -0.0014);
-
-    // Central pivot screw rivet
-    const rivet = new THREE.Mesh(rivetGeo, mats.metalPin);
-    rivet.rotation.x = Math.PI / 2;
-
-    this.scissorsProp.add(this.scissorsJawA, this.scissorsJawB, rivet);
+    this.scissorsProp.visible = false;
     this.setScissorsRestPose();
     this.group.add(this.scissorsProp);
   }
 
+  public setScissorsLevel(level: ScissorsLevel) {
+    this.scissorsLevel = level;
+    if (level === 0) {
+      this.scissorsProp.visible = false;
+      for (const r of this.scissorsRigs.values()) r.group.visible = false;
+      return;
+    }
+    let rig = this.scissorsRigs.get(level);
+    if (!rig) {
+      rig = createRiggedCraftScissors(level);
+      this.scissorsRigs.set(level, rig);
+      this.scissorsProp.add(rig.group);
+    }
+    for (const [lvl, r] of this.scissorsRigs.entries()) {
+      r.group.visible = lvl === level;
+    }
+    this.scissorsProp.visible = true;
+    this.setScissorsJawOpen(0.11);
+  }
+
   private setScissorsJawOpen(angleRad: number) {
-    // jawA (side=+1) rotates clockwise (-angleRad) so both blade (+X) and finger loop (-X) open outward cleanly
-    this.scissorsJawA.rotation.z = -angleRad;
-    this.scissorsJawB.rotation.z = angleRad;
+    if (this.scissorsLevel === 0) return;
+    const active = this.scissorsRigs.get(this.scissorsLevel);
+    active?.setOpenAngle(angleRad);
   }
 
   private setScissorsRestPose() {

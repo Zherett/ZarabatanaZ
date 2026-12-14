@@ -20,6 +20,8 @@ import {
   GamepadNavAction,
   MOUTHPIECE_SPECS,
   RadarSnapshot,
+  SCISSORS_SPECS,
+  TIER_AURA_SPECS,
   WEAPON_SPECS,
 } from '../game/types';
 import { FullArenaMapOverlay, RadarMinimap } from './RadarMinimap';
@@ -254,7 +256,12 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const reserveFull = dartSpaceAvailable <= 0;
   const stripsNeedSpace = hud.paperStrips + 4 > hud.paperStripsMax;
 
-  const canCutSheet = hud.paperSheets > 0 && !stripsNeedSpace && hud.craftingStage === 'idle';
+  const canCutSheet =
+    hud.scissorsLevel > 0 &&
+    hud.paperSheets > 0 &&
+    !stripsNeedSpace &&
+    hud.craftingStage === 'idle';
+  const scissorsAura = hud.scissorsLevel !== 0 ? TIER_AURA_SPECS[hud.scissorsLevel] : null;
   const canMakeDart = hud.paperStrips > 0 && hud.craftingStage === 'idle' && !reserveFull;
   const totalReloadAvailable = hud.holderDarts + hud.reserveDarts;
   const staminaPct = Math.round(Math.max(0, Math.min(100, hud.stamina)));
@@ -585,6 +592,20 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       <span className="text-xs text-white/50 font-mono-num ml-0.5">
                         /{hud.reserveMax}
                       </span>
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-white/12 flex items-center gap-2.5 text-xs">
+                    <Scissors
+                      className={`w-4 h-4 shrink-0 ${
+                        scissorsAura ? scissorsAura.textClass : 'text-red-400'
+                      }`}
+                    />
+                    <span
+                      className={`font-display font-bold tracking-wider ${
+                        scissorsAura ? scissorsAura.textClass : 'text-red-300'
+                      }`}
+                    >
+                      {SCISSORS_SPECS[hud.scissorsLevel].shortName}
                     </span>
                   </div>
                 </div>
@@ -981,11 +1002,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     [ CORTAR FOLHA ]
                   </div>
                   <div className="text-[11px] font-semibold tracking-[0.1em] text-white/75 mt-0.5">
-                    {hud.paperSheets <= 0
-                      ? 'SEM FOLHAS NO BOLSO'
-                      : stripsNeedSpace
-                        ? `TIRAS CHEIAS (${hud.paperStrips}/${hud.paperStripsMax})`
-                        : 'DIVIDIR EM 4 PARTES'}
+                    {hud.scissorsLevel === 0
+                      ? 'PRECISA DE TESOURA (NV.1–3)'
+                      : hud.paperSheets <= 0
+                        ? 'SEM FOLHAS NO BOLSO'
+                        : stripsNeedSpace
+                          ? `TIRAS CHEIAS (${hud.paperStrips}/${hud.paperStripsMax})`
+                          : 'DIVIDIR EM 4 PARTES'}
                   </div>
                 </div>
               </button>

@@ -64,6 +64,8 @@ import {
   RadarSnapshot,
   ReloadSource,
   RemotePlayerState,
+  SCISSORS_SPECS,
+  ScissorsLevel,
   TARGET_SIZE_SPECS,
   TargetSize,
   WEAPON_SPECS,
@@ -91,6 +93,7 @@ import {
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
   updatePickupComparisonArrow,
+  updatePickupTierAura,
   updateWeaponChamberVisuals,
   WeaponMaterials,
 } from './weapons';
@@ -299,6 +302,7 @@ interface ActivePickup {
   weaponHolderDarts?: number;
   weaponMouthpieceLevel?: MouthpieceLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+  scissorsLevel?: Exclude<ScissorsLevel, 0>;
   holderDarts?: number;
   ammoAmount?: number;
   stripAmount?: number;
@@ -515,6 +519,7 @@ export class GameEngine {
   private inspectDuration = 1.6;
   private inspectTapSoundPlayed = false;
   private bagLevel: BagLevel = 0;
+  private scissorsLevel: ScissorsLevel = 0;
   private reserveDarts = 0; // Personal bag loose darts (separate from chambered & weapon-holder ammo!)
   private doubleBarrelIndex = 0;
   private posture: WeaponPosture = 'idle';
@@ -887,6 +892,15 @@ export class GameEngine {
     }
   }
 
+  private refreshBagPickupAuras() {
+    if (this.bagLevel >= 3) return;
+    const nextTier = Math.min(3, this.bagLevel + 1) as 1 | 2 | 3;
+    for (const p of this.pickups) {
+      if (!p.collected && p.kind === 'bag') {
+        updatePickupTierAura(p.group, nextTier);
+      }
+    }
+  }
   private clearDynamicWorld() {
     this.targets.forEach((t) => t.discMat.dispose());
     this.targets = [];
@@ -982,6 +996,8 @@ export class GameEngine {
     this.inspectTimer = 0;
     this.inspectTapSoundPlayed = false;
     this.bagLevel = 0;
+    this.scissorsLevel = 0;
+    this.craftingRig.setScissorsLevel(0);
     this.reserveDarts = 0;
     this.paperSheets = 0;
     this.paperStrips = 0;
@@ -1248,6 +1264,7 @@ export class GameEngine {
           ? shuffledWeaponCells[weaponCellCursor++]
           : { col: def.col, row: def.row };
       const pos = cellToWorld(cellCoord.col, cellCoord.row);
+      const bagNextTier = Math.min(3, this.bagLevel + 1) as 1 | 2 | 3;
       const mesh = createPickupDisplay(
         def.kind,
         def.weaponLevel,
@@ -1256,6 +1273,9 @@ export class GameEngine {
         def.mouthpieceLevel,
         'none',
         0,
+        undefined,
+        def.scissorsLevel,
+        bagNextTier,
       );
       mesh.position.set(pos.x, 0, pos.z);
       this.worldDynamicGroup.add(mesh);
@@ -1269,6 +1289,7 @@ export class GameEngine {
         weaponHolderDarts: 0,
         weaponMouthpieceLevel: 0,
         mouthpieceLevel: def.mouthpieceLevel,
+        scissorsLevel: def.scissorsLevel,
         ammoAmount: def.ammoAmount,
         label: def.label,
         x: pos.x,
@@ -1791,6 +1812,14 @@ export class GameEngine {
   public craftCutSheet() {
     if (!this.isCraftingEnabled()) return;
     if (this.phase !== 'crafting' || this.craftingStage !== 'idle') return;
+    if (this.scissorsLevel === 0) {
+      this.showToast(
+        'Você precisa de uma Tesoura (Nv. 1–3) para cortar folhas! Tiras avulsas ainda podem virar dardos.',
+        'red',
+      );
+      this.emitHud();
+      return;
+    }
     if (this.paperSheets <= 0) {
       this.showToast('Você não tem folhas de papel! Procure folhas espalhadas no chão.', 'red');
       this.emitHud();
@@ -1806,11 +1835,12 @@ export class GameEngine {
       return;
     }
 
+    const sSpec = SCISSORS_SPECS[this.scissorsLevel];
     this.sound.unlock();
     this.paperSheets -= 1;
     this.craftingStage = 'slicing';
     this.craftingTimer = 0;
-    this.craftingDuration = this.hasBoost('craft') ? 1.15 : 3.4;
+    this.craftingDuration = this.hasBoost('craft') ? sSpec.cutDurationBoost : sSpec.cutDurationNormal;
     this.craftingRig.resetSequenceTrackers();
     this.sound.playPaperRustle();
     this.emitHud();
@@ -2846,6 +2876,7 @@ export class GameEngine {
     } else if (this.bagLevel < 3 && roll < 0.34) {
       // Loot Type A (8%): Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
+      this.refreshBagPickupAuras();
       const bSpec = BAG_SPECS[this.bagLevel];
       this.spawnChestReveal(chest, 'bag');
       this.showToast(
@@ -2919,6 +2950,30 @@ export class GameEngine {
           this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
         }
       }
+    } else if (this.isCraftingEnabled() && roll < 0.64) {
+      // Loot Type C2 (10% in crafting modes): Scissors Lv.1 / Lv.2 / Lv.3 drop!
+      const sRoll = Math.random();
+      const sLvl: Exclude<ScissorsLevel, 0> =
+        this.scissorsLevel === 0
+          ? sRoll < 0.55
+            ? 1
+            : sRoll < 0.85
+              ? 2
+              : 3
+          : this.scissorsLevel === 1
+            ? sRoll < 0.65
+              ? 2
+              : 3
+            : sRoll < 0.3
+              ? 2
+              : 3;
+      this.spawnDynamicPickup('scissors', dropX, dropZ, {
+        scissorsLevel: sLvl,
+        label: SCISSORS_SPECS[sLvl].name,
+        popFromX: chest.x,
+        popFromZ: chest.z,
+      });
+      this.showToast(`Baú aberto! ${SCISSORS_SPECS[sLvl].name}`, 'cyan');
     } else if (roll < 0.92) {
       // Loot Type D (38% — boosted weapon spawn rate in chests, including the new 5-Barrel PVC Cluster!)
       const candidates: WeaponLevel[] = [2, 3, 4, 5, 6, 7];
@@ -2974,6 +3029,7 @@ export class GameEngine {
       weaponHolderDarts?: number;
       weaponMouthpieceLevel?: MouthpieceLevel;
       mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+      scissorsLevel?: Exclude<ScissorsLevel, 0>;
       holderDarts?: number;
       ammoAmount?: number;
       stripAmount?: number;
@@ -2983,6 +3039,7 @@ export class GameEngine {
     },
   ) {
     const activeLevel = this.getActiveWeapon().level;
+    const bagNextTier = Math.min(3, this.bagLevel + 1) as 1 | 2 | 3;
     const mesh = createPickupDisplay(
       kind,
       opts.weaponLevel,
@@ -2992,6 +3049,8 @@ export class GameEngine {
       opts.weaponAmmoHolder ?? 'none',
       opts.weaponMouthpieceLevel ?? 0,
       opts.weaponHolderDarts,
+      opts.scissorsLevel,
+      bagNextTier,
     );
     const hasPop = opts.popFromX !== undefined && opts.popFromZ !== undefined;
     mesh.position.set(hasPop ? opts.popFromX! : x, 0, hasPop ? opts.popFromZ! : z);
@@ -3006,6 +3065,7 @@ export class GameEngine {
       weaponHolderDarts: opts.weaponHolderDarts ?? 0,
       weaponMouthpieceLevel: opts.weaponMouthpieceLevel ?? 0,
       mouthpieceLevel: opts.mouthpieceLevel,
+      scissorsLevel: opts.scissorsLevel,
       holderDarts: opts.holderDarts,
       ammoAmount: opts.ammoAmount,
       stripAmount: opts.stripAmount,
@@ -3204,12 +3264,26 @@ export class GameEngine {
       p.collected = true;
       p.group.visible = false;
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
+      this.refreshBagPickupAuras();
       const bSpec = BAG_SPECS[this.bagLevel];
       this.sound.playPickup('quiver');
       this.showToast(
         `${bSpec.name}! Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
       );
+    } else if (p.kind === 'scissors') {
+      const nextLvl = (p.scissorsLevel ?? 1) as Exclude<ScissorsLevel, 0>;
+      if (nextLvl <= this.scissorsLevel) {
+        this.showHint(`Você já possui ${SCISSORS_SPECS[this.scissorsLevel].shortName} (melhor ou igual)!`, 1.7);
+        return;
+      }
+      p.collected = true;
+      p.group.visible = false;
+      this.scissorsLevel = nextLvl;
+      this.craftingRig.setScissorsLevel(nextLvl);
+      const sSpec = SCISSORS_SPECS[nextLvl];
+      this.sound.playPickup('quiver');
+      this.showToast(`${sSpec.name} equipada! ${sSpec.description}`, 'cyan');
     } else if (p.kind === 'paper_sheet') {
       const maxSheets = this.getPaperSheetsMax();
       if (this.paperSheets >= maxSheets) {
@@ -4998,7 +5072,26 @@ export class GameEngine {
       safeDrop.z,
       chosenBoost,
     );
-    const dropLabel = `Dardo + Boost ${BOOST_SPECS[bKind].shortName}`;
+    let dropLabel = `Dardo + Boost ${BOOST_SPECS[bKind].shortName}`;
+
+    // Drones also have a high chance (55%) to drop a Lv.2 or Lv.3 Scissors in crafting modes!
+    if (this.isCraftingEnabled() && Math.random() < 0.55) {
+      const sAng = sideAng + Math.PI * 0.75;
+      const sSpot = resolveMazeCollision(
+        safeDrop.x + Math.cos(sAng) * 0.95,
+        safeDrop.z + Math.sin(sAng) * 0.95,
+        0.38,
+        this.getCurrentGrid(),
+      );
+      const sLvl: Exclude<ScissorsLevel, 0> = Math.random() < 0.45 ? 3 : 2;
+      this.spawnDynamicPickup('scissors', sSpot.x, sSpot.z, {
+        scissorsLevel: sLvl,
+        label: SCISSORS_SPECS[sLvl].name,
+        popFromX: safeDrop.x,
+        popFromZ: safeDrop.z,
+      });
+      dropLabel += ` + ${SCISSORS_SPECS[sLvl].shortName}`;
+    }
 
     this.showToast(
       `DRONE ABATIDO! +${points} pts (${shotDist.toFixed(1)}m) · ${dropLabel}! (Respawn ${DRONE_RESPAWN_SECONDS}s)`,
@@ -5356,7 +5449,16 @@ export class GameEngine {
       bonusLabel = '+2 Dardos';
     } else {
       const accRoll = Math.random();
-      if (this.bagLevel < 3 && accRoll < 0.25) {
+      if (this.isCraftingEnabled() && accRoll < 0.18) {
+        const sLvl: Exclude<ScissorsLevel, 0> = Math.random() < 0.35 ? 2 : 1;
+        this.spawnDynamicPickup('scissors', bonusSpot.x, bonusSpot.z, {
+          scissorsLevel: sLvl,
+          label: SCISSORS_SPECS[sLvl].name,
+          popFromX: balloon.x,
+          popFromZ: balloon.z,
+        });
+        bonusLabel = SCISSORS_SPECS[sLvl].shortName;
+      } else if (this.bagLevel < 3 && accRoll < 0.36) {
         this.spawnDynamicPickup('bag', bonusSpot.x, bonusSpot.z, {
           label: 'BOLSA DE SUPRIMENTOS (MELHORIA)',
           popFromX: balloon.x,
@@ -5581,6 +5683,22 @@ export class GameEngine {
               ? `[${keyLbl}] Pegar ${BAG_SPECS[(this.bagLevel + 1) as BagLevel].name}`
               : 'Bolsa já está no nível máximo (Nv.3)';
           promptTone = this.bagLevel < 3 ? 'better' : 'worse';
+        }
+      } else if (p.kind === 'scissors') {
+        const nextLvl = (p.scissorsLevel ?? 1) as Exclude<ScissorsLevel, 0>;
+        const isUpgrade = nextLvl > this.scissorsLevel;
+        if (
+          this.settings.autoLootAttachments &&
+          popSettled &&
+          dist <= 1.25 &&
+          isUpgrade
+        ) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt = isUpgrade
+            ? `[${keyLbl}] Pegar ${SCISSORS_SPECS[nextLvl].name}`
+            : `Já possui ${SCISSORS_SPECS[this.scissorsLevel].shortName} (igual ou melhor)`;
+          promptTone = isUpgrade ? 'better' : 'worse';
         }
       } else if (p.kind === 'paper_sheet') {
         if (
@@ -5900,6 +6018,7 @@ export class GameEngine {
       reserveDarts: this.reserveDarts,
       reserveMax: this.getReserveMax(),
       bagLevel: this.bagLevel,
+      scissorsLevel: this.scissorsLevel,
       stamina: this.stamina,
       staminaExhausted: this.staminaExhausted,
       isSprinting: this.isSprinting,

@@ -44,6 +44,8 @@ import {
   MULTIPLAYER_ENABLED,
   MULTIPLAYER_MODE_SPECS,
   MultiplayerMode,
+  SCISSORS_SPECS,
+  TIER_AURA_SPECS,
   WEAPON_SPECS,
   WeaponLevel,
   WeaponSlotItem,
@@ -534,7 +536,10 @@ const InventoryModal: React.FC<{
               </div>
             ) : (
               <>
-            {/* Slot A: BOCAL (Mouthpiece) */}
+            {/* Slot A: BOCAL (Mouthpiece — colored by tier: Nv.1 Blue, Nv.2 Yellow, Nv.3 Lilac) */}
+            {(() => {
+              const bocalTier = weapon.mouthpieceLevel !== 0 ? TIER_AURA_SPECS[weapon.mouthpieceLevel] : null;
+              return (
             <div
               draggable={weapon.mouthpieceLevel > 0 && hasBothWeapons}
               onDragStart={(e) => handleDragStart(e, slotIndex, 'mouthpiece')}
@@ -550,20 +555,27 @@ const InventoryModal: React.FC<{
                   ? 'bg-amber-400/25 border-amber-300 ring-2 ring-amber-300/50'
                   : canAcceptBocal
                     ? 'bg-amber-400/10 border-amber-400/60 border-dashed'
-                    : weapon.mouthpieceLevel > 0
-                      ? 'bg-[rgba(251,191,36,0.12)] border-amber-400/55 cursor-grab active:cursor-grabbing'
+                    : bocalTier
+                      ? `${bocalTier.bgClass} ${bocalTier.borderClass} cursor-grab active:cursor-grabbing`
                       : 'bg-black/30 border-white/15'
               }`}
             >
               <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/60">
                 <span>BOCAL</span>
-                {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
-                  <GripVertical className="w-3.5 h-3.5 text-amber-300/80" />
-                )}
+                <div className="flex items-center gap-1">
+                  {bocalTier && (
+                    <span className={`font-mono-num text-[9px] font-bold px-1 border ${bocalTier.borderClass} ${bocalTier.textClass}`}>
+                      {bocalTier.badgeLabel}
+                    </span>
+                  )}
+                  {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
+                    <GripVertical className={`w-3.5 h-3.5 ${bocalTier?.textClass ?? 'text-amber-300/80'}`} />
+                  )}
+                </div>
               </div>
               <div
                 className={`mt-1 font-display text-xs font-bold tracking-wide ${
-                  weapon.mouthpieceLevel > 0 ? 'text-amber-300' : 'text-white/40'
+                  bocalTier ? bocalTier.textClass : 'text-white/40'
                 }`}
               >
                 {bocalSpec.shortName}
@@ -585,6 +597,8 @@ const InventoryModal: React.FC<{
                 </button>
               )}
             </div>
+              );
+            })()}
 
             {/* Slot B: MUNIÇÃO EXTRA (Porta-Dardos +3 ou Tambor Improvisado +6) */}
             <div
@@ -694,13 +708,17 @@ const InventoryModal: React.FC<{
           </button>
         </div>
 
-        {/* Personal Bag & Supplies Summary Strip (Always visible with limits!) */}
+        {/* Personal Bag, Scissors & Supplies Summary Strip (Always visible with tier colors!) */}
+        {(() => {
+          const bagTier = hud.bagLevel !== 0 ? TIER_AURA_SPECS[hud.bagLevel] : null;
+          const scisTier = hud.scissorsLevel !== 0 ? TIER_AURA_SPECS[hud.scissorsLevel] : null;
+          return (
         <div className="my-4 p-4 bg-white/5 border border-white/12 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Backpack
                 className={`w-5 h-5 shrink-0 ${
-                  hud.bagLevel > 0 ? 'text-lime-300' : 'text-white/45'
+                  bagTier ? bagTier.textClass : 'text-white/45'
                 }`}
               />
               <div>
@@ -708,11 +726,16 @@ const InventoryModal: React.FC<{
                   CAPACIDADE DE CARGA
                 </div>
                 <div
-                  className={`font-display text-sm font-extrabold tracking-wider ${
-                    hud.bagLevel > 0 ? 'text-lime-300' : 'text-white/85'
+                  className={`font-display text-sm font-extrabold tracking-wider flex items-center gap-2 ${
+                    bagTier ? bagTier.textClass : 'text-white/85'
                   }`}
                 >
-                  {BAG_SPECS[hud.bagLevel].name}
+                  <span>{BAG_SPECS[hud.bagLevel].name}</span>
+                  {bagTier && (
+                    <span className={`font-mono-num text-[10px] px-1.5 py-0.5 border ${bagTier.borderClass} ${bagTier.bgClass}`}>
+                      {bagTier.badgeLabel}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -724,7 +747,7 @@ const InventoryModal: React.FC<{
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {/* Personal Bag Darts */}
             <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -766,8 +789,30 @@ const InventoryModal: React.FC<{
                 <span className="text-white/45">/{hud.paperStripsMax}</span>
               </span>
             </div>
+
+            {/* Scissors Tier Card */}
+            <div
+              className={`px-3 py-2 border flex items-center justify-between gap-2 ${
+                scisTier ? `${scisTier.bgClass} ${scisTier.borderClass}` : 'bg-black/35 border-white/10'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Scissors
+                  className={`w-4 h-4 shrink-0 ${scisTier ? scisTier.textClass : 'text-white/35'}`}
+                />
+                <span
+                  className={`font-display text-[11px] font-bold tracking-wider truncate ${
+                    scisTier ? scisTier.textClass : 'text-white/45'
+                  }`}
+                >
+                  {hud.scissorsLevel > 0 ? `TESOURA ${scisTier?.badgeLabel}` : 'SEM TESOURA'}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
+          );
+        })()}
 
         {/* Two-Weapon Loadout Cards Side by Side */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

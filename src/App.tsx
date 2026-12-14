@@ -44,6 +44,7 @@ const INITIAL_HUD: GameHudState = {
   reserveDarts: 0,
   reserveMax: 5,
   bagLevel: 0,
+  scissorsLevel: 0,
   stamina: 100,
   staminaExhausted: false,
   isSprinting: false,

@@ -410,6 +410,93 @@ export const BAG_SPECS: Record<BagLevel, BagSpec> = {
   },
 };
 
+export type ScissorsLevel = 0 | 1 | 2 | 3;
+
+export interface ScissorsSpec {
+  level: ScissorsLevel;
+  name: string;
+  shortName: string;
+  cutDurationNormal: number;
+  cutDurationBoost: number;
+  description: string;
+}
+
+export const SCISSORS_SPECS: Record<ScissorsLevel, ScissorsSpec> = {
+  0: {
+    level: 0,
+    name: 'SEM TESOURA',
+    shortName: 'SEM TESOURA',
+    cutDurationNormal: 0,
+    cutDurationBoost: 0,
+    description: 'Encontre uma tesoura (Nv. 1–3) no mapa para cortar folhas.',
+  },
+  1: {
+    level: 1,
+    name: 'TESOURA BÁSICA (NV.1)',
+    shortName: 'TESOURA NV.1',
+    cutDurationNormal: 3.4,
+    cutDurationBoost: 1.15,
+    description: 'Tesoura escolar padrão. Velocidade normal de corte.',
+  },
+  2: {
+    level: 2,
+    name: 'TESOURA PRETA (NV.2)',
+    shortName: 'TESOURA NV.2',
+    cutDurationNormal: 2.75,
+    cutDurationBoost: 0.95,
+    description: 'Lâminas pretas mais afiadas. Corta ~20% mais rápido.',
+  },
+  3: {
+    level: 3,
+    name: 'TESOURA DE COSTURA (NV.3)',
+    shortName: 'TESOURA NV.3',
+    cutDurationNormal: 2.2,
+    cutDurationBoost: 0.78,
+    description: 'Tesoura vermelha de precisão. Velocidade máxima de corte.',
+  },
+};
+
+export const TIER_AURA_SPECS: Record<
+  1 | 2 | 3,
+  {
+    hex: number;
+    opacity: number;
+    glowScale: number;
+    borderClass: string;
+    textClass: string;
+    bgClass: string;
+    badgeLabel: string;
+  }
+> = {
+  1: {
+    hex: 0x60a5fa,
+    opacity: 0.55,
+    glowScale: 1.0,
+    borderClass: 'border-sky-400/55',
+    textClass: 'text-sky-300',
+    bgClass: 'bg-sky-500/12',
+    badgeLabel: 'NV.1',
+  },
+  2: {
+    hex: 0xfacc15,
+    opacity: 0.78,
+    glowScale: 1.15,
+    borderClass: 'border-yellow-400/75',
+    textClass: 'text-yellow-300',
+    bgClass: 'bg-yellow-500/15',
+    badgeLabel: 'NV.2',
+  },
+  3: {
+    hex: 0xc084fc,
+    opacity: 0.92,
+    glowScale: 1.32,
+    borderClass: 'border-purple-400/85',
+    textClass: 'text-purple-300',
+    bgClass: 'bg-purple-500/18',
+    badgeLabel: 'NV.3',
+  },
+};
+
 export type AttachmentKind = 'mouthpiece' | 'ammoHolder';
 
 /** Individual weapon instance carried in one of the player's 2 weapon slots (or dropped on the ground) */
@@ -667,6 +754,7 @@ export interface GameHudState {
   reserveDarts: number; // Personal bag loose darts (EXCLUDING chambered & weapon-holder darts)
   reserveMax: number; // Personal bag dart limit (5 / 15 / 18 / 21)
   bagLevel: BagLevel;
+  scissorsLevel: ScissorsLevel;
   stamina: number; // 0..100
   staminaExhausted: boolean;
   isSprinting: boolean;
