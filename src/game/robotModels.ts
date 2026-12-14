@@ -116,22 +116,22 @@ export function createCardboardRobotModel(
   });
   disposables.push(cardboardMat, cardboardDarkMat, tapeMat, blackTapeMat, tubeMat, targetMat);
 
-  // 1. TANK CHASSIS (y = 0.14..0.92)
-  const chassisGeo = new THREE.BoxGeometry(0.94, 0.78, 1.12);
+  // 1. TANK CHASSIS (y = 0.14..1.18 — tall enough so turret cannon fires cleanly OVER 1.54m half-walls!)
+  const chassisGeo = new THREE.BoxGeometry(0.98, 1.04, 1.16);
   const chassis = new THREE.Mesh(chassisGeo, cardboardMat);
-  chassis.position.set(0, 0.53, 0);
+  chassis.position.set(0, 0.66, 0);
   chassis.castShadow = true;
   chassis.receiveShadow = true;
   group.add(chassis);
   disposables.push(chassisGeo);
 
   // Packing tape strips sealing the chassis edges
-  const tapeTopGeo = new THREE.BoxGeometry(0.14, 0.015, 1.14);
+  const tapeTopGeo = new THREE.BoxGeometry(0.14, 0.015, 1.18);
   const tapeTop = new THREE.Mesh(tapeTopGeo, tapeMat);
-  tapeTop.position.set(0, 0.925, 0);
-  const tapeFrontGeo = new THREE.BoxGeometry(0.14, 0.79, 0.015);
+  tapeTop.position.set(0, 1.185, 0);
+  const tapeFrontGeo = new THREE.BoxGeometry(0.14, 1.05, 0.015);
   const tapeFront = new THREE.Mesh(tapeFrontGeo, tapeMat);
-  tapeFront.position.set(0, 0.53, 0.565);
+  tapeFront.position.set(0, 0.66, 0.585);
   group.add(tapeTop, tapeFront);
   disposables.push(tapeTopGeo, tapeFrontGeo);
 
@@ -176,17 +176,17 @@ export function createCardboardRobotModel(
     }
   }
 
-  // 3. SWIVEL TURRET NECK RING (y = 0.92..1.04)
-  const swivelGeo = new THREE.CylinderGeometry(0.32, 0.36, 0.12, 20);
+  // 3. SWIVEL TURRET NECK RING (y = 1.18..1.34)
+  const swivelGeo = new THREE.CylinderGeometry(0.32, 0.36, 0.16, 20);
   const swivel = new THREE.Mesh(swivelGeo, cardboardDarkMat);
-  swivel.position.set(0, 0.98, 0.02);
+  swivel.position.set(0, 1.26, 0.02);
   swivel.castShadow = true;
   group.add(swivel);
   disposables.push(swivelGeo);
 
-  // 4. ROTATING HEAD PIVOT (rotates ±45° around Y!)
+  // 4. ROTATING HEAD PIVOT (rotates ±45° around Y! Cannon sits at y=1.68m, cleanly above 1.54m half-walls!)
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 1.04, 0.02);
+  headPivot.position.set(0, 1.34, 0.02);
   group.add(headPivot);
 
   // Head cardboard cube (local y = 0..0.72 -> world y = 1.04..1.76, eyes at ~1.58m!)
@@ -230,8 +230,8 @@ export function createCardboardRobotModel(
   }
   disposables.push(hoseSegGeo);
 
-  // 5. FRONT BLOWGUN CANNON (1 barrel OR 5-barrel taped cluster)
-  const barrelOriginY = 0.28;
+  // 5. FRONT BLOWGUN CANNON (1 barrel OR 5-barrel taped cluster — world Y = 1.68m, clears 1.54m half-walls!)
+  const barrelOriginY = 0.34;
   const barrelLen = isFive ? 0.84 : 0.78;
   const barrelStartZ = 0.4;
 
@@ -346,9 +346,9 @@ export function createCardboardRobotModel(
     muzzleLocalPos: new THREE.Vector3(0, barrelOriginY, barrelStartZ + barrelLen + 0.05),
     targetLocalCenter: new THREE.Vector3(0, targetCenterY, 0),
     targetRadius: targetRadius * scale,
-    eyeHeight: 1.58 * scale,
-    bodyRadius: 0.68 * scale,
-    bodyHeight: 1.78 * scale,
+    eyeHeight: 1.84 * scale,
+    bodyRadius: 0.7 * scale,
+    bodyHeight: 2.08 * scale,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },
