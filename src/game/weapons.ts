@@ -684,21 +684,21 @@ export function createDrumHolderMesh(mats: WeaponMaterials, visibleDarts = 6): T
     const cy = Math.sin(angle) * chamberOrbit;
 
     // Short brown PVC pipe ring (same texture/material as the main barrel!)
-    const ringOuterGeo = new THREE.CylinderGeometry(chamberOuterR, chamberOuterR, chamberLen, 16, 1, true);
+    const ringOuterGeo = new THREE.CylinderGeometry(chamberOuterR, chamberOuterR, chamberLen, 20, 1, true);
     ringOuterGeo.rotateX(Math.PI / 2);
     const ringOuter = new THREE.Mesh(ringOuterGeo, mats.pvc);
     ringOuter.position.set(cx, cy, 0);
     ringOuter.castShadow = true;
     group.add(ringOuter);
 
-    const ringInnerGeo = new THREE.CylinderGeometry(chamberInnerR, chamberInnerR, chamberLen, 12, 1, true);
+    const ringInnerGeo = new THREE.CylinderGeometry(chamberInnerR, chamberInnerR, chamberLen, 20, 1, true);
     ringInnerGeo.rotateX(Math.PI / 2);
     const ringInner = new THREE.Mesh(ringInnerGeo, mats.pvcInner);
     ringInner.position.set(cx, cy, 0);
     group.add(ringInner);
 
     // Front & rear PVC ring rims so the hollow pipes look authentic up close
-    const rimGeo = new THREE.RingGeometry(chamberInnerR, chamberOuterR, 14);
+    const rimGeo = new THREE.RingGeometry(chamberInnerR, chamberOuterR, 20);
     const rearRim = new THREE.Mesh(rimGeo, mats.pvc);
     rearRim.position.set(cx, cy, chamberLen * 0.5);
     group.add(rearRim);
@@ -708,10 +708,10 @@ export function createDrumHolderMesh(mats: WeaponMaterials, visibleDarts = 6): T
     frontRim.rotation.y = Math.PI;
     group.add(frontRim);
 
-    // Pure white paper cone dart tucked into this drum chamber
+    // Pure white paper cone dart tucked cleanly inside this drum chamber (baseR 0.0063 < chamberInnerR 0.0068, zero z-fighting!)
     if (i < visibleDarts) {
-      const dart = createPaperDartMesh(mats, 0.82);
-      dart.position.set(cx, cy, -0.018);
+      const dart = createPaperDartMesh(mats, 0.7);
+      dart.position.set(cx, cy, -0.015);
       group.add(dart);
     }
   }
