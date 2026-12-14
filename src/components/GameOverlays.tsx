@@ -100,127 +100,23 @@ const TapeStrip: React.FC<{ className?: string }> = ({ className = '' }) => (
   />
 );
 
-/** Shared handcrafted duct-tape + matte brown PVC pipe logo used on both Main Menu & Pause Menu */
+/** Shared handcrafted cardboard & sniper blowgun emblem logo used on both Main Menu & Pause Menu */
 const BrandLogo: React.FC<{ subtitle: string; ribbon: string }> = ({ subtitle, ribbon }) => (
-  <div className="mb-7 -ml-1">
-    <div className="relative inline-block w-full max-w-[365px]">
-      <div
-        aria-hidden="true"
-        className="absolute -inset-x-2 top-1 bottom-2 bg-[#b7bcc2]/85 -rotate-2 border border-black/35 shadow-lg"
+  <div className="mb-5 -ml-1">
+    <div className="relative inline-block w-full max-w-[300px]">
+      <img
+        src={`${import.meta.env.BASE_URL}assets/logo-zarabatanaz.png`}
+        alt="ZarabatanaZ"
+        draggable={false}
+        className="relative w-full h-auto select-none pointer-events-none drop-shadow-[0_10px_22px_rgba(0,0,0,0.78)]"
       />
-      <div
-        aria-hidden="true"
-        className="absolute right-3 -top-2 w-14 h-5 bg-[#7a8086]/80 rotate-[26deg] border border-black/30"
-      />
-
-      <svg
-        viewBox="0 0 380 104"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="relative w-full h-auto drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
-        aria-label="ZarabatanaZ"
-      >
-        <rect
-          x="12"
-          y="64"
-          width="326"
-          height="19"
-          rx="4"
-          fill="#9b5f3d"
-          stroke="#1c1410"
-          strokeWidth="3.5"
-        />
-        <rect x="15" y="67" width="320" height="5" fill="#b4754f" opacity="0.55" />
-        <path
-          d="M326 83 H342 C350 83 355 78 355 70 V40 H336 V64 H326 Z"
-          fill="#9b5f3d"
-          stroke="#1c1410"
-          strokeWidth="3.5"
-        />
-        <rect
-          x="333"
-          y="36"
-          width="25"
-          height="9"
-          rx="2"
-          fill="#875032"
-          stroke="#1c1410"
-          strokeWidth="3"
-        />
-
-        <g transform="translate(58 73)">
-          <rect
-            x="-22"
-            y="-7"
-            width="44"
-            height="14"
-            fill="#18191b"
-            stroke="#0a0a0b"
-            strokeWidth="1.5"
-            transform="rotate(42)"
-          />
-          <rect
-            x="-22"
-            y="-7"
-            width="44"
-            height="14"
-            fill="#202226"
-            stroke="#0a0a0b"
-            strokeWidth="1.5"
-            transform="rotate(-42)"
-          />
-        </g>
-
-        <g transform="translate(298 73)">
-          <rect
-            x="-22"
-            y="-7"
-            width="44"
-            height="14"
-            fill="#18191b"
-            stroke="#0a0a0b"
-            strokeWidth="1.5"
-            transform="rotate(42)"
-          />
-          <rect
-            x="-22"
-            y="-7"
-            width="44"
-            height="14"
-            fill="#202226"
-            stroke="#0a0a0b"
-            strokeWidth="1.5"
-            transform="rotate(-42)"
-          />
-        </g>
-
-        <text
-          x="182"
-          y="58"
-          textAnchor="middle"
-          fill="#f8f6f2"
-          stroke="#141414"
-          strokeWidth="6.5"
-          paintOrder="stroke"
-          fontFamily="var(--font-display, Impact, sans-serif)"
-          fontWeight="900"
-          fontSize="42"
-          letterSpacing="1.2"
-          transform="rotate(-2 182 58)"
-        >
-          Zarabatana
-          <tspan fill="#fbbf24" fontSize="50" dx="1">
-            Z
-          </tspan>
-        </text>
-      </svg>
     </div>
 
-    <div className="mt-2 pl-2">
-      <div className="font-display text-2xl md:text-[26px] font-extrabold tracking-wider text-white drop-shadow-[0_3px_6px_rgba(0,0,0,0.85)] -rotate-1">
+    <div className="mt-1 pl-2">
+      <div className="font-display text-xl md:text-2xl font-extrabold tracking-wider text-white drop-shadow-[0_3px_6px_rgba(0,0,0,0.85)] -rotate-1">
         {subtitle}
       </div>
-      <div className="mt-1.5 inline-block bg-[#ece9e2] text-[#1a1a1a] px-3.5 py-1 text-[11px] font-display font-bold tracking-[0.14em] shadow-md -rotate-1 border border-black/25">
+      <div className="mt-1 inline-block bg-[#ece9e2] text-[#1a1a1a] px-3.5 py-1 text-[11px] font-display font-bold tracking-[0.14em] shadow-md -rotate-1 border border-black/25">
         {ribbon}
       </div>
     </div>
