@@ -269,6 +269,7 @@ interface FlyingDrone {
   baseY: number;
   targetX: number;
   targetZ: number;
+  waypoints: { x: number; z: number }[];
   speed: number;
   radius: number;
   phaseOffset: number;
@@ -1183,16 +1184,20 @@ export class GameEngine {
       }
     }
 
-    // 2b. Spawn flying tactical drones (2 in Modo Livre, 1 bonus drone in Modo Tempo) with respawn timer!
+    // 2b. Spawn flying tactical drones (2 in Modo Livre, 1 bonus drone in Modo Tempo) with wall-free corridor pathfinding!
+    const droneGrid = this.getCurrentGrid();
+    const validDroneCells = DRONE_PATROL_CELLS.filter((c) => droneGrid[c.row]?.[c.col] !== 1);
+    const dronePool = validDroneCells.length > 0 ? validDroneCells : DRONE_PATROL_CELLS;
     const droneCount = mode === 'free_play' ? 2 : 1;
     for (let i = 0; i < droneCount; i++) {
-      const startIdx = (i * 7 + Math.floor(Math.random() * DRONE_PATROL_CELLS.length)) % DRONE_PATROL_CELLS.length;
-      const nextIdx = (startIdx + 4) % DRONE_PATROL_CELLS.length;
-      const startCell = DRONE_PATROL_CELLS[startIdx];
-      const nextCell = DRONE_PATROL_CELLS[nextIdx];
+      const startIdx = (i * 7 + Math.floor(Math.random() * dronePool.length)) % dronePool.length;
+      const nextIdx = (startIdx + 4) % dronePool.length;
+      const startCell = dronePool[startIdx];
+      const nextCell = dronePool[nextIdx];
       const pos = cellToWorld(startCell.col, startCell.row);
-      const dest = cellToWorld(nextCell.col, nextCell.row);
-      const baseY = 3.55 + i * 0.65;
+      const waypoints = this.computeDroneWaypoints(pos.x, pos.z, nextCell.col, nextCell.row, droneGrid);
+      const firstWp = waypoints.shift() ?? cellToWorld(nextCell.col, nextCell.row);
+      const baseY = 3.55 + i * 0.55;
 
       const built = createFlyingDroneMesh();
       built.group.position.set(pos.x, baseY, pos.z);
@@ -1207,8 +1212,9 @@ export class GameEngine {
         y: baseY,
         z: pos.z,
         baseY,
-        targetX: dest.x,
-        targetZ: dest.z,
+        targetX: firstWp.x,
+        targetZ: firstWp.z,
+        waypoints,
         speed: 3.1 + i * 0.45,
         radius: 0.56,
         phaseOffset: i * 2.1,
@@ -4975,25 +4981,206 @@ export class GameEngine {
     }
   }
 
+  /**
+   * 4-directional BFS along non-full-wall cells (`grid[r][c] !== 1`, allowing open lanes & flight over low half-walls)
+   * with collinear waypoint simplification so drones cruise smoothly through corridors and NEVER fly through brick walls.
+   */
+  private computeDroneWaypoints(
+    startX: number,
+    startZ: number,
+    destCol: number,
+    destRow: number,
+    grid: number[][],
+  ): { x: number; z: number }[] {
+    const rows = grid.length;
+    const cols = grid[0].length;
+    let sc = Math.max(0, Math.min(cols - 1, Math.floor(startX / CELL_SIZE)));
+    let sr = Math.max(0, Math.min(rows - 1, Math.floor(startZ / CELL_SIZE)));
+
+    // If somehow currently inside a wall cell, snap start to nearest clear neighbor
+    if (grid[sr][sc] === 1) {
+      let bestDist = Infinity;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (grid[r][c] !== 1) {
+            const d2 = (r - sr) * (r - sr) + (c - sc) * (c - sc);
+            if (d2 < bestDist) {
+              bestDist = d2;
+              sr = r;
+              sc = c;
+            }
+          }
+        }
+      }
+    }
+
+    const dc = Math.max(0, Math.min(cols - 1, destCol));
+    const dr = Math.max(0, Math.min(rows - 1, destRow));
+    if ((sc === dc && sr === dr) || grid[dr][dc] === 1) {
+      return [];
+    }
+
+    const total = rows * cols;
+    const visited = new Uint8Array(total);
+    const parent = new Int16Array(total).fill(-1);
+    const queue = new Int16Array(total);
+    let head = 0;
+    let tail = 0;
+
+    const startIdx = sr * cols + sc;
+    const goalIdx = dr * cols + dc;
+    visited[startIdx] = 1;
+    queue[tail++] = startIdx;
+
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+
+    let found = false;
+    while (head < tail) {
+      const curr = queue[head++];
+      if (curr === goalIdx) {
+        found = true;
+        break;
+      }
+      const cr = Math.floor(curr / cols);
+      const cc = curr % cols;
+      for (let i = 0; i < 4; i++) {
+        const nr = cr + dirs[i][0];
+        const nc = cc + dirs[i][1];
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+        if (grid[nr][nc] === 1) continue; // Full-height brick wall blocks drones
+        const nIdx = nr * cols + nc;
+        if (visited[nIdx]) continue;
+        visited[nIdx] = 1;
+        parent[nIdx] = curr;
+        queue[tail++] = nIdx;
+      }
+    }
+
+    if (!found) return [];
+
+    // Reconstruct cell path from start -> goal
+    const cells: { col: number; row: number }[] = [];
+    let cur = goalIdx;
+    while (cur !== -1) {
+      cells.push({ col: cur % cols, row: Math.floor(cur / cols) });
+      cur = parent[cur];
+    }
+    cells.reverse();
+
+    // Remove intermediate collinear points so the drone flies straight down corridors and turns cleanly at corners
+    const simplified: { col: number; row: number }[] = [];
+    for (let i = 1; i < cells.length; i++) {
+      const prev = cells[i - 1];
+      const curr = cells[i];
+      const next = cells[i + 1];
+      if (next && curr.col - prev.col === next.col - curr.col && curr.row - prev.row === next.row - curr.row) {
+        continue;
+      }
+      simplified.push(curr);
+    }
+
+    return simplified.map((c) => cellToWorld(c.col, c.row));
+  }
+
+  /** Push-out collision check ONLY against full-height brick walls (`grid[r][c] === 1`) so drones never clip corners. */
+  private resolveDroneWallCollision(
+    x: number,
+    z: number,
+    radius: number,
+    grid: number[][],
+  ): { x: number; z: number; collided: boolean } {
+    const rows = grid.length;
+    const cols = grid[0].length;
+    let nx = x;
+    let nz = z;
+    let collided = false;
+
+    const minC = Math.max(0, Math.floor((nx - radius) / CELL_SIZE) - 1);
+    const maxC = Math.min(cols - 1, Math.floor((nx + radius) / CELL_SIZE) + 1);
+    const minR = Math.max(0, Math.floor((nz - radius) / CELL_SIZE) - 1);
+    const maxR = Math.min(rows - 1, Math.floor((nz + radius) / CELL_SIZE) + 1);
+
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        if (grid[r][c] !== 1) continue;
+        const boxMinX = c * CELL_SIZE;
+        const boxMaxX = (c + 1) * CELL_SIZE;
+        const boxMinZ = r * CELL_SIZE;
+        const boxMaxZ = (r + 1) * CELL_SIZE;
+
+        const closestX = Math.max(boxMinX, Math.min(nx, boxMaxX));
+        const closestZ = Math.max(boxMinZ, Math.min(nz, boxMaxZ));
+        const dx = nx - closestX;
+        const dz = nz - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < radius * radius) {
+          collided = true;
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const push = radius - dist;
+            nx += (dx / dist) * push;
+            nz += (dz / dist) * push;
+          } else {
+            nx += radius;
+          }
+        }
+      }
+    }
+    return { x: nx, z: nz, collided };
+  }
+
+  private pickNextDronePath(d: FlyingDrone, grid: number[][]) {
+    const validCells = DRONE_PATROL_CELLS.filter((c) => grid[c.row]?.[c.col] !== 1);
+    const pool = validCells.length > 0 ? validCells : DRONE_PATROL_CELLS;
+    const farCells = pool.filter((c) => {
+      const w = cellToWorld(c.col, c.row);
+      return Math.hypot(w.x - d.x, w.z - d.z) > 6;
+    });
+    const destCell =
+      farCells.length > 0
+        ? farCells[Math.floor(Math.random() * farCells.length)]
+        : pool[Math.floor(Math.random() * pool.length)];
+
+    const wps = this.computeDroneWaypoints(d.x, d.z, destCell.col, destCell.row, grid);
+    const first = wps.shift();
+    if (first) {
+      d.targetX = first.x;
+      d.targetZ = first.z;
+      d.waypoints = wps;
+    } else {
+      const fallback = cellToWorld(destCell.col, destCell.row);
+      d.targetX = fallback.x;
+      d.targetZ = fallback.z;
+      d.waypoints = [];
+    }
+  }
+
   private updateDrones(dt: number, elapsed: number) {
+    const grid = this.getCurrentGrid();
     for (const d of this.drones) {
       if (d.state === 'destroyed') {
         d.respawnTimer -= dt;
         if (d.respawnTimer <= 0) {
-          const candidates = DRONE_PATROL_CELLS.map((c) => cellToWorld(c.col, c.row)).filter(
-            (w) => Math.hypot(w.x - this.playerPos.x, w.z - this.playerPos.z) > 12,
-          );
+          const validCells = DRONE_PATROL_CELLS.filter((c) => grid[c.row]?.[c.col] !== 1);
+          const pool = validCells.length > 0 ? validCells : DRONE_PATROL_CELLS;
+          const candidates = pool
+            .map((c) => cellToWorld(c.col, c.row))
+            .filter((w) => Math.hypot(w.x - this.playerPos.x, w.z - this.playerPos.z) > 12);
           const pick =
             candidates[Math.floor(Math.random() * candidates.length)] ??
-            cellToWorld(DRONE_PATROL_CELLS[0].col, DRONE_PATROL_CELLS[0].row);
-          const next = DRONE_PATROL_CELLS[Math.floor(Math.random() * DRONE_PATROL_CELLS.length)];
-          const dest = cellToWorld(next.col, next.row);
+            cellToWorld(pool[0].col, pool[0].row);
 
           d.x = pick.x;
           d.z = pick.z;
           d.y = d.baseY;
-          d.targetX = dest.x;
-          d.targetZ = dest.z;
+          d.waypoints = [];
+          this.pickNextDronePath(d, grid);
           d.state = 'alive';
           d.group.visible = true;
           d.group.position.set(d.x, d.y, d.z);
@@ -5004,19 +5191,36 @@ export class GameEngine {
       const dx = d.targetX - d.x;
       const dz = d.targetZ - d.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 1.1) {
-        const nextCell =
-          DRONE_PATROL_CELLS[Math.floor(Math.random() * DRONE_PATROL_CELLS.length)];
-        const dest = cellToWorld(nextCell.col, nextCell.row);
-        d.targetX = dest.x;
-        d.targetZ = dest.z;
+      if (dist < 0.75) {
+        const nextWp = d.waypoints.shift();
+        if (nextWp) {
+          d.targetX = nextWp.x;
+          d.targetZ = nextWp.z;
+        } else {
+          this.pickNextDronePath(d, grid);
+        }
       } else {
         const vx = (dx / dist) * d.speed;
         const vz = (dz / dist) * d.speed;
-        d.x += vx * dt;
-        d.z += vz * dt;
-        const headingYaw = Math.atan2(vx, vz);
-        d.group.rotation.y = headingYaw;
+        const resolved = this.resolveDroneWallCollision(
+          d.x + vx * dt,
+          d.z + vz * dt,
+          d.radius + 0.16,
+          grid,
+        );
+        d.x = resolved.x;
+        d.z = resolved.z;
+
+        // If somehow blocked by a corner, immediately replan a clean corridor route
+        if (resolved.collided && dist > 1.2) {
+          this.pickNextDronePath(d, grid);
+        }
+
+        const targetYaw = Math.atan2(vx, vz);
+        let deltaYaw = targetYaw - d.group.rotation.y;
+        while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
+        while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+        d.group.rotation.y += deltaYaw * Math.min(1, dt * 6.5);
         // Authentic quadcopter forward pitch tilt while cruising
         d.group.rotation.x = 0.16;
         d.group.rotation.z = Math.sin(elapsed * 2.4 + d.phaseOffset) * 0.08;

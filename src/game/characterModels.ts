@@ -72,11 +72,11 @@ const HAND_POSES: Record<HandPoseName, FullHandPoseSpec> = {
     pinky: { baseX: 0.1, distalX: 0.1 },
   },
   grip_pipe: {
-    thumb: { baseX: 0.48, baseZ: 0.52, distalX: 0.42 },
-    index: { baseX: 0.88, distalX: 0.82 },
-    middle: { baseX: 0.92, distalX: 0.86 },
-    ring: { baseX: 0.94, distalX: 0.88 },
-    pinky: { baseX: 0.96, distalX: 0.9 },
+    thumb: { baseX: 0.56, baseZ: 0.42, distalX: 0.45 },
+    index: { baseX: 1.04, distalX: 0.98 },
+    middle: { baseX: 1.08, distalX: 1.02 },
+    ring: { baseX: 1.1, distalX: 1.04 },
+    pinky: { baseX: 1.12, distalX: 1.05 },
   },
   grip_handle: {
     thumb: { baseX: 0.64, baseZ: 0.68, distalX: 0.55 },

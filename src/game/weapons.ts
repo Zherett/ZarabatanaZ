@@ -716,8 +716,9 @@ export function createMouthpieceMesh(
   const coneLen = level === 1 ? 0.032 : level === 2 ? 0.046 : 0.060;
   const wallT = 0.0018;
 
-  // Single continuous outer brown PVC cone extending rearward from z = -0.004 -> coneLen - 0.004
-  const outerGeo = new THREE.CylinderGeometry(frontR, rearR, coneLen, 24, 1, true);
+  // Single continuous outer brown PVC cone extending rearward from z = -0.004 (frontR, narrow on pipe) -> coneLen - 0.004 (rearR, 3.5 cm mouth)
+  // Note: rotateX(+Math.PI/2) maps +Y (radiusTop) -> +Z (rear mouth) and -Y (radiusBottom) -> -Z (front pipe fit)
+  const outerGeo = new THREE.CylinderGeometry(rearR, frontR, coneLen, 24, 1, true);
   outerGeo.rotateX(Math.PI / 2);
   const outer = new THREE.Mesh(outerGeo, mats.pvc);
   outer.position.z = coneLen * 0.5 - 0.004;
@@ -726,8 +727,8 @@ export function createMouthpieceMesh(
 
   // Dark inner hollow bore lining (BackSide material already on mats.pvcInner)
   const innerGeo = new THREE.CylinderGeometry(
-    Math.max(0.004, frontR - wallT),
     rearR - wallT,
+    Math.max(0.004, frontR - wallT),
     coneLen,
     22,
     1,
@@ -738,7 +739,7 @@ export function createMouthpieceMesh(
   inner.position.z = coneLen * 0.5 - 0.004;
   group.add(inner);
 
-  // Clean PVC rear lip ring closing wall thickness at the 3.5 cm mouth
+  // Clean PVC rear lip ring closing wall thickness flush at the 3.5 cm mouth
   const rearRimGeo = new THREE.RingGeometry(rearR - wallT, rearR, 24);
   const rearRim = new THREE.Mesh(rearRimGeo, mats.pvc);
   rearRim.position.z = coneLen - 0.004;
@@ -757,7 +758,7 @@ export function createMouthpieceMesh(
     const tStart = 1 - 0.36;
     const tapeFrontR = THREE.MathUtils.lerp(frontR, rearR, tStart) + 0.0007;
     const tapeRearR = rearR + 0.0007;
-    const tapeGeo = new THREE.CylinderGeometry(tapeFrontR, tapeRearR, tapeLen, 24, 1, true);
+    const tapeGeo = new THREE.CylinderGeometry(tapeRearR, tapeFrontR, tapeLen, 24, 1, true);
     tapeGeo.rotateX(Math.PI / 2);
     const tapeMesh = new THREE.Mesh(tapeGeo, mats.tape);
     tapeMesh.position.z = coneLen - tapeLen * 0.5 - 0.004;
@@ -1582,9 +1583,9 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const restLeftPos = new THREE.Vector3();
   const restLeftRot = new THREE.Euler();
 
-  // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP, flush against pipe!)
-  const supportLeftPos = new THREE.Vector3(0.006, 0.002, -0.24);
-  const supportLeftRot = new THREE.Euler(0.1, -0.46, 1.38);
+  // Left hand support position directly underneath the center-bottom of the PVC pipe during reload (palm facing UP, flush against pipe without clipping!)
+  const supportLeftPos = new THREE.Vector3(-0.002, -0.012, -0.24);
+  const supportLeftRot = new THREE.Euler(0.08, -0.28, 1.28);
 
   // Left hand released off the weapon down & outward left for balance during a slide (non-sniper weapons)
   const slideReleaseLeftPos = new THREE.Vector3(-0.32, -0.24, -0.14);
@@ -1606,13 +1607,13 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     leftHand.visible = true;
     rightHand.visible = true;
     if (level === 1) {
-      // Raw pipe: right hand hugs rear pipe, left hand cradles forward pipe flush from UNDERNEATH (palm UP)
-      restRightPos.set(0.002, -0.004, -0.118);
-      restRightRot.set(0.14, -0.1, 0.14);
+      // Raw pipe: right hand hugs rear pipe from right/underneath (thumb kept clear of top sightline), left hand cradles forward pipe flush from UNDERNEATH (palm UP)
+      restRightPos.set(0.01, -0.018, -0.125);
+      restRightRot.set(0.1, -0.08, -0.22);
       restRightPose = 'grip_pipe';
 
-      restLeftPos.set(0.006, 0.004, -0.355);
-      restLeftRot.set(0.08, -0.46, 1.38);
+      restLeftPos.set(-0.002, -0.012, -0.355);
+      restLeftRot.set(0.06, -0.28, 1.28);
       restLeftPose = 'grip_pipe';
     } else if (level === 2) {
       // Rear curved handle (mid at y=-0.076, z=-0.103) + bare front barrel cradled flush from underneath
@@ -1620,8 +1621,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restRightRot.set(-0.22, -0.06, 0.04);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(0.006, 0.004, -0.355);
-      restLeftRot.set(0.08, -0.46, 1.38);
+      restLeftPos.set(-0.002, -0.012, -0.355);
+      restLeftRot.set(0.06, -0.28, 1.28);
       restLeftPose = 'grip_pipe';
     } else if (level === 7) {
       // 5-Barrel PVC Cluster: rear handle (y=-0.108, z=-0.093) & front vertical taped foregrip (y=-0.104, z=-0.365)
