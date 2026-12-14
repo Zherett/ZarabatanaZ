@@ -35,7 +35,6 @@ export class SoundEngine {
     const files: Record<string, string> = {
       blow: '/ZarabatanaZ/sounds/blow.mp3',
       dry_blow: '/ZarabatanaZ/sounds/dry_blow.mp3',
-      lick_slow: '/ZarabatanaZ/sounds/lick_slow.mp3',
       lick_fast: '/ZarabatanaZ/sounds/lick_fast.mp3',
     };
     Object.entries(files).forEach(([key, url]) => {
@@ -51,7 +50,7 @@ export class SoundEngine {
     });
   }
 
-  private playSample(key: string, volume = 0.85, playbackRate = 1.0): boolean {
+  private playSample(key: string, volume = 0.85, playbackRate = 1.0, delaySeconds = 0): boolean {
     const ctx = this.ensureReady();
     if (!ctx) return true; // Muted
     const buffer = this.sampleBuffers.get(key);
@@ -63,7 +62,7 @@ export class SoundEngine {
     gain.gain.value = volume;
     src.connect(gain);
     gain.connect(ctx.destination);
-    src.start(ctx.currentTime);
+    src.start(ctx.currentTime + Math.max(0, delaySeconds));
     return true;
   }
 
@@ -533,7 +532,8 @@ export class SoundEngine {
 
   /** Tactile wet saliva-seal / lick-across-paper sound when sealing the rolled dart seam */
   public playDartLickSeal(fast = false) {
-    if (this.playSample(fast ? 'lick_fast' : 'lick_slow', 0.86, 1.0)) {
+    // Use the crisp short audio (lick_fast.mp3) in both modes; without buff, delay start by ~0.28s
+    if (this.playSample('lick_fast', 0.86, fast ? 1.0 : 0.96, fast ? 0 : 0.28)) {
       return;
     }
     const ctx = this.ensureReady();

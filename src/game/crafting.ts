@@ -796,10 +796,10 @@ export class CraftingBenchRig {
           );
 
           this.leftHand.position.set(-0.155, -0.095, 0.055);
-          this.leftHand.rotation.set(0.45, 0.35, -0.35);
+          this.leftHand.rotation.set(-0.35, -0.35, 0.22);
 
           this.rightHand.position.set(dx + 0.045, dy - 0.036, dz + 0.015);
-          this.rightHand.rotation.set(0.18, -0.42 + sweepEase * 0.22, 0.26 - sweepEase * 0.12);
+          this.rightHand.rotation.set(-0.18, 0.42 - sweepEase * 0.22, -0.45 + sweepEase * 0.12);
         } else {
           // 3c: Pull sealed dart neatly back into showcase launch position
           const rt = (t - 0.80) / 0.20;
