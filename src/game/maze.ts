@@ -110,6 +110,15 @@ export const PLAYER_SPAWN = {
   yaw: -Math.PI / 2, // Facing +X down the first corridor
 };
 
+/** 5 randomized, unobstructed player spawn points shared cleanly across Modo Tempo & Modo Livre */
+export const PLAYER_SPAWN_POINTS: ReadonlyArray<{ col: number; row: number; yaw: number }> = [
+  { col: 1, row: 1, yaw: -Math.PI / 2 }, // Northwest corner -> facing East (+X)
+  { col: 14, row: 1, yaw: Math.PI / 2 }, // Northeast lane -> facing West (-X)
+  { col: 1, row: 15, yaw: -Math.PI / 2 }, // Southwest corner -> facing East (+X)
+  { col: 15, row: 15, yaw: Math.PI / 2 }, // Southeast corner -> facing West (-X)
+  { col: 7, row: 15, yaw: 0 }, // South-center corridor -> facing North (-Z)
+];
+
 /** 15 Floating targets for Modo Tempo */
 export const TARGET_SPAWNS: TargetSpawnDef[] = [
   { col: 5, row: 1, height: 1.75, radius: 0.62, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },

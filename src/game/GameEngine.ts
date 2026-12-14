@@ -37,6 +37,7 @@ import {
   PICKUP_SPAWNS_FREE,
   PICKUP_SPAWNS_TIME,
   PLAYER_SPAWN,
+  PLAYER_SPAWN_POINTS,
   RANDOM_WEAPON_SPAWN_CELLS,
   resolveMazeCollision,
   resolvePlatformBoxesCollision,
@@ -441,6 +442,7 @@ export class GameEngine {
   private phase: GamePhase = 'menu';
   private playerPos = new THREE.Vector3();
   private playerYaw = PLAYER_SPAWN.yaw;
+  private lastMazeSpawnIdx = -1;
   private playerPitch = 0;
   private readonly eyeHeight = 1.68;
   private readonly playerRadius = 0.45;
@@ -790,6 +792,7 @@ export class GameEngine {
   }
 
   private grantBoost(kind: BoostKind) {
+    if (kind === 'craft' && !this.isCraftingEnabled()) return;
     this.boostTimers[kind] = BOOST_SPECS[kind].durationSeconds;
   }
 
@@ -987,9 +990,16 @@ export class GameEngine {
     }
     this.clearDynamicWorld();
 
-    const spawn = cellToWorld(PLAYER_SPAWN.col, PLAYER_SPAWN.row);
+    // Pick a randomized spawn point from PLAYER_SPAWN_POINTS for Modo Tempo & Modo Livre (never repeating the same spot twice in a row)
+    let spawnIdx = Math.floor(Math.random() * PLAYER_SPAWN_POINTS.length);
+    if (PLAYER_SPAWN_POINTS.length > 1 && spawnIdx === this.lastMazeSpawnIdx) {
+      spawnIdx = (spawnIdx + 1 + Math.floor(Math.random() * (PLAYER_SPAWN_POINTS.length - 1))) % PLAYER_SPAWN_POINTS.length;
+    }
+    this.lastMazeSpawnIdx = spawnIdx;
+    const chosenSpawn = PLAYER_SPAWN_POINTS[spawnIdx];
+    const spawn = cellToWorld(chosenSpawn.col, chosenSpawn.row);
     this.playerPos.set(spawn.x, this.eyeHeight, spawn.z);
-    this.playerYaw = PLAYER_SPAWN.yaw;
+    this.playerYaw = chosenSpawn.yaw;
     this.playerPitch = 0;
     this.playerY = 0;
     this.playerVy = 0;
@@ -3120,7 +3130,9 @@ export class GameEngine {
     popFromZ?: number,
     forcedKind?: BoostKind,
   ): BoostKind {
-    const kind = forcedKind ?? this.pickRandomBoostKind();
+    const requested = forcedKind ?? this.pickRandomBoostKind();
+    const kind: BoostKind =
+      requested === 'craft' && !this.isCraftingEnabled() ? this.pickRandomBoostKind() : requested;
     const bSpec = BOOST_SPECS[kind];
     const visualKind: PickupVisualKind =
       kind === 'stamina'
@@ -5597,15 +5609,12 @@ export class GameEngine {
       0.38,
       this.getCurrentGrid(),
     );
-    // 100% GUARANTEED Buff drop from every downed drone — rotating randomly across all 3 buffs!
-    const allThreeBoosts: BoostKind[] = ['stamina', 'combat', 'craft'];
-    const chosenBoost = allThreeBoosts[Math.floor(Math.random() * allThreeBoosts.length)];
+    // 100% GUARANTEED Buff drop from every downed drone (excludes Craft boost when crafting is disabled!)
     const bKind = this.spawnBoostPickup(
       bonusSpot.x,
       bonusSpot.z,
       safeDrop.x,
       safeDrop.z,
-      chosenBoost,
     );
     let dropLabel = `Dardo + Boost ${BOOST_SPECS[bKind].shortName}`;
 

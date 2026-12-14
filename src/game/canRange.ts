@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAN_BASE_HEIGHT, CAN_BASE_RADIUS } from './canModel';
+import { CAN_BASE_HEIGHT, CAN_BASE_RADIUS, createCanModel } from './canModel';
 import { ProceduralTextures } from './textures';
 
 /**
@@ -562,6 +562,167 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
 
   group.add(ammoGroup);
   disposables.push(boxGeo, boxMat, dartConeGeo, dartConeMat, ammoSignTex, ammoSignGeo, ammoSignMat);
+
+  // 4b. Static Decorative "Conservas Especiais" Cans, Can Crates & Brand Banners in the Booth and Range!
+  const bannerLoader = new THREE.TextureLoader();
+  const brandTex = bannerLoader.load(`${import.meta.env.BASE_URL}assets/can-label.jpg`, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+  });
+  const bannerMat = new THREE.MeshStandardMaterial({
+    map: brandTex,
+    roughness: 0.52,
+    metalness: 0.05,
+  });
+  const bannerBarMat = new THREE.MeshStandardMaterial({
+    color: 0x262b30,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
+  const crateWoodMat = new THREE.MeshStandardMaterial({
+    map: textures.crateMap,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  disposables.push(brandTex, bannerMat, bannerBarMat, crateWoodMat);
+
+  const addBrandBanner = (
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+    rotY: number,
+  ) => {
+    const bGroup = new THREE.Group();
+    bGroup.position.set(x, y, z);
+    bGroup.rotation.y = rotY;
+
+    const clothGeo = new THREE.PlaneGeometry(width, height);
+    const cloth = new THREE.Mesh(clothGeo, bannerMat);
+    cloth.receiveShadow = true;
+    bGroup.add(cloth);
+
+    const barThick = Math.max(0.05, height * 0.032);
+    const barGeo = new THREE.BoxGeometry(width + barThick * 2.2, barThick, barThick * 1.1);
+    const topBar = new THREE.Mesh(barGeo, bannerBarMat);
+    topBar.position.set(0, height * 0.5 + barThick * 0.35, 0.01);
+    const botBar = new THREE.Mesh(barGeo, bannerBarMat);
+    botBar.position.set(0, -height * 0.5 - barThick * 0.35, 0.01);
+    bGroup.add(topBar, botBar);
+
+    group.add(bGroup);
+    disposables.push(clothGeo, barGeo);
+  };
+
+  // Banners inside the shooting booth ("quadradinho")
+  addBrandBanner(boothCx, 2.05, b.minZ + 0.06, 3.4, 1.75, 0); // Back wall facing +Z
+  addBrandBanner(b.minX + 0.06, 2.05, boothCz, 2.7, 1.4, Math.PI / 2); // Left wall facing +X
+  addBrandBanner(b.maxX - 0.06, 2.05, boothCz, 2.7, 1.4, -Math.PI / 2); // Right wall facing -X
+
+  // Giant sponsor banners on the massive concrete range walls
+  addBrandBanner(0.48, 6.4, 34, 9.2, 4.8, Math.PI / 2); // Left wall (near-mid)
+  addBrandBanner(W - 0.48, 6.4, 34, 9.2, 4.8, -Math.PI / 2); // Right wall (near-mid)
+  addBrandBanner(0.48, 6.4, 82, 9.2, 4.8, Math.PI / 2); // Left wall (far)
+  addBrandBanner(W - 0.48, 6.4, 82, 9.2, 4.8, -Math.PI / 2); // Right wall (far)
+  addBrandBanner(W / 2, 7.6, D - 0.5, 16.5, 8.4, Math.PI); // Centerpiece backstop banner facing the booth!
+
+  // Helper: Static open wooden crate filled with 6 non-moving 3D "Conservas Especiais" cans
+  const addStaticCanCrate = (x: number, y: number, z: number, rotY: number) => {
+    const cGroup = new THREE.Group();
+    cGroup.position.set(x, y, z);
+    cGroup.rotation.y = rotY;
+
+    const cw = 0.84;
+    const ch = 0.24;
+    const cd = 0.58;
+    const wallT = 0.04;
+
+    const bottomGeo = new THREE.BoxGeometry(cw, wallT, cd);
+    const bottom = new THREE.Mesh(bottomGeo, crateWoodMat);
+    bottom.position.y = wallT * 0.5;
+    bottom.castShadow = true;
+    bottom.receiveShadow = true;
+    cGroup.add(bottom);
+
+    const fbGeo = new THREE.BoxGeometry(cw, ch, wallT);
+    const front = new THREE.Mesh(fbGeo, crateWoodMat);
+    front.position.set(0, ch * 0.5, cd * 0.5 - wallT * 0.5);
+    front.castShadow = true;
+    front.receiveShadow = true;
+    const back = new THREE.Mesh(fbGeo, crateWoodMat);
+    back.position.set(0, ch * 0.5, -cd * 0.5 + wallT * 0.5);
+    back.castShadow = true;
+    back.receiveShadow = true;
+    cGroup.add(front, back);
+
+    const lrGeo = new THREE.BoxGeometry(wallT, ch, cd - wallT * 2);
+    const left = new THREE.Mesh(lrGeo, crateWoodMat);
+    left.position.set(-cw * 0.5 + wallT * 0.5, ch * 0.5, 0);
+    left.castShadow = true;
+    left.receiveShadow = true;
+    const right = new THREE.Mesh(lrGeo, crateWoodMat);
+    right.position.set(cw * 0.5 - wallT * 0.5, ch * 0.5, 0);
+    right.castShadow = true;
+    right.receiveShadow = true;
+    cGroup.add(left, right);
+
+    // Mini brand plaque on the front of the crate
+    const plaqueGeo = new THREE.PlaneGeometry(0.46, 0.16);
+    const plaque = new THREE.Mesh(plaqueGeo, bannerMat);
+    plaque.position.set(0, ch * 0.5, cd * 0.5 + 0.004);
+    cGroup.add(plaque);
+
+    disposables.push(bottomGeo, fbGeo, lrGeo, plaqueGeo);
+
+    // 3x2 grid of static 3D cans nestled inside the open crate
+    const canScale = 0.58;
+    for (let r = 0; r < 2; r++) {
+      for (let col = 0; col < 3; col++) {
+        const can = createCanModel({ scale: canScale });
+        can.group.position.set(-0.23 + col * 0.23, wallT, -0.12 + r * 0.24);
+        can.group.rotation.y = (col - 1) * 0.22;
+        cGroup.add(can.group);
+      }
+    }
+
+    group.add(cGroup);
+  };
+
+  const addStaticCan = (x: number, y: number, z: number, scale: number, rotY: number) => {
+    const can = createCanModel({ scale });
+    can.group.position.set(x, y, z);
+    can.group.rotation.y = rotY;
+    group.add(can.group);
+  };
+
+  // Decorative static 3-can pyramid on the LEFT side of the shooting booth counter
+  const counterCanScale = 0.62;
+  const counterCanH = CAN_BASE_HEIGHT * counterCanScale;
+  const counterCanR = CAN_BASE_RADIUS * counterCanScale;
+  addStaticCan(23.55 - counterCanR * 1.1, b.counterHeight, b.maxZ - 0.12, counterCanScale, Math.PI + 0.18);
+  addStaticCan(23.55 + counterCanR * 1.1, b.counterHeight, b.maxZ - 0.12, counterCanScale, Math.PI - 0.15);
+  addStaticCan(23.55, b.counterHeight + counterCanH, b.maxZ - 0.12, counterCanScale, Math.PI + 0.04);
+
+  // Decorative static can crates & loose cans on the booth floor (tucked neatly in the corners)
+  const floorMatTopY = 0.04;
+  // Back-left corner: 2 crates on floor + 1 crate stacked slightly angled + loose cans beside them
+  addStaticCanCrate(23.35, floorMatTopY, 3.85, 0.14);
+  addStaticCanCrate(23.35, floorMatTopY, 4.62, -0.06);
+  addStaticCanCrate(23.32, floorMatTopY + 0.28, 3.92, -0.22);
+  addStaticCan(24.15, floorMatTopY, 3.72, 0.72, 0.35);
+  addStaticCan(24.44, floorMatTopY, 3.88, 0.72, -0.25);
+  addStaticCan(24.29, floorMatTopY + CAN_BASE_HEIGHT * 0.72, 3.79, 0.72, 0.08);
+
+  // Back-right corner: 1 can crate + 2 stacked decorative cans on the floor
+  addStaticCanCrate(30.65, floorMatTopY, 3.9, -0.28);
+  addStaticCan(29.95, floorMatTopY, 3.68, 0.72, -0.4);
+  addStaticCan(29.95, floorMatTopY + CAN_BASE_HEIGHT * 0.72, 3.68, 0.72, -0.15);
+
+  // Front-left corner of the booth floor: small decorative pair of cans
+  addStaticCan(23.08, floorMatTopY, 8.35, 0.68, Math.PI * 0.42);
+  addStaticCan(23.34, floorMatTopY, 8.55, 0.68, Math.PI * 0.75);
 
   // 5. Downrange Props (concrete tables, wooden crates, barriers, sniper pillars & pedestals)
   const crateMat = new THREE.MeshStandardMaterial({
