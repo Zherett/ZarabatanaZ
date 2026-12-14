@@ -981,5 +981,145 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.1);
   }
+
+  /** Mechanical puff + cardboard pop when a robot fires a dart */
+  public playRobotFire(distanceMeters = 10) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const atten = Math.max(0.18, 1 - distanceMeters / 36);
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.11);
+    g.gain.setValueAtTime(0.14 * atten, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  /** Dull hollow cardboard thud when a dart hits a robot's armored body (non-target) */
+  public playCardboardThud() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  /** Satisfying cardboard collapse + servo power-down when a robot is defeated */
+  public playRobotDestroy(isBoss = false) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(isBoss ? 220 : 320, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + (isBoss ? 0.65 : 0.42));
+    g.gain.setValueAtTime(isBoss ? 0.24 : 0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isBoss ? 0.68 : 0.45));
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + (isBoss ? 0.7 : 0.46));
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1200, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.25, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      noise.connect(lp);
+      lp.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.34);
+    }
+  }
+
+  /** Sharp thump + sting when an enemy dart hits the player (-10 HP) */
+  public playPlayerDamage() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.16);
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  /** Bright uplifting chime when collecting a red Health Boost (+20 HP) */
+  public playHealthHeal() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = [523.25, 659.25, 783.99];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  /** Dramatic low warning horn when the 10th Boss Robot enters the arena */
+  public playBossAlert() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const t0 = now + i * 0.32;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(135, t0);
+      osc.frequency.linearRampToValueAtTime(115, t0 + 0.26);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(420, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.22, t0 + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    }
+  }
 }
 

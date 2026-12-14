@@ -61,7 +61,7 @@ export const FREE_MAZE_GRID: number[][] = [
 
 export function getGridForMode(mode: GameMode): number[][] {
   if (mode === 'can_range') return CAN_RANGE_RADAR_GRID;
-  return mode === 'free_play' ? FREE_MAZE_GRID : MAZE_GRID;
+  return mode === 'free_play' || mode === 'robot_invasion' ? FREE_MAZE_GRID : MAZE_GRID;
 }
 
 export function cellToWorld(col: number, row: number): { x: number; z: number } {
@@ -376,7 +376,7 @@ export function buildMazeGeometry(
   const disposables: { dispose: () => void }[] = [];
 
   const grid = getGridForMode(mode);
-  const isFreePlay = mode === 'free_play';
+  const isFreePlay = mode === 'free_play' || mode === 'robot_invasion';
   const rows = grid.length;
   const cols = grid[0].length;
   const worldW = cols * CELL_SIZE;

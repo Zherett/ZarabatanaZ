@@ -3,6 +3,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
 import { createCanModel } from './canModel';
 import {
+  createCardboardRobotModel,
+  createHealthBoostPickupMesh,
+  createRobotAmmoCrateMesh,
+  RobotModelInstance,
+  RobotVariant,
+} from './robotModels';
+import {
   buildCanRangeGeometry,
   buildCanTargetSpawns,
   CAN_RANGE_AMMO_STATION,
@@ -186,6 +193,7 @@ function loadSavedSettings(): GameSettings {
     const savedGp = parsed.gamepadBindings ?? {};
     return {
       sprintMode: parsed.sprintMode === 'toggle' ? 'toggle' : 'hold',
+      crouchMode: parsed.crouchMode === 'hold' ? 'hold' : 'toggle',
       keepSprintAfterSlide:
         typeof parsed.keepSprintAfterSlide === 'boolean' ? parsed.keepSprintAfterSlide : true,
       aimStyle: parsed.aimStyle === 'weapon_sight' ? 'weapon_sight' : 'crosshair',
@@ -308,7 +316,7 @@ interface ActiveChest {
 
 interface ActivePickup {
   id: string;
-  kind: PickupVisualKind;
+  kind: PickupVisualKind | 'health_pack';
   weaponLevel?: WeaponLevel;
   weaponLoadedDarts?: number;
   weaponAmmoHolder?: AmmoHolderKind;
@@ -340,6 +348,43 @@ interface FlyingDart {
   trailTimer: number;
   bounced: boolean;
   isSniper: boolean;
+}
+
+interface EnemyDart {
+  mesh: THREE.Group;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  gravity: number;
+  drag: number;
+  life: number;
+}
+
+interface ActiveRobot {
+  id: number;
+  variant: RobotVariant;
+  model: RobotModelInstance;
+  x: number;
+  z: number;
+  bodyYaw: number;
+  headYaw: number; // Relative to bodyYaw, clamped to [-PI/4, +PI/4] (±45°)
+  hitsRemaining: number;
+  hitsMax: number;
+  moveSpeed: number;
+  visionRange: number;
+  proximityRange: number;
+  state: 'patrol' | 'chase';
+  patrolTargetX: number;
+  patrolTargetZ: number;
+  lastSeenX: number;
+  lastSeenZ: number;
+  lostSightTimer: number;
+  scanPhase: number;
+  shotsInClip: number;
+  clipMax: number;
+  shotCooldown: number;
+  reloadTimer: number;
+  reloadDuration: number;
+  hitFlashTimer: number;
 }
 
 interface CollectibleDropDart {
@@ -411,6 +456,14 @@ export class GameEngine {
   private mazeGroup: THREE.Group | null = null;
   private mazeDispose: () => void = () => {};
   private targets: FloatingTarget[] = [];
+  private robots: ActiveRobot[] = [];
+  private enemyDarts: EnemyDart[] = [];
+  private robotsDefeated = 0;
+  private robotsSpawnedCommon = 0;
+  private readonly robotsTotalGoal = 10;
+  private robotSpawnTimer = 60;
+  private robotSpawnDuration = 60;
+  private bossPhase: 'none' | 'countdown' | 'active' = 'none';
   private canTargets: Array<{
     id: number;
     group: THREE.Group;
@@ -466,6 +519,11 @@ export class GameEngine {
   private blockSprintUntilRelease = false;
   private isSliding = false;
   private slideTimer = 0;
+  private isCrouching = false;
+  private crouchProgress = 0; // 0..1 smooth crouch camera height blend
+  private playerHealth = 100;
+  private readonly playerMaxHealth = 100;
+  private damageFlash = 0;
   private hiddenSlideTuning: HiddenSlideTuning = loadHiddenSlideTuning();
   private slideCooldown = 0;
   private slideProgress = 0; // 0..1 smooth blend for crouch, tilt, hands & test leg sprite
@@ -762,7 +820,11 @@ export class GameEngine {
     if (this.multiplayerMode !== null) {
       return MULTIPLAYER_MODE_SPECS[this.multiplayerMode].craftingEnabled;
     }
-    return this.gameMode === 'free_play';
+    return this.gameMode === 'free_play' || this.gameMode === 'robot_invasion';
+  }
+
+  private hasHealthMechanic(): boolean {
+    return this.gameMode === 'robot_invasion';
   }
 
   private getReserveMax(): number {
@@ -829,7 +891,7 @@ export class GameEngine {
 
   private getClimbableBoxes(): SolidPlatformBox[] {
     const boxes: SolidPlatformBox[] = [];
-    if (this.gameMode === 'free_play') {
+    if (this.gameMode === 'free_play' || this.gameMode === 'robot_invasion') {
       for (const c of CRATE_WORKBENCHES) {
         boxes.push({
           x: c.x,
@@ -887,7 +949,7 @@ export class GameEngine {
     // Subtle atmosphere tint matching each mode
     if (mode === 'can_range') {
       this.scene.fog = new THREE.FogExp2(0xcbdbe8, 0.0038);
-    } else if (mode === 'free_play') {
+    } else if (mode === 'free_play' || mode === 'robot_invasion') {
       this.scene.fog = new THREE.FogExp2(0xc4d5e3, 0.0135);
     } else {
       this.scene.fog = new THREE.FogExp2(0xb6cde0, 0.0175);
@@ -960,6 +1022,9 @@ export class GameEngine {
     // Detach reusable shared-resource tin cans BEFORE disposeObject3D runs!
     this.canTargets.forEach((c) => this.worldDynamicGroup.remove(c.group));
     this.canTargets = [];
+    this.robots.forEach((r) => r.model.dispose());
+    this.robots = [];
+    this.enemyDarts = [];
     this.targets.forEach((t) => t.discMat.dispose());
     this.targets = [];
     this.balloons.forEach((b) => b.dispose());
@@ -1014,6 +1079,15 @@ export class GameEngine {
     this.slideTimer = 0;
     this.slideCooldown = 0;
     this.slideProgress = 0;
+    this.isCrouching = false;
+    this.crouchProgress = 0;
+    this.playerHealth = this.playerMaxHealth;
+    this.damageFlash = 0;
+    this.robotsDefeated = 0;
+    this.robotsSpawnedCommon = 0;
+    this.robotSpawnDuration = 60;
+    this.robotSpawnTimer = 60;
+    this.bossPhase = 'none';
     this.slideDustTimer = 0;
     this.slideBuffered = false;
     this.jumpedWhileSprinting = false;
@@ -1152,7 +1226,12 @@ export class GameEngine {
       depthWrite: false,
     });
 
-    const targetDefs = mode === 'free_play' ? FREE_TARGET_SPAWNS : TARGET_SPAWNS;
+    const targetDefs =
+      mode === 'robot_invasion'
+        ? []
+        : mode === 'free_play'
+          ? FREE_TARGET_SPAWNS
+          : TARGET_SPAWNS;
     // Balanced shuffled distribution of all 3 dynamic target sizes across the map!
     const sizePool: TargetSize[] = targetDefs.map((_, i) =>
       i % 3 === 0 ? 'large' : i % 3 === 1 ? 'medium' : 'small',
@@ -1254,8 +1333,8 @@ export class GameEngine {
       });
     });
 
-    // 2. Spawn 4 roaming goofy-face balloons in Modo Livre
-    if (mode === 'free_play') {
+    // 2. Spawn 4 roaming goofy-face balloons in Modo Livre & Invasão Robótica
+    if (mode === 'free_play' || mode === 'robot_invasion') {
       const knotColors = [0xdc2626, 0xd97706, 0x16a34a, 0x2563eb];
       const startIndices = [0, 4, 8, 12];
       for (let i = 0; i < 4; i++) {
@@ -1297,7 +1376,7 @@ export class GameEngine {
     const droneGrid = this.getCurrentGrid();
     const validDroneCells = DRONE_PATROL_CELLS.filter((c) => droneGrid[c.row]?.[c.col] !== 1);
     const dronePool = validDroneCells.length > 0 ? validDroneCells : DRONE_PATROL_CELLS;
-    const droneCount = mode === 'free_play' ? 2 : 1;
+    const droneCount = mode === 'robot_invasion' ? 0 : mode === 'free_play' ? 2 : 1;
     for (let i = 0; i < droneCount; i++) {
       const startIdx = (i * 7 + Math.floor(Math.random() * dronePool.length)) % dronePool.length;
       const nextIdx = (startIdx + 4) % dronePool.length;
@@ -1333,7 +1412,8 @@ export class GameEngine {
     }
 
     // 3. Spawn small wooden supply chests ("Baús")
-    const chestDefs = mode === 'free_play' ? CHEST_SPAWNS_FREE : CHEST_SPAWNS_TIME;
+    const chestDefs =
+      mode === 'free_play' || mode === 'robot_invasion' ? CHEST_SPAWNS_FREE : CHEST_SPAWNS_TIME;
     chestDefs.forEach((def) => {
       const cell = cellToWorld(def.col, def.row);
       const cx = cell.x + def.ox;
@@ -1362,7 +1442,8 @@ export class GameEngine {
     });
 
     // 4. Spawn floor pickups — weapons are randomized across valid arena spots every match!
-    const pickupDefs = mode === 'free_play' ? PICKUP_SPAWNS_FREE : PICKUP_SPAWNS_TIME;
+    const pickupDefs =
+      mode === 'free_play' || mode === 'robot_invasion' ? PICKUP_SPAWNS_FREE : PICKUP_SPAWNS_TIME;
     const shuffledWeaponCells = [...RANDOM_WEAPON_SPAWN_CELLS];
     for (let i = shuffledWeaponCells.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -1414,8 +1495,8 @@ export class GameEngine {
       });
     });
 
-    // 5. Spawn hidden loose white paper sheets ONLY in Modo Livre (crafting enabled)
-    if (mode === 'free_play') {
+    // 5. Spawn hidden loose white paper sheets ONLY in crafting modes (Modo Livre & Invasão Robótica)
+    if (mode === 'free_play' || mode === 'robot_invasion') {
       PAPER_SHEET_SPAWNS.forEach((def) => {
         const cell = cellToWorld(def.col, def.row);
         const sx = cell.x + def.ox;
@@ -2399,6 +2480,9 @@ export class GameEngine {
           this.isSliding = false;
           this.slideCooldown = 0.25;
         }
+        if (this.isCrouching) {
+          this.isCrouching = false;
+        }
         this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
@@ -2408,8 +2492,13 @@ export class GameEngine {
         if (this.slideCooldown <= 0 && !this.staminaExhausted && this.stamina >= 12) {
           this.slideBuffered = true;
         }
-      } else {
+      } else if (this.isSprinting) {
+        this.isCrouching = false;
         this.tryStartSlide();
+      } else if (this.settings.crouchMode === 'hold') {
+        this.isCrouching = true;
+      } else {
+        this.isCrouching = !this.isCrouching;
       }
     } else if (e.code === this.settings.inspectKey && !e.repeat) {
       this.tryStartInspect();
@@ -2473,6 +2562,9 @@ export class GameEngine {
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === 'KeyC' && this.settings.crouchMode === 'hold') {
+      this.isCrouching = false;
+    }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       this.blockSprintUntilRelease = false;
     }
@@ -3185,7 +3277,11 @@ export class GameEngine {
     const roll = Math.random();
     const active = this.getActiveWeapon();
 
-    if (roll < 0.26) {
+    if (this.hasHealthMechanic() && roll < 0.22) {
+      // Exclusive Red Health Pack (+20 HP) drop from Supply Chest in modes with Health mechanic!
+      this.spawnHealthPackPickup(dropX, dropZ, chest.x, chest.z);
+      this.showToast('Baú aberto! Buff de Vida (+20 HP) encontrado!', 'red');
+    } else if (roll < 0.26) {
       // Loot Type 0 (26%): Temporary Boost (Stamina 5m, Combat Agility 5m, or Craft Scissors 3m in Modo Livre)
       const chosen = this.pickRandomBoostKind();
       this.grantBoost(chosen);
@@ -3639,6 +3735,19 @@ export class GameEngine {
       }
       this.sound.playPaperRustle();
       this.showToast(`+${added} Tiras de Papel (${this.paperStrips}/${maxStrips})`, 'gold');
+    } else if (p.kind === 'health_pack') {
+      if (!this.hasHealthMechanic()) return;
+      if (this.playerHealth >= this.playerMaxHealth) {
+        this.showHint('Vida já está cheia (100/100)!', 1.4);
+        return;
+      }
+      p.collected = true;
+      p.group.visible = false;
+      const before = this.playerHealth;
+      this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 20);
+      const healed = this.playerHealth - before;
+      this.sound.playHealthHeal();
+      this.showToast(`+${healed} de Vida recuperada (${this.playerHealth}/${this.playerMaxHealth})`, 'red');
     } else if (
       p.kind === 'boost_stamina' ||
       p.kind === 'boost_combat' ||
@@ -4300,7 +4409,11 @@ export class GameEngine {
         moveX /= len;
         moveZ /= len;
 
-        const walkSpeed = THREE.MathUtils.lerp(3.65, 2.3, this.aimProgress) * meleeSpeedMult;
+        const crouchMult = this.isCrouching ? 0.58 : 1.0;
+        const walkSpeed = THREE.MathUtils.lerp(3.65, 2.3, this.aimProgress) * meleeSpeedMult * crouchMult;
+        if (this.isSprinting && this.isCrouching) {
+          this.isCrouching = false;
+        }
         const currentSpeed = this.isSprinting ? 7.35 * meleeSpeedMult : walkSpeed;
         const sinY = Math.sin(this.playerYaw);
         const cosY = Math.cos(this.playerYaw);
@@ -4369,6 +4482,8 @@ export class GameEngine {
       this.isSliding ? 14 : 10,
       dt,
     );
+    const wantCrouch = this.isCrouching && !this.isSliding && this.isGrounded;
+    this.crouchProgress = THREE.MathUtils.damp(this.crouchProgress, wantCrouch ? 1 : 0, 12, dt);
 
     // 3D Platform Support (floor = 0, wooden crafting crates, supply chests & low brick walls!)
     const supportY =
@@ -4429,11 +4544,13 @@ export class GameEngine {
     const slideRumble = this.isSliding ? Math.sin(this.slideTimer * 36) * 0.008 : 0;
     const headBobY = this.isSliding ? slideRumble : Math.sin(this.walkBobTime * 2) * bobAmp;
     const slideEyeDrop = this.slideProgress * 0.76; // 1.68m -> 0.92m low slide camera!
+    const crouchEyeDrop = this.crouchProgress * 0.6; // 1.68m -> 1.08m cleanly below 1.54m half-walls!
+    const eyeDrop = Math.max(slideEyeDrop, crouchEyeDrop);
     const camRoll = this.slideProgress * 0.075 * (1 - this.aimProgress * 0.65);
 
     this.camera.position.set(
       this.playerPos.x,
-      this.eyeHeight - slideEyeDrop + this.playerY + headBobY,
+      this.eyeHeight - eyeDrop + this.playerY + headBobY,
       this.playerPos.z,
     );
     this.camera.rotation.set(
@@ -5257,7 +5374,7 @@ export class GameEngine {
   }
 
   private updateBalloons(dt: number, elapsed: number) {
-    if (this.gameMode !== 'free_play') return;
+    if (this.gameMode !== 'free_play' && this.gameMode !== 'robot_invasion') return;
     const grid = this.getCurrentGrid();
 
     for (const b of this.balloons) {
@@ -5904,6 +6021,59 @@ export class GameEngine {
         continue;
       }
 
+      // 1d. Check swept hit against Cardboard Robots (Invasão Robótica):
+      //     Head-top bullseye target = damage; any other part of robot body = dart crumples & falls!
+      if (!dart.bounced && this.robots.length > 0 && segLen > 1e-4) {
+        let hitRobot: ActiveRobot | null = null;
+        let hitRobotHeadTarget = false;
+        let hitRobotPoint: THREE.Vector3 | null = null;
+        let bestRobotT = wallHitT;
+        const segLenSq = segLen * segLen;
+
+        for (const r of this.robots) {
+          // 1) Check head-top bullseye target world center
+          const targetWorldPos = r.model.targetLocalCenter.clone();
+          r.model.headPivot.localToWorld(targetWorldPos);
+          _v3.subVectors(targetWorldPos, prevPos);
+          const projT = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+          if (projT <= bestRobotT + 0.04) {
+            const closestT = prevPos.clone().addScaledVector(segVec, projT);
+            if (closestT.distanceTo(targetWorldPos) <= r.model.targetRadius + 0.095) {
+              bestRobotT = projT;
+              hitRobot = r;
+              hitRobotHeadTarget = true;
+              hitRobotPoint = closestT;
+              continue;
+            }
+          }
+
+          // 2) Check armored cardboard body cylinder (non-target -> crumple & drop!)
+          const bodyCenterY = r.model.bodyHeight * 0.5;
+          _v3.set(r.x - prevPos.x, bodyCenterY - prevPos.y, r.z - prevPos.z);
+          const projB = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+          if (projB <= bestRobotT + 0.04) {
+            const closestB = prevPos.clone().addScaledVector(segVec, projB);
+            const horizD = Math.hypot(closestB.x - r.x, closestB.z - r.z);
+            if (closestB.y >= 0.04 && closestB.y <= r.model.bodyHeight + 0.02 && horizD <= r.model.bodyRadius) {
+              bestRobotT = projB;
+              hitRobot = r;
+              hitRobotHeadTarget = false;
+              hitRobotPoint = closestB;
+            }
+          }
+        }
+
+        if (hitRobot && hitRobotPoint) {
+          if (hitRobotHeadTarget) {
+            this.handleRobotTargetHit(hitRobot, dart, hitRobotPoint);
+          } else {
+            this.handleRobotBodyDeflect(dart, hitRobotPoint);
+          }
+          this.flyingDarts.splice(i, 1);
+          continue;
+        }
+      }
+
       // 2. Continuous swept wall collision (tall & half-height walls) -> crisp impact puff + paper cone crumples!
       if (wallHitT <= 1.0) {
         const hitFrac = Math.max(0, wallHitT - 0.04);
@@ -5979,9 +6149,19 @@ export class GameEngine {
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
 
-    // Independent 28% chance for popped balloons to drop a glowing 3D Boost canister!
+    // Independent 28% chance for popped balloons to drop a glowing 3D Boost canister (or Red Health Pack in Invasão Robótica)!
     let boostDropName: string | null = null;
-    if (Math.random() < 0.28) {
+    if (this.hasHealthMechanic() && Math.random() < 0.35) {
+      const bAngle = Math.random() * Math.PI * 2;
+      const bSpot = resolveMazeCollision(
+        balloon.x + Math.cos(bAngle) * 0.72,
+        balloon.z + Math.sin(bAngle) * 0.72,
+        0.38,
+        this.getCurrentGrid(),
+      );
+      this.spawnHealthPackPickup(bSpot.x, bSpot.z, balloon.x, balloon.z);
+      boostDropName = 'VIDA +20';
+    } else if (Math.random() < 0.28) {
       const bAngle = Math.random() * Math.PI * 2;
       const bSpot = resolveMazeCollision(
         balloon.x + Math.cos(bAngle) * 0.72,
@@ -6327,6 +6507,16 @@ export class GameEngine {
               ? `[${keyLbl}]${this.settings.autoLootPaper ? ' ou passe por cima' : ''}: ${p.label}`
               : `Limite de tiras atingido (${this.paperStrips}/${this.getPaperStripsMax()})`;
           promptTone = this.paperStrips < this.getPaperStripsMax() ? 'item' : 'worse';
+        }
+      } else if (p.kind === 'health_pack') {
+        if (popSettled && dist <= 1.25 && this.playerHealth < this.playerMaxHealth) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt =
+            this.playerHealth < this.playerMaxHealth
+              ? `[${keyLbl}] ou passe por cima: ${p.label}`
+              : 'Vida já está cheia (100/100)';
+          promptTone = this.playerHealth < this.playerMaxHealth ? 'better' : 'default';
         }
       } else if (
         p.kind === 'boost_stamina' ||
@@ -6741,7 +6931,623 @@ export class GameEngine {
     }
   }
 
+  /** Exclusive Red Health Boost (+20 HP) pickup — ONLY spawns in modes with Health mechanic! */
+  private spawnHealthPackPickup(x: number, z: number, popFromX?: number, popFromZ?: number) {
+    if (!this.hasHealthMechanic()) return;
+    const mesh = createHealthBoostPickupMesh();
+    const hasPop = popFromX !== undefined && popFromZ !== undefined;
+    mesh.position.set(hasPop ? popFromX : x, 0, hasPop ? popFromZ : z);
+    this.worldDynamicGroup.add(mesh);
+    this.pickups.push({
+      id: `hp-${this.dynamicIdCounter++}`,
+      kind: 'health_pack',
+      label: 'BUFF DE VIDA (+20 HP)',
+      x,
+      z,
+      popFromX,
+      popFromZ,
+      popProgress: hasPop ? 0 : 1,
+      group: mesh,
+      collected: false,
+    });
+  }
+
+  /** 15-Dart Ammo Crate dropped by defeated cardboard robots */
+  private spawnRobotAmmoBox15(x: number, z: number, popFromX?: number, popFromZ?: number) {
+    const mesh = createRobotAmmoCrateMesh(this.textures);
+    const hasPop = popFromX !== undefined && popFromZ !== undefined;
+    mesh.position.set(hasPop ? popFromX : x, 0, hasPop ? popFromZ : z);
+    this.worldDynamicGroup.add(mesh);
+    this.pickups.push({
+      id: `ammo15-${this.dynamicIdCounter++}`,
+      kind: 'ammo',
+      ammoAmount: 15,
+      label: 'CAIXA DE BALAS (+15 DARDOS)',
+      x,
+      z,
+      popFromX,
+      popFromZ,
+      popProgress: hasPop ? 0 : 1,
+      group: mesh,
+      collected: false,
+    });
+  }
+
+  /**
+   * True 3D Line-of-Sight ray-march between two points against the current maze grid (tall & half-walls).
+   * If the player is crouched (eye ~1.08m) behind a half-wall (1.54m), LOS is cleanly blocked!
+   */
+  private hasClearLineOfSight(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+  ): boolean {
+    const grid = this.getCurrentGrid();
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.25) return true;
+    const steps = Math.max(2, Math.ceil(dist / 0.35));
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const px = ax + dx * t;
+      const py = ay + dy * t;
+      const pz = az + dz * t;
+      if (isPointInsideWall(px, py, pz, grid)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Dynamic spawn interval: 0 robots -> 60s, 1 robot -> 30s, 2 robots -> 60s */
+  private getDynamicRobotSpawnDelay(activeCount: number): number {
+    if (activeCount === 1) return 30;
+    return 60;
+  }
+
+  /** Picks a walkable corridor cell FAR from the player and out of direct line of sight */
+  private pickFarRobotSpawn(): { x: number; z: number } {
+    const grid = this.getCurrentGrid();
+    const candidates: Array<{ x: number; z: number; score: number }> = [];
+    const playerEyeY = this.camera.position.y || this.eyeHeight;
+
+    for (const cell of BALLOON_ROAM_CELLS) {
+      if (grid[cell.row]?.[cell.col] !== 0) continue;
+      const pos = cellToWorld(cell.col, cell.row);
+      const distPlayer = Math.hypot(pos.x - this.playerPos.x, pos.z - this.playerPos.z);
+      const tooCloseToRobot = this.robots.some((r) => Math.hypot(r.x - pos.x, r.z - pos.z) < 6.0);
+      if (tooCloseToRobot) continue;
+
+      const visible = this.hasClearLineOfSight(
+        pos.x,
+        1.58,
+        pos.z,
+        this.playerPos.x,
+        playerEyeY,
+        this.playerPos.z,
+      );
+      // Strongly prefer spots > 22m away and hidden behind walls
+      const score = distPlayer + (visible ? -18 : 16) + Math.random() * 4;
+      candidates.push({ x: pos.x, z: pos.z, score });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    if (candidates.length > 0) {
+      const topPool = candidates.slice(0, Math.min(4, candidates.length));
+      const pick = topPool[Math.floor(Math.random() * topPool.length)];
+      return { x: pick.x, z: pick.z };
+    }
+    return cellToWorld(15, 15);
+  }
+
+  private pickRandomRobotPatrolTarget(fromX: number, fromZ: number): { x: number; z: number } {
+    const grid = this.getCurrentGrid();
+    const valid = BALLOON_ROAM_CELLS.filter((c) => grid[c.row]?.[c.col] === 0);
+    for (let tries = 0; tries < 8; tries++) {
+      const c = valid[Math.floor(Math.random() * valid.length)];
+      if (!c) break;
+      const p = cellToWorld(c.col, c.row);
+      if (Math.hypot(p.x - fromX, p.z - fromZ) > 7) return p;
+    }
+    return cellToWorld(8, 7);
+  }
+
+  private spawnCardboardRobot(variant: RobotVariant) {
+    const spawn = this.pickFarRobotSpawn();
+    const model = createCardboardRobotModel(variant, this.textures);
+    const patrol = this.pickRandomRobotPatrolTarget(spawn.x, spawn.z);
+    const initYaw = Math.atan2(patrol.x - spawn.x, patrol.z - spawn.z);
+
+    model.group.position.set(spawn.x, 0, spawn.z);
+    model.group.rotation.y = initYaw;
+    this.worldDynamicGroup.add(model.group);
+
+    const isBoss = variant === 'boss';
+    const isFive = variant === 'five' || isBoss;
+    const hitsMax = isBoss ? 10 : isFive ? 3 : 2;
+    const clipMax = isFive ? 5 : 1;
+
+    this.robots.push({
+      id: this.dynamicIdCounter++,
+      variant,
+      model,
+      x: spawn.x,
+      z: spawn.z,
+      bodyYaw: initYaw,
+      headYaw: 0,
+      hitsRemaining: hitsMax,
+      hitsMax,
+      moveSpeed: isBoss ? 2.45 : isFive ? 1.8 : 2.0,
+      visionRange: isBoss ? 15.0 : 10.0,
+      proximityRange: 5.0,
+      state: 'patrol',
+      patrolTargetX: patrol.x,
+      patrolTargetZ: patrol.z,
+      lastSeenX: spawn.x,
+      lastSeenZ: spawn.z,
+      lostSightTimer: 0,
+      scanPhase: Math.random() * Math.PI * 2,
+      shotsInClip: clipMax,
+      clipMax,
+      shotCooldown: 0.6,
+      reloadTimer: 0,
+      reloadDuration: isBoss ? 2.6 : isFive ? 3.2 : 2.2,
+      hitFlashTimer: 0,
+    });
+
+    if (isBoss) {
+      this.bossPhase = 'active';
+      this.sound.playBossAlert();
+      this.showToast('ALERTA! ROBÔ CHEFE DE PAPELÃO ENTROU NA ARENA!', 'red');
+    } else {
+      const label = variant === 'five' ? 'Robô 5 Canos' : 'Robô 1 Cano';
+      this.showToast(`${label} entrou na arena! (${this.robots.length} ativos)`, 'gold');
+    }
+    this.emitHud();
+  }
+
+  /** Updates dynamic wave/boss spawn timers & AI movement, vision, ±45° head aim, and firing for all robots */
+  private updateRobots(dt: number) {
+    if (this.gameMode !== 'robot_invasion') return;
+
+    // 1. Dynamic Spawn & Boss Countdown Logic
+    const commonRemainingToSpawn = Math.max(0, 9 - this.robotsSpawnedCommon);
+    if (this.bossPhase === 'none') {
+      if (commonRemainingToSpawn > 0 && this.robots.length < 3) {
+        this.robotSpawnTimer -= dt;
+        if (this.robotSpawnTimer <= 0) {
+          // Alternate/randomize between single-barrel and 5-barrel common robots
+          const variant: RobotVariant =
+            this.robotsSpawnedCommon === 0
+              ? 'single'
+              : Math.random() < 0.5
+                ? 'single'
+                : 'five';
+          this.robotsSpawnedCommon += 1;
+          this.spawnCardboardRobot(variant);
+
+          // Set next dynamic spawn interval based on new active robot count!
+          if (this.robotsSpawnedCommon < 9 && this.robots.length < 3) {
+            const nextDelay = this.getDynamicRobotSpawnDelay(this.robots.length);
+            this.robotSpawnDuration = nextDelay;
+            this.robotSpawnTimer = nextDelay;
+          } else {
+            this.robotSpawnTimer = 0;
+          }
+        }
+      } else if (this.robotsDefeated >= 9 && this.robots.length === 0) {
+        // ALL 9 common robots defeated and arena is completely empty -> start 1:00 Boss countdown!
+        this.bossPhase = 'countdown';
+        this.robotSpawnDuration = 60;
+        this.robotSpawnTimer = 60;
+        this.sound.playBossAlert();
+        this.showToast('Todos os 9 robôs derrotados! O CHEFE surgirá em 1:00 — prepare-se!', 'red');
+        this.emitHud();
+      }
+    } else if (this.bossPhase === 'countdown') {
+      this.robotSpawnTimer -= dt;
+      if (this.robotSpawnTimer <= 0) {
+        this.robotSpawnTimer = 0;
+        this.spawnCardboardRobot('boss');
+      }
+    }
+
+    // 2. Per-Robot AI, Vision, Movement, Head Tracking (±45°) & Shooting
+    const grid = this.getCurrentGrid();
+    const playerEyeY = this.camera.position.y || this.eyeHeight;
+
+    for (const r of this.robots) {
+      // Decay red hit flash on head bullseye target
+      if (r.hitFlashTimer > 0) {
+        r.hitFlashTimer = Math.max(0, r.hitFlashTimer - dt);
+        r.model.targetMat.emissive.setHex(0xef4444);
+        r.model.targetMat.emissiveIntensity = (r.hitFlashTimer / 0.22) * 0.9;
+      } else {
+        r.model.targetMat.emissiveIntensity = 0;
+      }
+
+      const dxP = this.playerPos.x - r.x;
+      const dzP = this.playerPos.z - r.z;
+      const distToPlayer = Math.hypot(dxP, dzP);
+      const angleToPlayer = Math.atan2(dxP, dzP);
+
+      // Compute angle diff relative to head's world facing direction
+      const headWorldYaw = r.bodyYaw + r.headYaw;
+      let diffFromHead = angleToPlayer - headWorldYaw;
+      while (diffFromHead > Math.PI) diffFromHead -= Math.PI * 2;
+      while (diffFromHead < -Math.PI) diffFromHead += Math.PI * 2;
+
+      // Vision rules:
+      // - Must ALWAYS have unobstructed 3D Line of Sight (crouching behind a half-wall blocks vision even at <=5m!)
+      // - Front FOV cone (±52°) up to visionRange (10m normal, 15m boss)
+      // - OR 360° proximity detection within 5m (with clear LOS)
+      let canSeePlayer = false;
+      if (distToPlayer <= r.visionRange) {
+        const inFrontCone = Math.abs(diffFromHead) <= 0.92; // ~52° half-angle
+        const inCloseProximity = distToPlayer <= r.proximityRange;
+        if (inFrontCone || inCloseProximity) {
+          canSeePlayer = this.hasClearLineOfSight(
+            r.x,
+            r.model.eyeHeight,
+            r.z,
+            this.playerPos.x,
+            playerEyeY,
+            this.playerPos.z,
+          );
+        }
+      }
+
+      if (canSeePlayer) {
+        r.state = 'chase';
+        r.lastSeenX = this.playerPos.x;
+        r.lastSeenZ = this.playerPos.z;
+        r.lostSightTimer = 0;
+      } else if (r.state === 'chase') {
+        r.lostSightTimer += dt;
+        if (r.lostSightTimer > 3.2) {
+          r.state = 'patrol';
+          const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
+          r.patrolTargetX = nextP.x;
+          r.patrolTargetZ = nextP.z;
+        }
+      }
+
+      // Determine movement target & desired body/head angles
+      let moveTargetX = r.patrolTargetX;
+      let moveTargetZ = r.patrolTargetZ;
+      let shouldDrive = true;
+
+      if (r.state === 'chase') {
+        moveTargetX = r.lastSeenX;
+        moveTargetZ = r.lastSeenZ;
+        if (canSeePlayer && distToPlayer < 4.6) {
+          // Hold comfortable firing distance when directly facing player
+          shouldDrive = false;
+        }
+      } else {
+        const dPatrol = Math.hypot(r.patrolTargetX - r.x, r.patrolTargetZ - r.z);
+        if (dPatrol < 1.35) {
+          const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
+          r.patrolTargetX = nextP.x;
+          r.patrolTargetZ = nextP.z;
+          moveTargetX = nextP.x;
+          moveTargetZ = nextP.z;
+        }
+      }
+
+      const desiredBodyYaw = Math.atan2(moveTargetX - r.x, moveTargetZ - r.z);
+      let bodyDiff = desiredBodyYaw - r.bodyYaw;
+      while (bodyDiff > Math.PI) bodyDiff -= Math.PI * 2;
+      while (bodyDiff < -Math.PI) bodyDiff += Math.PI * 2;
+      const maxTurn = (r.state === 'chase' ? 1.85 : 1.25) * dt;
+      r.bodyYaw += THREE.MathUtils.clamp(bodyDiff, -maxTurn, maxTurn);
+
+      // Drive forward slowly with wall collision + stuck recovery
+      let actualMoved = 0;
+      if (shouldDrive) {
+        const step = r.moveSpeed * dt;
+        const nx = r.x + Math.sin(r.bodyYaw) * step;
+        const nz = r.z + Math.cos(r.bodyYaw) * step;
+        const resolved = resolveMazeCollision(nx, nz, 0.72, grid, 0);
+        actualMoved = Math.hypot(resolved.x - r.x, resolved.z - r.z);
+        r.x = resolved.x;
+        r.z = resolved.z;
+
+        // Avoid overlapping other robots
+        for (const other of this.robots) {
+          if (other.id === r.id) continue;
+          const odx = r.x - other.x;
+          const odz = r.z - other.z;
+          const od = Math.hypot(odx, odz);
+          if (od > 0.001 && od < 1.55) {
+            const push = (1.55 - od) * 0.5;
+            r.x += (odx / od) * push;
+            r.z += (odz / od) * push;
+          }
+        }
+
+        // If blocked by a corner while patrolling, pick a fresh waypoint
+        if (r.state === 'patrol' && actualMoved < step * 0.25) {
+          const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
+          r.patrolTargetX = nextP.x;
+          r.patrolTargetZ = nextP.z;
+        }
+      }
+
+      // Spin cardboard tread gears proportionally to distance driven
+      if (actualMoved > 0.0005) {
+        const wheelSpin = actualMoved / 0.19;
+        for (const w of r.model.wheelMeshes) {
+          w.rotation.x += wheelSpin;
+        }
+      }
+
+      // Head rotation strictly clamped to ±45° (±Math.PI / 4) relative to chassis!
+      let targetHeadRelYaw = 0;
+      if (r.state === 'chase') {
+        let rel = angleToPlayer - r.bodyYaw;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        targetHeadRelYaw = THREE.MathUtils.clamp(rel, -Math.PI / 4, Math.PI / 4);
+      } else {
+        r.scanPhase += dt * 1.1;
+        targetHeadRelYaw = Math.sin(r.scanPhase) * (Math.PI / 4) * 0.85;
+      }
+      r.headYaw = THREE.MathUtils.damp(r.headYaw, targetHeadRelYaw, 6.5, dt);
+
+      r.model.group.position.set(r.x, 0, r.z);
+      r.model.group.rotation.y = r.bodyYaw;
+      r.model.headPivot.rotation.y = r.headYaw;
+
+      // Weapon reload & firing (Weapon Lv.2 + Mouthpiece Lv.3 ballistics; 0.35s cadence on 5-barrel!)
+      if (r.reloadTimer > 0) {
+        r.reloadTimer = Math.max(0, r.reloadTimer - dt);
+        if (r.reloadTimer <= 0) {
+          r.shotsInClip = r.clipMax;
+          r.shotCooldown = 0.25;
+        }
+      } else {
+        if (r.shotCooldown > 0) {
+          r.shotCooldown = Math.max(0, r.shotCooldown - dt);
+        }
+        if (canSeePlayer && r.shotCooldown <= 0 && r.shotsInClip > 0 && Math.abs(diffFromHead) < 0.36) {
+          this.fireRobotDart(r, playerEyeY);
+          r.shotsInClip -= 1;
+          if (r.shotsInClip <= 0) {
+            r.reloadTimer = r.reloadDuration;
+          } else {
+            // 5-barrel fires 1 dart every ~0.35s!
+            r.shotCooldown = 0.35;
+          }
+        }
+      }
+    }
+  }
+
+  /** Fires an enemy paper dart with Weapon Lv.2 + Mouthpiece Lv.3 ballistics */
+  private fireRobotDart(r: ActiveRobot, targetY: number) {
+    r.model.group.updateMatrixWorld(true);
+    const muzzleWorld = r.model.muzzleLocalPos.clone();
+    r.model.headPivot.localToWorld(muzzleWorld);
+
+    // Weapon Lv.2 (dartSpeed 29, gravityScale 1.05, airDrag 0.32) * Mouthpiece Lv.3 (1.38 / 0.44 / 0.56)
+    const speed = WEAPON_SPECS[2].dartSpeed * MOUTHPIECE_SPECS[3].speedMult; // ~40.02 m/s
+    const gravity = 9.81 * WEAPON_SPECS[2].gravityScale * MOUTHPIECE_SPECS[3].gravityMult; // ~4.53 m/s²
+    const drag = WEAPON_SPECS[2].airDrag * MOUTHPIECE_SPECS[3].dragMult; // ~0.179
+
+    const aimTarget = new THREE.Vector3(
+      this.playerPos.x + (Math.random() - 0.5) * 0.28,
+      targetY - 0.14 + (Math.random() - 0.5) * 0.2,
+      this.playerPos.z + (Math.random() - 0.5) * 0.28,
+    );
+    const dist = muzzleWorld.distanceTo(aimTarget);
+    const flightT = dist / speed;
+    // Slight ballistic elevation compensation
+    aimTarget.y += 0.5 * gravity * flightT * flightT * 0.85;
+
+    const dir = aimTarget.sub(muzzleWorld).normalize();
+    const dartMesh = createPaperDartMesh(this.weaponMats, 1.3);
+    dartMesh.position.copy(muzzleWorld);
+    dartMesh.lookAt(muzzleWorld.clone().add(dir));
+    this.worldDynamicGroup.add(dartMesh);
+
+    this.enemyDarts.push({
+      mesh: dartMesh,
+      pos: muzzleWorld,
+      vel: dir.multiplyScalar(speed),
+      gravity,
+      drag,
+      life: 0,
+    });
+
+    this.sound.playRobotFire(dist);
+  }
+
+  private updateEnemyDarts(dt: number) {
+    if (this.enemyDarts.length === 0) return;
+    const grid = this.getCurrentGrid();
+    const playerEyeY = this.camera.position.y || this.eyeHeight;
+
+    for (let i = this.enemyDarts.length - 1; i >= 0; i--) {
+      const d = this.enemyDarts[i];
+      d.life += dt;
+      const prev = _v1.copy(d.pos);
+      const dragFactor = Math.max(0.4, 1 - d.drag * dt);
+      d.vel.x *= dragFactor;
+      d.vel.z *= dragFactor;
+      d.vel.y -= d.gravity * dt;
+      d.pos.addScaledVector(d.vel, dt);
+
+      // Swept check against walls & player hitbox
+      const seg = _v2.subVectors(d.pos, prev);
+      const segLen = seg.length();
+      let hitWall = false;
+      let hitPlayer = false;
+      const steps = Math.max(1, Math.ceil(segLen / 0.22));
+      for (let s = 1; s <= steps; s++) {
+        const frac = s / steps;
+        const sx = prev.x + seg.x * frac;
+        const sy = prev.y + seg.y * frac;
+        const sz = prev.z + seg.z * frac;
+        if (sy <= 0.04 || isPointInsideWall(sx, sy, sz, grid)) {
+          hitWall = true;
+          break;
+        }
+        const horizToPlayer = Math.hypot(sx - this.playerPos.x, sz - this.playerPos.z);
+        if (horizToPlayer <= this.playerRadius + 0.08 && sy >= this.playerY && sy <= playerEyeY + 0.18) {
+          hitPlayer = true;
+          break;
+        }
+      }
+
+      if (hitPlayer) {
+        this.worldDynamicGroup.remove(d.mesh);
+        this.enemyDarts.splice(i, 1);
+        this.applyPlayerDamage(10);
+        continue;
+      }
+
+      if (hitWall || d.life > 3.5) {
+        this.worldDynamicGroup.remove(d.mesh);
+        this.enemyDarts.splice(i, 1);
+        continue;
+      }
+
+      d.mesh.position.copy(d.pos);
+      d.mesh.lookAt(d.pos.x + d.vel.x, d.pos.y + d.vel.y, d.pos.z + d.vel.z);
+    }
+  }
+
+  private applyPlayerDamage(amount: number) {
+    if (!this.hasHealthMechanic() || this.phase !== 'playing') return;
+    this.playerHealth = Math.max(0, this.playerHealth - amount);
+    this.damageFlash = 1.0;
+    this.recoilKick = Math.min(1, this.recoilKick + 0.35);
+    this.sound.playPlayerDamage();
+    this.triggerGamepadRumble(160, 0.6, 0.5);
+
+    if (this.playerHealth <= 0) {
+      this.phase = 'defeated';
+      this.wasPointerLocked = false;
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock?.();
+      }
+      this.emitHud();
+      return;
+    }
+    this.emitHud();
+  }
+
+  /** Player dart hit the bullseye target on TOP of a robot's head! */
+  private handleRobotTargetHit(r: ActiveRobot, dart: FlyingDart, hitPoint: THREE.Vector3) {
+    this.worldDynamicGroup.remove(dart.mesh);
+    this.shotsHit += 1;
+    r.hitsRemaining -= 1;
+    r.hitFlashTimer = 0.22;
+
+    // Alert robot immediately if shot from afar!
+    r.state = 'chase';
+    r.lastSeenX = this.playerPos.x;
+    r.lastSeenZ = this.playerPos.z;
+    r.lostSightTimer = 0;
+
+    this.hitMarker = 'bullseye';
+    this.hitMarkerTimer = 0.22;
+    this.bullseyes += 1;
+    this.spawnImpactBurst(hitPoint, true, r.variant === 'boss' ? 0xdc2626 : 0xf59e0b);
+
+    if (r.hitsRemaining > 0) {
+      this.sound.playTargetHit(true);
+      this.score += 120;
+      const name = r.variant === 'boss' ? 'CHEFE' : r.variant === 'five' ? 'Robô 5 Canos' : 'Robô 1 Cano';
+      this.showToast(`Alvo acertado em ${name}! (${r.hitsRemaining}/${r.hitsMax} restantes)`, 'gold');
+      this.emitHud();
+      return;
+    }
+
+    // Robot defeated!
+    const isBoss = r.variant === 'boss';
+    this.sound.playRobotDestroy(isBoss);
+    this.spawnImpactBurst(new THREE.Vector3(r.x, 1.2, r.z), true, isBoss ? 0x7f1d1d : 0xcfa574);
+    this.worldDynamicGroup.remove(r.model.group);
+    r.model.dispose();
+    const idx = this.robots.indexOf(r);
+    if (idx !== -1) this.robots.splice(idx, 1);
+
+    this.robotsDefeated += 1;
+    this.targetsDestroyedCount += 1;
+    this.score += isBoss ? 1500 : r.variant === 'five' ? 450 : 300;
+
+    // Drops: 1 Ammo Crate (15 darts) + 2 Red Health Packs (+20 HP each)!
+    const grid = this.getCurrentGrid();
+    const ammoSpot = resolveMazeCollision(r.x, r.z, 0.35, grid);
+    this.spawnRobotAmmoBox15(ammoSpot.x, ammoSpot.z, r.x, r.z);
+
+    for (let h = 0; h < 2; h++) {
+      const ang = h * Math.PI + (Math.random() - 0.5) * 0.7;
+      const hpSpot = resolveMazeCollision(
+        r.x + Math.cos(ang) * 0.95,
+        r.z + Math.sin(ang) * 0.95,
+        0.35,
+        grid,
+      );
+      this.spawnHealthPackPickup(hpSpot.x, hpSpot.z, r.x, r.z);
+    }
+
+    // Recompute dynamic spawn timer if we dropped below 3 active common robots
+    if (!isBoss && this.robotsSpawnedCommon < 9 && this.robots.length < 3 && this.robotSpawnTimer <= 0) {
+      const nextDelay = this.getDynamicRobotSpawnDelay(this.robots.length);
+      this.robotSpawnDuration = nextDelay;
+      this.robotSpawnTimer = nextDelay;
+    }
+
+    this.showToast(
+      isBoss
+        ? 'ROBÔ CHEFE DERROTADO! VITÓRIA!'
+        : `Robô derrotado (${this.robotsDefeated}/10)! Dropou Caixa +15 Balas e 2 Buffs de Vida!`,
+      'gold',
+    );
+    this.checkVictoryCondition();
+    this.emitHud();
+  }
+
+  /** Player dart hit a robot's armored cardboard body (non-target) -> dart crumples and drops! */
+  private handleRobotBodyDeflect(dart: FlyingDart, hitPoint: THREE.Vector3) {
+    this.worldDynamicGroup.remove(dart.mesh);
+    this.sound.playCardboardThud();
+    this.spawnImpactBurst(hitPoint, false, 0xb58c5e);
+
+    // Spawn crumpled paper cone on the floor right below the impact!
+    const crumpled = createPaperDartMesh(this.weaponMats, 0.95);
+    crumpled.scale.set(1.25, 0.45, 0.55);
+    crumpled.position.set(hitPoint.x, 0.04, hitPoint.z);
+    crumpled.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
+    this.worldDynamicGroup.add(crumpled);
+    this.crumpledDarts.push(crumpled);
+    if (this.crumpledDarts.length > 40) {
+      const old = this.crumpledDarts.shift();
+      if (old) this.worldDynamicGroup.remove(old);
+    }
+  }
+
   private checkVictoryCondition() {
+    if (this.gameMode === 'robot_invasion') {
+      if (this.robotsDefeated >= this.robotsTotalGoal && this.phase === 'playing') {
+        this.phase = 'victory';
+        this.wasPointerLocked = false;
+        if (document.pointerLockElement === this.renderer.domElement) {
+          document.exitPointerLock?.();
+        }
+        this.sound.playPickup('weapon');
+        this.emitHud();
+      }
+      return;
+    }
     if (this.gameMode === 'can_range') {
       const remaining = this.canTargets.filter(
         (c) => c.state === 'standing' || c.state === 'falling_upright',
@@ -6771,7 +7577,14 @@ export class GameEngine {
   }
 
   private checkOutOfAmmo(dt: number) {
-    if (this.phase !== 'playing' || this.gameMode === 'free_play' || this.gameMode === 'can_range') return;
+    if (
+      this.phase !== 'playing' ||
+      this.gameMode === 'free_play' ||
+      this.gameMode === 'can_range' ||
+      this.gameMode === 'robot_invasion'
+    ) {
+      return;
+    }
     const targetsLeft = this.targets.filter((t) => t.state !== 'destroyed').length;
     if (targetsLeft === 0) return;
 
@@ -6863,6 +7676,23 @@ export class GameEngine {
       isSprinting: this.isSprinting,
       isSliding: this.isSliding,
       slideProgress: this.slideProgress,
+      isCrouching: this.isCrouching,
+      crouchProgress: this.crouchProgress,
+      hasHealthMechanic: this.hasHealthMechanic(),
+      playerHealth: this.playerHealth,
+      playerMaxHealth: this.playerMaxHealth,
+      damageFlash: this.damageFlash,
+      robotsActive: this.robots.length,
+      robotsDefeated: this.robotsDefeated,
+      robotsTotal: this.robotsTotalGoal,
+      nextRobotSpawnProgress:
+        this.robotSpawnDuration > 0
+          ? THREE.MathUtils.clamp(1 - this.robotSpawnTimer / this.robotSpawnDuration, 0, 1)
+          : 0,
+      nextRobotSpawnSeconds: Math.max(0, this.robotSpawnTimer),
+      bossPhase: this.bossPhase,
+      bossHitsRemaining: this.robots.find((r) => r.variant === 'boss')?.hitsRemaining ?? 0,
+      bossHitsMax: 10,
       paperSheets: this.paperSheets,
       paperSheetsMax: this.getPaperSheetsMax(),
       paperStrips: this.paperStrips,
@@ -6936,8 +7766,8 @@ export class GameEngine {
         }
       }
       blips.push({ x: CAN_RANGE_AMMO_STATION.x, z: CAN_RANGE_AMMO_STATION.z, type: 'ammo' });
-    } else if (this.gameMode === 'free_play') {
-      // Modo Livre: targets are HIDDEN from minimap! Only crafting crates are marked!
+    } else if (this.gameMode === 'free_play' || this.gameMode === 'robot_invasion') {
+      // Modo Livre & Invasão Robótica: targets/robots are HIDDEN from minimap! Only crafting crates are marked!
       for (const c of CRATE_WORKBENCHES) {
         blips.push({ x: c.x, z: c.z, type: 'crate' });
       }
@@ -6965,11 +7795,13 @@ export class GameEngine {
       grid: this.getCurrentGrid(),
       blips,
       areaLabel:
-        this.gameMode === 'can_range'
-          ? 'ESTANDE DE TIRO · MODO LATAS'
-          : this.gameMode === 'free_play'
-            ? 'PÁTIO DE TIJOLOS · LIVRE'
-            : 'LABIRINTO · MODO TEMPO',
+        this.gameMode === 'robot_invasion'
+          ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
+          : this.gameMode === 'can_range'
+            ? 'ESTANDE DE TIRO · MODO LATAS'
+            : this.gameMode === 'free_play'
+              ? 'PÁTIO DE TIJOLOS · LIVRE'
+              : 'LABIRINTO · MODO TEMPO',
     };
     if (this.radarDrawCallback) {
       this.radarDrawCallback(snapshot);
@@ -7074,6 +7906,8 @@ export class GameEngine {
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateCanTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
+      this.updateRobots(dt);
+      this.updateEnemyDarts(dt);
       this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
       this.updateParticles(dt);
@@ -7100,6 +7934,8 @@ export class GameEngine {
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateCanTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
+      this.updateRobots(dt);
+      this.updateEnemyDarts(dt);
       this.updateDrones(dt, this.elapsedSeconds);
       this.updateChests(dt, this.elapsedSeconds);
       this.updateFlyingDarts(dt);
@@ -7107,6 +7943,9 @@ export class GameEngine {
       this.updateParticles(dt);
       this.checkOutOfAmmo(dt);
 
+      if (this.damageFlash > 0) {
+        this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
+      }
       if (this.hitMarkerTimer > 0) {
         this.hitMarkerTimer -= dt;
         if (this.hitMarkerTimer <= 0) this.hitMarker = 'none';

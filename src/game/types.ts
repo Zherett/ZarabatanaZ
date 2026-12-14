@@ -1,7 +1,7 @@
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type ArsenalWeaponId = WeaponLevel | 'karambit';
 
-export type GameMode = 'time_attack' | 'free_play' | 'can_range';
+export type GameMode = 'time_attack' | 'free_play' | 'can_range' | 'robot_invasion';
 
 export type MultiplayerMode = 'coop' | 'arena';
 
@@ -526,6 +526,7 @@ export type GamePhase =
   | 'inventory'
   | 'paused'
   | 'victory'
+  | 'defeated'
   | 'out_of_ammo';
 
 export type TargetSize = 'large' | 'medium' | 'small';
@@ -565,6 +566,7 @@ export type GamepadNavAction = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'b
 export type ReloadSource = 'bag' | 'quiver' | 'drum';
 
 export type SprintMode = 'hold' | 'toggle';
+export type CrouchMode = 'toggle' | 'hold';
 
 export type GamepadAction =
   | 'fire'
@@ -620,6 +622,7 @@ export function formatGamepadButtonLabel(btnIndex: number): string {
 
 export interface GameSettings {
   sprintMode: SprintMode;
+  crouchMode: CrouchMode;
   keepSprintAfterSlide: boolean;
   aimStyle: AimStyle;
   showTelemetry: boolean;
@@ -641,6 +644,7 @@ export interface GameSettings {
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   sprintMode: 'hold',
+  crouchMode: 'toggle',
   keepSprintAfterSlide: true,
   aimStyle: 'crosshair',
   showTelemetry: false,
@@ -769,6 +773,20 @@ export interface GameHudState {
   isSprinting: boolean;
   isSliding: boolean;
   slideProgress: number; // 0..1 smooth crouch/slide blend for HUD & test leg sprite
+  isCrouching: boolean;
+  crouchProgress: number; // 0..1 smooth camera crouch blend
+  hasHealthMechanic: boolean;
+  playerHealth: number;
+  playerMaxHealth: number;
+  damageFlash: number; // 0..1 red vignette impulse on hit
+  robotsActive: number;
+  robotsDefeated: number;
+  robotsTotal: number;
+  nextRobotSpawnProgress: number; // 0..1 circular ring fill for next robot spawn
+  nextRobotSpawnSeconds: number; // seconds remaining until next robot/boss spawns
+  bossPhase: 'none' | 'countdown' | 'active';
+  bossHitsRemaining: number;
+  bossHitsMax: number;
   paperSheets: number;
   paperSheetsMax: number;
   paperStrips: number;

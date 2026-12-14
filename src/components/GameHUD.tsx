@@ -273,6 +273,153 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
   return (
     <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden select-none">
+      {/* RED DAMAGE VIGNETTE FLASH (Invasão Robótica / Health modes) */}
+      {hud.damageFlash > 0.02 && (
+        <div
+          className="absolute inset-0 pointer-events-none z-30"
+          style={{
+            opacity: Math.min(0.85, hud.damageFlash * 0.78),
+            background:
+              'radial-gradient(circle at center, transparent 42%, rgba(220, 38, 38, 0.52) 78%, rgba(127, 29, 29, 0.88) 100%)',
+          }}
+        />
+      )}
+
+      {/* TOP-CENTER CIRCULAR ROBOT / BOSS STATUS RING (Invasão Robótica) */}
+      {!isCrafting && hud.gameMode === 'robot_invasion' && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
+          {(() => {
+            const radius = 27;
+            const circ = 2 * Math.PI * radius;
+            const isBossActive = hud.bossPhase === 'active';
+            const isBossCountdown = hud.bossPhase === 'countdown';
+            const ringPct = isBossActive
+              ? Math.max(0, Math.min(1, hud.bossHitsRemaining / Math.max(1, hud.bossHitsMax)))
+              : isBossCountdown
+                ? Math.max(0, Math.min(1, hud.nextRobotSpawnProgress))
+                : hud.robotsActive >= 3 || hud.robotsDefeated + hud.robotsActive >= 9
+                  ? 1
+                  : Math.max(0, Math.min(1, hud.nextRobotSpawnProgress));
+            const dashOffset = circ * (1 - ringPct);
+            const ringColor = isBossActive
+              ? '#ef4444'
+              : isBossCountdown
+                ? '#f97316'
+                : hud.robotsActive >= 3
+                  ? '#f59e0b'
+                  : '#38bdf8';
+
+            return (
+              <>
+                <div
+                  className={`relative w-16 h-16 rounded-full bg-[rgba(10,14,18,0.82)] flex items-center justify-center shadow-[0_4px_20px_rgba(0,0,0,0.65)] ${
+                    isBossActive || isBossCountdown ? 'ring-2 ring-red-500/45' : ''
+                  }`}
+                >
+                  <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 64 64">
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r={radius}
+                      fill="none"
+                      stroke="rgba(255,255,255,0.14)"
+                      strokeWidth="4.5"
+                    />
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r={radius}
+                      fill="none"
+                      stroke={ringColor}
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      strokeDasharray={circ}
+                      strokeDashoffset={dashOffset}
+                    />
+                  </svg>
+
+                  {isBossActive ? (
+                    <div className="flex flex-col items-center justify-center leading-none">
+                      {/* Stylized Boss Cardboard Robot Icon */}
+                      <svg viewBox="0 0 28 28" className="w-6 h-6 text-red-400" fill="none">
+                        <rect
+                          x="5"
+                          y="7"
+                          width="18"
+                          height="15"
+                          rx="2"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          fill="rgba(239,68,68,0.18)"
+                        />
+                        <circle cx="14" cy="3.5" r="2.2" fill="#facc15" />
+                        <line x1="14" y1="5.5" x2="14" y2="7" stroke="currentColor" strokeWidth="2" />
+                        <path
+                          d="M9 12.5 L12.5 16 M12.5 12.5 L9 16 M15.5 12.5 L19 16 M19 12.5 L15.5 16"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span className="font-mono-num text-[10px] font-black text-red-200 mt-0.5">
+                        {hud.bossHitsRemaining}/{hud.bossHitsMax}
+                      </span>
+                    </div>
+                  ) : isBossCountdown ? (
+                    <div className="flex flex-col items-center justify-center leading-none">
+                      <span className="font-display text-[9px] font-black tracking-wider text-orange-300">
+                        CHEFE
+                      </span>
+                      <span className="font-mono-num text-sm font-black text-white mt-0.5">
+                        {Math.ceil(hud.nextRobotSpawnSeconds)}s
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center leading-none">
+                      <span className="font-mono-num text-xl font-black text-white">
+                        {hud.robotsActive}
+                      </span>
+                      <span className="font-display text-[8px] font-bold tracking-wider text-white/65">
+                        ATIVOS
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-1 px-2.5 py-0.5 bg-[rgba(10,14,18,0.78)] border border-white/15 font-mono-num text-[10px] text-white/85 flex items-center gap-2">
+                  {isBossActive ? (
+                    <span className="font-display font-bold tracking-wider text-red-300">
+                      ROBÔ CHEFE · ACERTE O ALVO ({hud.bossHitsRemaining} RESTANTES)
+                    </span>
+                  ) : isBossCountdown ? (
+                    <span className="font-display font-bold tracking-wider text-orange-300">
+                      ROBÔ CHEFE EM {formatTimer(hud.nextRobotSpawnSeconds)}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        DERROTADOS{' '}
+                        <strong className="text-amber-300">
+                          {hud.robotsDefeated}/{hud.robotsTotal}
+                        </strong>
+                      </span>
+                      {hud.robotsActive < 3 && hud.robotsDefeated + hud.robotsActive < 9 && (
+                        <>
+                          <span className="text-white/30">·</span>
+                          <span className="text-cyan-200">
+                            PRÓX. {Math.ceil(hud.nextRobotSpawnSeconds)}s
+                          </span>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* EXPERIMENTAL FIRST-PERSON SLIDING LEG SPRITE */}
       {!isCrafting && ENABLE_SLIDE_LEG_TEST && hud.slideProgress > 0.02 && (
         <SlidingLegTestSprite progress={hud.slideProgress} />
@@ -282,11 +429,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       {isCountdown && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[rgba(6,10,14,0.42)] px-6 text-center">
           <div className="font-display text-xs font-extrabold tracking-[0.22em] text-amber-300 mb-2">
-            {hud.gameMode === 'can_range'
-              ? 'MODO LATAS · ESTANDE DE SNIPER'
-              : hud.gameMode === 'time_attack'
-                ? 'MODO TEMPO · PREPARE-SE'
-                : 'MODO LIVRE · PREPARE-SE'}
+            {hud.gameMode === 'robot_invasion'
+              ? 'INVASÃO ROBÓTICA · PREPARE-SE'
+              : hud.gameMode === 'can_range'
+                ? 'MODO LATAS · ESTANDE DE SNIPER'
+                : hud.gameMode === 'time_attack'
+                  ? 'MODO TEMPO · PREPARE-SE'
+                  : 'MODO LIVRE · PREPARE-SE'}
           </div>
           <div className="font-display text-8xl md:text-9xl font-black text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)] leading-none tabular-nums">
             {Math.max(1, Math.ceil(hud.countdownSeconds))}
@@ -378,11 +527,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         <FullArenaMapOverlay
           onRegisterDraw={onRegisterFullMapDraw}
           areaLabel={
-            hud.gameMode === 'can_range'
-              ? 'ESTANDE DE TIRO · MODO LATAS'
-              : hud.gameMode === 'free_play'
-                ? 'PÁTIO DE TIJOLOS · MODO LIVRE'
-                : 'LABIRINTO · MODO TEMPO'
+            hud.gameMode === 'robot_invasion'
+              ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
+              : hud.gameMode === 'can_range'
+                ? 'ESTANDE DE TIRO · MODO LATAS'
+                : hud.gameMode === 'free_play'
+                  ? 'PÁTIO DE TIJOLOS · MODO LIVRE'
+                  : 'LABIRINTO · MODO TEMPO'
           }
         />
       )}
@@ -469,7 +620,28 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         ) : (
           <>
             <div className="px-3.5 py-1.5 bg-[rgba(10,14,18,0.64)] border border-white/15 flex items-center gap-3 font-mono-num">
-              {hud.gameMode === 'free_play' ? (
+              {hud.gameMode === 'robot_invasion' ? (
+                <>
+                  <span className="font-display text-xs font-bold tracking-wider text-red-300">
+                    INVASÃO ROBÓTICA
+                  </span>
+                  <span className="text-white/35" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
+                    ROBÔS{' '}
+                    <strong className="text-white">
+                      {hud.robotsDefeated}/{hud.robotsTotal}
+                    </strong>
+                  </span>
+                  <span className="text-white/35" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
+                    PONTOS <strong className="text-amber-300">{hud.score}</strong>
+                  </span>
+                </>
+              ) : hud.gameMode === 'free_play' ? (
                 <>
                   <span className="font-display text-xs font-bold tracking-wider text-emerald-300">
                     MODO LIVRE
@@ -1087,6 +1259,39 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             </div>
           )}
 
+          {/* PLAYER HEALTH BAR (100/100) — Shown ONLY in modes with Health mechanic! */}
+          {hud.hasHealthMechanic && (
+            <div className="w-[238px] px-2.5 py-1.5 bg-[rgba(18,8,10,0.78)] border border-red-400/55 shadow-[0_0_12px_rgba(239,68,68,0.22)]">
+              <div className="flex items-center justify-between text-[10px] font-display tracking-[0.12em] mb-1">
+                <span className="text-red-300 font-bold">♥ VIDA</span>
+                <span className="font-mono-num text-[11px] font-bold text-white">
+                  {hud.playerHealth} / {hud.playerMaxHealth}
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-black/60 border border-white/10 overflow-hidden">
+                <div
+                  className={`h-full transition-[width] duration-150 ${
+                    hud.playerHealth <= 30
+                      ? 'bg-red-500 animate-pulse'
+                      : hud.playerHealth <= 60
+                        ? 'bg-amber-400'
+                        : 'bg-red-500'
+                  }`}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.playerHealth / Math.max(1, hud.playerMaxHealth)) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* CROUCH INDICATOR BADGE */}
+          {hud.isCrouching && !hud.isSliding && (
+            <div className="px-2.5 py-0.5 bg-[rgba(8,14,20,0.78)] border border-cyan-400/50 text-[10px] font-display font-bold tracking-[0.14em] text-cyan-200">
+              AGACHADO [C] · COBERTURA BAIXA
+            </div>
+          )}
+
           {/* GREEN STAMINA BAR */}
           <div
             className={`w-[238px] px-2.5 py-1.5 bg-[rgba(8,12,14,0.72)] border ${
@@ -1142,7 +1347,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   ? hud.loadedDarts > 0
                     ? 'Botão Esquerdo: Soprar · Espaço: Pular · Solte Botão Direito para baixar'
                     : 'Cano vazio · Pressione R para recarregar'
-                  : `Shift: Correr · C: Deslizar · M: Mapa · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`}
+                  : `Shift: Correr · C: Agachar · Shift+C: Deslizar · M: Mapa · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`}
             </div>
           )}
         </div>
@@ -1154,11 +1359,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <RadarMinimap
             onRegisterDraw={onRegisterRadarDraw}
             initialLabel={
-              hud.gameMode === 'can_range'
-                ? 'ESTANDE DE TIRO · MODO LATAS'
-                : hud.gameMode === 'free_play'
-                  ? 'PÁTIO DE TIJOLOS · LIVRE'
-                  : 'LABIRINTO · MODO TEMPO'
+              hud.gameMode === 'robot_invasion'
+                ? 'PÁTIO DE TIJOLOS · INVASÃO'
+                : hud.gameMode === 'can_range'
+                  ? 'ESTANDE DE TIRO · MODO LATAS'
+                  : hud.gameMode === 'free_play'
+                    ? 'PÁTIO DE TIJOLOS · LIVRE'
+                    : 'LABIRINTO · MODO TEMPO'
             }
           />
         </div>

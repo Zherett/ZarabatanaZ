@@ -914,7 +914,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
     } else if (hud.phase === 'menu') {
       setMainFocusIdx(0);
       setModeFocusIdx(0);
-    } else if (hud.phase === 'victory' || hud.phase === 'out_of_ammo') {
+    } else if (hud.phase === 'victory' || hud.phase === 'out_of_ammo' || hud.phase === 'defeated') {
       setEndFocusIdx(0);
     }
   }, [hud.phase]);
@@ -1055,10 +1055,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         if (modeSelectOpen) {
           if (action === 'up' || action === 'left') {
             onPlayMenuNavSound(false);
-            setModeFocusIdx((prev) => (prev + 3) % 4);
+            setModeFocusIdx((prev) => (prev + 4) % 5);
           } else if (action === 'down' || action === 'right') {
             onPlayMenuNavSound(false);
-            setModeFocusIdx((prev) => (prev + 1) % 4);
+            setModeFocusIdx((prev) => (prev + 1) % 5);
           } else if (action === 'back') {
             onPlayMenuNavSound(false);
             setModeSelectOpen(false);
@@ -1073,6 +1073,9 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
             } else if (modeFocusIdx === 2) {
               setModeSelectOpen(false);
               onStart('can_range');
+            } else if (modeFocusIdx === 3) {
+              setModeSelectOpen(false);
+              onStart('robot_invasion');
             } else {
               setModeSelectOpen(false);
             }
@@ -1145,8 +1148,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         return;
       }
 
-      // 5. Victory / Out-of-Ammo End Screen
-      if (hud.phase === 'victory' || hud.phase === 'out_of_ammo') {
+      // 5. Victory / Out-of-Ammo / Defeated End Screen
+      if (hud.phase === 'victory' || hud.phase === 'out_of_ammo' || hud.phase === 'defeated') {
         if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
           onPlayMenuNavSound(false);
           setEndFocusIdx((prev) => (prev === 0 ? 1 : 0));
@@ -1343,11 +1346,13 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
   if (isMenu || isPaused) {
     const pausedRibbon =
-      hud.gameMode === 'can_range'
-        ? `MODO LATAS • LATAS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`
-        : hud.gameMode === 'free_play'
-          ? `MODO LIVRE • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
-          : `MODO TEMPO • ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`;
+      hud.gameMode === 'robot_invasion'
+        ? `INVASÃO ROBÓTICA • ROBÔS ${hud.robotsDefeated}/${hud.robotsTotal} • VIDA ${hud.playerHealth}/${hud.playerMaxHealth}`
+        : hud.gameMode === 'can_range'
+          ? `MODO LATAS • LATAS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`
+          : hud.gameMode === 'free_play'
+            ? `MODO LIVRE • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
+            : `MODO TEMPO • ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`;
 
     return (
       <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between select-none">
@@ -1459,6 +1464,40 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       {hud.settings.sprintMode === 'toggle'
                         ? 'Aperte Shift para correr até acabar estamina, parar ou bater na parede.'
                         : 'Segure Shift enquanto anda para correr.'}
+                    </div>
+                  </div>
+
+                  {/* Crouch Mode (Toggle vs Hold on [C]) */}
+                  <div className="mt-3 p-2 -mx-2 rounded-sm transition-all">
+                    <div className="text-xs text-white/80 mb-2">Modo de agachar ([C])</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ crouchMode: 'toggle' })}
+                        className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                          hud.settings.crouchMode === 'toggle'
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                            : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                        }`}
+                      >
+                        APERTAR (PADRÃO)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ crouchMode: 'hold' })}
+                        className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                          hud.settings.crouchMode === 'hold'
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                            : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                        }`}
+                      >
+                        SEGURAR
+                      </button>
+                    </div>
+                    <div className="mt-1 text-[10px] text-white/45 leading-snug">
+                      {hud.settings.crouchMode === 'hold'
+                        ? 'Segure [C] para andar agachado abaixo das muretas (Shift+C desliza).'
+                        : 'Aperte [C] para agachar/levantar abaixo das muretas (Shift+C desliza).'}
                     </div>
                   </div>
 
@@ -2018,9 +2057,52 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     </button>
                   </div>
 
-                  {/* BACK BUTTON */}
+                  {/* MODE 4: INVASÃO ROBÓTICA */}
                   <div className="relative flex items-center">
                     {modeFocusIdx === 3 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 text-red-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(248,113,113,0.75)]"
+                      >
+                        ▸
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setModeFocusIdx(3)}
+                      onClick={() => {
+                        setModeSelectOpen(false);
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        onStart('robot_invasion');
+                      }}
+                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(40,14,16,0.9)] hover:bg-[rgba(58,18,22,0.96)] border-2 border-red-400/90 shadow-[0_0_22px_rgba(239,68,68,0.26)] rounded-sm transition-all cursor-pointer ${
+                        modeFocusIdx === 3 ? 'ring-2 ring-red-300/80' : ''
+                      }`}
+                    >
+                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <Swords className="w-5 h-5 text-red-300 shrink-0" />
+                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-red-300 group-hover:text-red-200">
+                            [ INVASÃO ROBÓTICA ]
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-red-500/25 border border-red-300/50 text-red-200">
+                          10 ROBÔS + CHEFE
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-red-50/85">
+                        Sobreviva no Pátio de Tijolos (100 HP)! Colete recursos, agache [C] atrás
+                        das muretas, acerte o alvo no topo da cabeça dos robôs de papelão (1 e 5
+                        canos) e derrote o Chefe final!
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* BACK BUTTON */}
+                  <div className="relative flex items-center">
+                    {modeFocusIdx === 4 && (
                       <span
                         aria-hidden="true"
                         className="absolute -left-5 text-amber-400 text-lg leading-none"
@@ -2030,10 +2112,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     )}
                     <button
                       type="button"
-                      onMouseEnter={() => setModeFocusIdx(3)}
+                      onMouseEnter={() => setModeFocusIdx(4)}
                       onClick={() => setModeSelectOpen(false)}
                       className={`w-full text-left px-4 py-2.5 bg-[rgba(16,18,20,0.82)] hover:bg-[rgba(28,32,36,0.92)] border rounded-sm transition-colors cursor-pointer flex items-center gap-2 text-white/85 ${
-                        modeFocusIdx === 3
+                        modeFocusIdx === 4
                           ? 'border-amber-400 ring-2 ring-amber-400/60'
                           : 'border-white/25 hover:border-white/50'
                       }`}
@@ -2886,17 +2968,25 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         </div>
         <h2 className="font-display text-3xl md:text-4xl font-bold text-white">
           {isVictory
-            ? hud.gameMode === 'can_range'
-              ? 'TODAS AS LATAS DERRUBADAS!'
-              : 'TODOS OS ALVOS DESTRUÍDOS!'
-            : 'SEM MUNIÇÃO'}
+            ? hud.gameMode === 'robot_invasion'
+              ? 'INVASÃO ROBÓTICA CONTIDA!'
+              : hud.gameMode === 'can_range'
+                ? 'TODAS AS LATAS DERRUBADAS!'
+                : 'TODOS OS ALVOS DESTRUÍDOS!'
+            : hud.phase === 'defeated'
+              ? 'DERROTADO PELOS ROBÔS'
+              : 'SEM MUNIÇÃO'}
         </h2>
         <p className="mt-2 text-sm text-white/75">
           {isVictory
-            ? hud.gameMode === 'can_range'
-              ? 'Mira de sniper impecável! Você derrubou todas as latas do estande de tiro.'
-              : 'Excelente pontaria com a zarabatana de PVC! Você completou o Modo Tempo.'
-            : 'Todos os dardos de papel acabaram antes de destruir os alvos restantes.'}
+            ? hud.gameMode === 'robot_invasion'
+              ? 'Incrível! Você derrotou todos os 9 robôs de papelão e o Robô Chefe final!'
+              : hud.gameMode === 'can_range'
+                ? 'Mira de sniper impecável! Você derrubou todas as latas do estande de tiro.'
+                : 'Excelente pontaria com a zarabatana de PVC! Você completou o Modo Tempo.'
+            : hud.phase === 'defeated'
+              ? 'Sua vida chegou a zero! Agache [C] atrás das muretas para se esconder e colete os buffs vermelhos de vida.'
+              : 'Todos os dardos de papel acabaram antes de destruir os alvos restantes.'}
         </p>
 
         <div className="my-6 py-5 border-y border-white/12 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
