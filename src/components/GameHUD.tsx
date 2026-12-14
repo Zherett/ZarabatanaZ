@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Backpack,
   ChevronLeft,
@@ -39,6 +39,9 @@ interface GameHUDProps {
   hud: GameHudState;
   onRegisterRadarDraw: (drawFn: ((snapshot: RadarSnapshot) => void) | null) => void;
   onRegisterFullMapDraw: (drawFn: ((snapshot: RadarSnapshot) => void) | null) => void;
+  onRegisterSniperScopeFrame: (
+    fn: ((frame: { opacity: number; swayX: number; swayY: number; kick: number }) => void) | null,
+  ) => void;
   onToggleMute: () => void;
   onReturnToMenu: () => void;
   onSelectSlot: (slot: ActiveSlotNumber) => void;
@@ -177,6 +180,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   hud,
   onRegisterRadarDraw,
   onRegisterFullMapDraw,
+  onRegisterSniperScopeFrame,
   onToggleMute,
   onReturnToMenu,
   onSelectSlot,
@@ -189,6 +193,28 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 }) => {
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [craftFocusIdx, setCraftFocusIdx] = useState<0 | 1 | 2>(0);
+  const sniperScopeRef = useRef<HTMLDivElement | null>(null);
+
+  // Smooth 60 FPS imperative DOM updates for Sniper Scope (zero React re-renders, zero 10Hz stutter!)
+  useEffect(() => {
+    onRegisterSniperScopeFrame((frame) => {
+      const el = sniperScopeRef.current;
+      if (!el) return;
+      if (frame.opacity <= 0.01) {
+        if (el.style.display !== 'none') {
+          el.style.display = 'none';
+          el.style.opacity = '0';
+        }
+        return;
+      }
+      if (el.style.display !== 'block') {
+        el.style.display = 'block';
+      }
+      el.style.opacity = frame.opacity.toFixed(3);
+      el.style.transform = `scale(${(1 + frame.kick * 0.045).toFixed(4)}) translate3d(${frame.swayX.toFixed(1)}px, ${(frame.swayY - frame.kick * 10).toFixed(1)}px, 0)`;
+    });
+    return () => onRegisterSniperScopeFrame(null);
+  }, [onRegisterSniperScopeFrame]);
 
   // Automatically expand materials panel on crafting bench; collapse if crafting is disabled (Modo Tempo)
   useEffect(() => {
@@ -522,7 +548,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             {hud.gameMode === 'robot_invasion'
               ? 'INVASÃO ROBÓTICA · PREPARE-SE'
               : hud.gameMode === 'can_range'
-                ? 'MODO LATAS · ESTANDE DE SNIPER'
+                ? 'ESTANDE DE TIRO · MODO SNIPER'
                 : hud.gameMode === 'time_attack'
                   ? 'MODO TEMPO · PREPARE-SE'
                   : 'MODO LIVRE · PREPARE-SE'}
@@ -559,15 +585,17 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       )}
 
-      {/* SNIPER OPTICAL SCOPE OVERLAY (Breathing sway, [SHIFT] hold-breath steady, optical kick & rangefinder!) */}
-      {isSniperScoped && (
+      {/* SNIPER OPTICAL SCOPE OVERLAY — 60 FPS imperative DOM ref + oversized opaque outer mask (zero edge leaks!) */}
+      {!isCrafting && !isCountdown && !isMelee && spec.hasScope && (
         <div
-          className="absolute inset-0"
+          ref={sniperScopeRef}
+          className="absolute inset-[-25vmax] will-change-transform"
           style={{
+            display: isSniperScoped ? 'block' : 'none',
             opacity: sniperScopeOpacity,
             transform: `scale(${1 + hud.sniperKick * 0.045}) translate3d(${hud.sniperSwayX.toFixed(1)}px, ${(hud.sniperSwayY - hud.sniperKick * 10).toFixed(1)}px, 0)`,
             background:
-              'radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(6, 10, 14, 0.90) 41%, rgba(3, 6, 9, 0.98) 54%)',
+              'radial-gradient(circle at center, transparent 0%, transparent 33.2vmin, rgba(4, 7, 10, 0.94) 34.4vmin, rgb(0, 0, 0) 36.2vmin, rgb(0, 0, 0) 100%)',
           }}
         >
           <div className="absolute inset-0 flex items-center justify-center">
@@ -626,7 +654,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             hud.gameMode === 'robot_invasion'
               ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
               : hud.gameMode === 'can_range'
-                ? 'ESTANDE DE TIRO · MODO LATAS'
+                ? 'ESTANDE DE TIRO · SNIPER'
                 : hud.gameMode === 'free_play'
                   ? 'PÁTIO DE TIJOLOS · MODO LIVRE'
                   : 'LABIRINTO · MODO TEMPO'
@@ -1534,7 +1562,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               hud.gameMode === 'robot_invasion'
                 ? 'PÁTIO DE TIJOLOS · INVASÃO'
                 : hud.gameMode === 'can_range'
-                  ? 'ESTANDE DE TIRO · MODO LATAS'
+                  ? 'ESTANDE DE TIRO · SNIPER'
                   : hud.gameMode === 'free_play'
                     ? 'PÁTIO DE TIJOLOS · LIVRE'
                     : 'LABIRINTO · MODO TEMPO'

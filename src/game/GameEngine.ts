@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
+import { createGlassBottleModel } from './bottleModel';
 import { createCanModel } from './canModel';
+import { createScissorsPickupMesh } from './scissorsModels';
 import {
   createCardboardRobotModel,
   createHealthBoostPickupMesh,
@@ -100,12 +102,16 @@ import {
   WeaponLevel,
   WeaponPosture,
   WeaponSlotItem,
+  WorkshopItemId,
 } from './types';
 import {
+  createBagPickupMesh,
   createBalloonTargetMesh,
+  createBoostPickupMesh,
   createCardboardKarambitModel,
   createCollectibleDartDrop,
   createCrumpledDartMesh,
+  createDrumHolderMesh,
   createFirstPersonHands,
   createFloorPaperSheetMesh,
   createFlyingDroneMesh,
@@ -114,7 +120,9 @@ import {
   createMenuCrateDiorama,
   createMouthpieceMesh,
   createPaperDartMesh,
+  createPaperStripBundleMesh,
   createPickupDisplay,
+  createQuiverMesh,
   createWeaponMaterials,
   createWeaponModel,
   disposeObject3D,
@@ -209,6 +217,14 @@ function loadSavedSettings(): GameSettings {
       keepSprintAfterSlide:
         typeof parsed.keepSprintAfterSlide === 'boolean' ? parsed.keepSprintAfterSlide : true,
       aimStyle: parsed.aimStyle === 'weapon_sight' ? 'weapon_sight' : 'crosshair',
+      adsSensitivity:
+        typeof parsed.adsSensitivity === 'number'
+          ? THREE.MathUtils.clamp(parsed.adsSensitivity, 0.2, 1.5)
+          : DEFAULT_GAME_SETTINGS.adsSensitivity,
+      sniperAdsSensitivity:
+        typeof parsed.sniperAdsSensitivity === 'number'
+          ? THREE.MathUtils.clamp(parsed.sniperAdsSensitivity, 0.15, 1.5)
+          : DEFAULT_GAME_SETTINGS.sniperAdsSensitivity,
       showTelemetry: typeof parsed.showTelemetry === 'boolean' ? parsed.showTelemetry : false,
       autoLootPaper: typeof parsed.autoLootPaper === 'boolean' ? parsed.autoLootPaper : true,
       autoLootAttachments:
@@ -584,6 +600,7 @@ export class GameEngine {
   private sniperKick = 0;
   private sniperPitchRecoil = 0;
   private sniperRangeMeters: number | null = null;
+  private sniperRangeThrottle = 0;
   private sniperSwayPhase = 0;
   private sniperSwayYaw = 0;
   private sniperSwayPitch = 0;
@@ -595,6 +612,9 @@ export class GameEngine {
   private smoothedFps = 60;
   private smoothedFrameMs = 16.7;
   private radarDrawCallback: ((snapshot: RadarSnapshot) => void) | null = null;
+  private sniperScopeFrameCallback:
+    | ((frame: { opacity: number; swayX: number; swayY: number; kick: number }) => void)
+    | null = null;
 
   // Gamepad API state & UI navigation emitter
   private gamepadConnected = false;
@@ -716,8 +736,8 @@ export class GameEngine {
   private arsenalCamera: THREE.PerspectiveCamera | null = null;
   private arsenalPedestal: THREE.Group | null = null;
   private arsenalGlowRingMat: THREE.MeshBasicMaterial | null = null;
-  private arsenalWeapons = new Map<ArsenalWeaponId, THREE.Group>();
-  private arsenalWeaponId: ArsenalWeaponId = 1;
+  private arsenalWeapons = new Map<WorkshopItemId, THREE.Group>();
+  private arsenalWeaponId: WorkshopItemId = 1;
   private arsenalDragging = false;
   private arsenalYaw = 0;
   private arsenalPitch = 0;
@@ -1616,6 +1636,12 @@ export class GameEngine {
     }
   }
 
+  public setSniperScopeFrameCallback(
+    fn: ((frame: { opacity: number; swayX: number; swayY: number; kick: number }) => void) | null,
+  ) {
+    this.sniperScopeFrameCallback = fn;
+  }
+
   /** Registers React UI callback for Gamepad menu/modal navigation (D-Pad, Stick, A/B/Start) */
   public setGamepadNavCallback(fn: ((action: GamepadNavAction) => void) | null) {
     this.gamepadNavCallback = fn;
@@ -1696,15 +1722,108 @@ export class GameEngine {
     this.arsenalGlowRingMat = glowRingMat;
   }
 
-  private getOrCreateArsenalWeapon(id: ArsenalWeaponId): THREE.Group {
+  private buildWorkshopObject(id: WorkshopItemId): {
+    raw: THREE.Object3D;
+    fitSize?: number;
+    initRot?: [number, number, number];
+    keepWeaponSizing?: boolean;
+  } {
+    if (typeof id === 'number') {
+      return {
+        raw: createWeaponModel(id, 'none', this.weaponMats, 0, 0),
+        keepWeaponSizing: true,
+      };
+    }
+    if (id === 'karambit') {
+      return {
+        raw: createCardboardKarambitModel(this.weaponMats),
+        keepWeaponSizing: true,
+      };
+    }
+    switch (id) {
+      // INIMIGOS
+      case 'enemy_single':
+        return { raw: createCardboardRobotModel('single', this.textures).group, fitSize: 0.72, initRot: [0.04, 0.38, 0] };
+      case 'enemy_spider':
+        return { raw: createCardboardRobotModel('spider', this.textures).group, fitSize: 0.70, initRot: [0.06, 0.42, 0] };
+      case 'enemy_five':
+        return { raw: createCardboardRobotModel('five', this.textures).group, fitSize: 0.74, initRot: [0.04, 0.38, 0] };
+      case 'enemy_boss':
+        return { raw: createCardboardRobotModel('boss', this.textures).group, fitSize: 0.78, initRot: [0.04, 0.36, 0] };
+
+      // ALVOS
+      case 'target_standard': {
+        const tg = new THREE.Group();
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.36, 0.36, 0.04, 32),
+          new THREE.MeshStandardMaterial({
+            map: this.textures.targetMap,
+            roughness: 0.55,
+            metalness: 0.02,
+          }),
+        );
+        disc.rotation.x = Math.PI / 2;
+        const rim = new THREE.Mesh(
+          new THREE.TorusGeometry(0.36, 0.018, 10, 32),
+          this.weaponMats.cardboardEdge,
+        );
+        tg.add(disc, rim);
+        return { raw: tg, fitSize: 0.62, initRot: [0.05, 0.25, 0] };
+      }
+      case 'target_balloon':
+        return { raw: createBalloonTargetMesh(this.textures.balloonFaceMaps[0], 0xdc2626).group, fitSize: 0.66, initRot: [0.04, 0.28, 0] };
+      case 'target_can':
+        return { raw: createCanModel({ scale: 1.0, castShadow: false, receiveShadow: false }).group, fitSize: 0.56, initRot: [0.06, 0.22, 0] };
+      case 'target_bottle':
+        return { raw: createGlassBottleModel({ scale: 1.0, castShadow: false, receiveShadow: false }).group, fitSize: 0.66, initRot: [0.06, 0.22, 0] };
+      case 'target_drone':
+        return { raw: createFlyingDroneMesh().group, fitSize: 0.68, initRot: [0.16, 0.45, 0] };
+
+      // ITENS (todos os 17)
+      case 'item_bag':
+        return { raw: createBagPickupMesh(this.weaponMats), fitSize: 0.62, initRot: [0.08, 0.35, 0] };
+      case 'item_dart':
+        return { raw: createPaperDartMesh(this.weaponMats, 1.0), fitSize: 0.64, initRot: [0.18, Math.PI * 0.42, 0.08] };
+      case 'item_ammo_crate':
+        return { raw: createRobotAmmoCrateMesh(this.textures), fitSize: 0.60, initRot: [0.14, 0.45, 0] };
+      case 'item_quiver':
+        return { raw: createQuiverMesh(this.weaponMats, 3), fitSize: 0.56, initRot: [0.12, 0.48, 0] };
+      case 'item_drum':
+        return { raw: createDrumHolderMesh(this.weaponMats, 6), fitSize: 0.58, initRot: [0.16, 0.42, 0] };
+      case 'item_bocal_1':
+        return { raw: createMouthpieceMesh(1, false, this.weaponMats), fitSize: 0.50, initRot: [0.22, Math.PI * 0.4, 0.06] };
+      case 'item_bocal_2':
+        return { raw: createMouthpieceMesh(2, false, this.weaponMats), fitSize: 0.54, initRot: [0.22, Math.PI * 0.4, 0.06] };
+      case 'item_bocal_3':
+        return { raw: createMouthpieceMesh(3, false, this.weaponMats), fitSize: 0.58, initRot: [0.22, Math.PI * 0.4, 0.06] };
+      case 'item_sheet':
+        return { raw: createFloorPaperSheetMesh(this.weaponMats), fitSize: 0.60, initRot: [0.42, 0.35, 0.08] };
+      case 'item_strips':
+        return { raw: createPaperStripBundleMesh(this.weaponMats), fitSize: 0.58, initRot: [0.38, 0.35, 0.06] };
+      case 'item_scissors_1':
+        return { raw: createScissorsPickupMesh(1), fitSize: 0.62, initRot: [0.2, 0.35, 0.12] };
+      case 'item_scissors_2':
+        return { raw: createScissorsPickupMesh(2), fitSize: 0.62, initRot: [0.2, 0.35, 0.12] };
+      case 'item_scissors_3':
+        return { raw: createScissorsPickupMesh(3), fitSize: 0.62, initRot: [0.2, 0.35, 0.12] };
+      case 'item_boost_stamina':
+        return { raw: createBoostPickupMesh('stamina', this.weaponMats), fitSize: 0.58, initRot: [0.1, 0.3, 0] };
+      case 'item_boost_combat':
+        return { raw: createBoostPickupMesh('combat', this.weaponMats), fitSize: 0.58, initRot: [0.1, 0.3, 0] };
+      case 'item_boost_craft':
+        return { raw: createBoostPickupMesh('craft', this.weaponMats), fitSize: 0.58, initRot: [0.1, 0.3, 0] };
+      case 'item_health_pack':
+        return { raw: createHealthBoostPickupMesh(), fitSize: 0.58, initRot: [0.14, 0.35, 0] };
+    }
+  }
+
+  private getOrCreateArsenalWeapon(id: WorkshopItemId): THREE.Group {
     const cached = this.arsenalWeapons.get(id);
     if (cached) return cached;
 
     const wrapper = new THREE.Group();
-    const raw =
-      id === 'karambit'
-        ? createCardboardKarambitModel(this.weaponMats)
-        : createWeaponModel(id, 'none', this.weaponMats, 0, 0);
+    const built = this.buildWorkshopObject(id);
+    const raw = built.raw;
 
     raw.traverse((o) => {
       if (o instanceof THREE.Mesh) {
@@ -1715,18 +1834,30 @@ export class GameEngine {
 
     const box = new THREE.Box3().setFromObject(raw);
     const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
     box.getCenter(center);
-    raw.position.sub(center);
+    box.getSize(size);
+    if (!box.isEmpty()) {
+      raw.position.sub(center);
+    }
 
     const heroPivot = new THREE.Group();
     heroPivot.add(raw);
-    if (id === 'karambit') {
-      heroPivot.scale.setScalar(2.05);
-      heroPivot.rotation.set(0.15, -0.45, 0.25);
+    if (built.keepWeaponSizing) {
+      if (id === 'karambit') {
+        heroPivot.scale.setScalar(2.05);
+        heroPivot.rotation.set(0.15, -0.45, 0.25);
+      } else {
+        // Orient sideways 3/4 hero profile so the full length of the blowgun is clearly visible
+        heroPivot.scale.setScalar(1.22);
+        heroPivot.rotation.set(0.08, Math.PI * 0.44, 0.03);
+      }
     } else {
-      // Orient sideways 3/4 hero profile so the full length of the blowgun is clearly visible
-      heroPivot.scale.setScalar(1.22);
-      heroPivot.rotation.set(0.08, Math.PI * 0.44, 0.03);
+      const maxDim = Math.max(0.001, size.x, size.y, size.z);
+      const targetSize = built.fitSize ?? 0.6;
+      heroPivot.scale.setScalar(targetSize / maxDim);
+      const rot = built.initRot ?? [0.08, 0.35, 0];
+      heroPivot.rotation.set(rot[0], rot[1], rot[2]);
     }
     wrapper.add(heroPivot);
     wrapper.visible = false;
@@ -1735,7 +1866,7 @@ export class GameEngine {
     return wrapper;
   }
 
-  public setArsenalActive(active: boolean, initialWeapon?: ArsenalWeaponId) {
+  public setArsenalActive(active: boolean, initialWeapon?: WorkshopItemId) {
     this.arsenalActive = active;
     this.backgroundRenderPaused = active;
     if (active) {
@@ -1757,7 +1888,7 @@ export class GameEngine {
     }
   }
 
-  public setArsenalWeapon(id: ArsenalWeaponId, slideDir: -1 | 0 | 1 = 0) {
+  public setArsenalWeapon(id: WorkshopItemId, slideDir: -1 | 0 | 1 = 0) {
     this.arsenalWeaponId = id;
     this.arsenalTargetYaw = 0;
     this.arsenalTargetPitch = 0;
@@ -2953,7 +3084,11 @@ export class GameEngine {
 
     const spec = WEAPON_SPECS[this.getActiveWeapon().level];
     const zoomFactor = THREE.MathUtils.lerp(1.0, Math.sqrt(spec.aimFov / 75), this.aimProgress);
-    const sensitivity = 0.0032 * this.mouseSensitivity * zoomFactor;
+    const adsMultTarget = spec.hasScope
+      ? this.settings.sniperAdsSensitivity
+      : this.settings.adsSensitivity;
+    const adsMult = THREE.MathUtils.lerp(1.0, adsMultTarget, this.aimProgress);
+    const sensitivity = 0.0032 * this.mouseSensitivity * zoomFactor * adsMult;
 
     this.playerYaw -= dx * sensitivity;
     this.playerPitch = THREE.MathUtils.clamp(
@@ -4275,7 +4410,11 @@ export class GameEngine {
       if (lookX !== 0 || lookY !== 0) {
         const spec = WEAPON_SPECS[this.getActiveWeapon().level];
         const zoomFactor = THREE.MathUtils.lerp(1.0, Math.sqrt(spec.aimFov / 75), this.aimProgress);
-        const lookSpeed = 2.65 * this.settings.gamepadSensitivity * zoomFactor;
+        const adsMultTarget = spec.hasScope
+          ? this.settings.sniperAdsSensitivity
+          : this.settings.adsSensitivity;
+        const adsMult = THREE.MathUtils.lerp(1.0, adsMultTarget, this.aimProgress);
+        const lookSpeed = 2.65 * this.settings.gamepadSensitivity * zoomFactor * adsMult;
         const ySign = this.settings.gamepadInvertY ? -1 : 1;
         this.playerYaw -= lookX * lookSpeed * dt;
         this.playerPitch = THREE.MathUtils.clamp(
@@ -5716,9 +5855,13 @@ export class GameEngine {
       this.hands.group.visible = !hideForScope;
     }
 
-    // Live Sniper Rangefinder + Breathing Scope Sway (stabilized ~88% when holding [SHIFT]!)
+    // Live Sniper Rangefinder (throttled ~15Hz) + Smooth 60 FPS Breathing Scope Sway
     if (spec.hasScope && this.aimProgress > 0.58) {
-      this.sniperRangeMeters = this.computeSniperRangeMeters();
+      this.sniperRangeThrottle -= dt;
+      if (this.sniperRangeThrottle <= 0) {
+        this.sniperRangeThrottle = 0.066;
+        this.sniperRangeMeters = this.computeSniperRangeMeters();
+      }
       this.sniperSwayPhase += dt * (this.isHoldingBreath ? 0.55 : 1.0);
       const moveFactor = 1 + moveSpeedNorm * 0.65;
       const breathMult = this.isHoldingBreath ? 0.12 : 1.0;
@@ -5738,10 +5881,24 @@ export class GameEngine {
       this.sniperSwayPxY = -this.sniperSwayPitch * 1850;
     } else {
       this.sniperRangeMeters = null;
+      this.sniperRangeThrottle = 0;
       this.sniperSwayYaw = THREE.MathUtils.damp(this.sniperSwayYaw, 0, 12, dt);
       this.sniperSwayPitch = THREE.MathUtils.damp(this.sniperSwayPitch, 0, 12, dt);
       this.sniperSwayPxX = 0;
       this.sniperSwayPxY = 0;
+    }
+
+    if (this.sniperScopeFrameCallback) {
+      const opacity =
+        this.phase === 'playing' && spec.hasScope
+          ? Math.min(1, Math.max(0, (this.aimProgress - 0.62) / 0.26))
+          : 0;
+      this.sniperScopeFrameCallback({
+        opacity,
+        swayX: this.sniperSwayPxX,
+        swayY: this.sniperSwayPxY,
+        kick: this.sniperKick,
+      });
     }
 
     const swayMult = (1 + moveSpeedNorm * spec.moveSwayMultiplier) * (useIronSights ? 0.55 : 1.0);
@@ -6430,16 +6587,15 @@ export class GameEngine {
         dart.vel.x *= dragFactor;
         dart.vel.z *= dragFactor;
       }
-      // Sniper darts fly flat for the first 15m, then begin a subtle progressive drop so long shots require slight elevation
+      // Sniper darts have a subtle natural drop (~0.03m @ 10m, ~0.12m @ 20m, ~0.40m @ 30m)
       let effectiveGravity = dart.gravity;
       if (dart.isSniper && !dart.bounced) {
         const distFromOrigin = dart.pos.distanceTo(dart.originPos);
-        if (distFromOrigin <= 15) {
-          effectiveGravity = 0;
-        } else {
-          const dropRamp = Math.min(1, (distFromOrigin - 15) / 18);
-          effectiveGravity = dart.gravity * dropRamp;
-        }
+        const ramp =
+          distFromOrigin <= 14
+            ? 1.0
+            : 1.0 + Math.min(9.0, Math.pow((distFromOrigin - 14) / 10, 1.5) * 4.5);
+        effectiveGravity = dart.gravity * ramp;
       }
       dart.vel.y -= effectiveGravity * dt;
       dart.pos.addScaledVector(dart.vel, dt);
@@ -8969,7 +9125,7 @@ export class GameEngine {
         this.gameMode === 'robot_invasion'
           ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
           : this.gameMode === 'can_range'
-            ? 'ESTANDE DE TIRO · MODO LATAS'
+            ? 'ESTANDE DE TIRO · SNIPER'
             : this.gameMode === 'free_play'
               ? 'PÁTIO DE TIJOLOS · LIVRE'
               : 'LABIRINTO · MODO TEMPO',

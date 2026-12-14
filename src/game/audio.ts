@@ -1219,5 +1219,44 @@ export class SoundEngine {
     lockOsc.start(lockT);
     lockOsc.stop(lockT + 0.07);
   }
+
+  /** Crisp procedural amber glass bottle shatter sound for future bottle targets */
+  public playGlassBreak() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Sharp high-passed glass crack burst
+    const burst = ctx.createBufferSource();
+    burst.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2600, now);
+    const burstGain = ctx.createGain();
+    burstGain.gain.setValueAtTime(0.32, now);
+    burstGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    burst.connect(hp);
+    hp.connect(burstGain);
+    burstGain.connect(ctx.destination);
+    burst.start(now);
+    burst.stop(now + 0.18);
+
+    // 2. Cascading high metallic-glass shard tinkles
+    const freqs = [3420, 4880, 5610, 6240, 4120, 5290];
+    freqs.forEach((f, idx) => {
+      const t0 = now + idx * 0.022 + Math.random() * 0.015;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f + Math.random() * 450, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t0 + 0.09);
+      g.gain.setValueAtTime(0.09, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.11);
+    });
+  }
 }
 

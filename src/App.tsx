@@ -140,6 +140,9 @@ export default function App() {
   const mpClientRef = useRef<MultiplayerClient | null>(null);
   const radarDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
   const fullMapDrawRef = useRef<((snapshot: RadarSnapshot) => void) | null>(null);
+  const sniperScopeFrameRef = useRef<
+    ((frame: { opacity: number; swayX: number; swayY: number; kick: number }) => void) | null
+  >(null);
   const lastRadarSnapshotRef = useRef<RadarSnapshot | null>(null);
   const gpNavListenersRef = useRef<Set<(action: GamepadNavAction) => void>>(new Set());
 
@@ -229,6 +232,9 @@ export default function App() {
       gpNavListenersRef.current.forEach((fn) => fn(action));
     });
     engine.setRadarDrawCallback(dispatchRadar);
+    engine.setSniperScopeFrameCallback((frame) => {
+      sniperScopeFrameRef.current?.(frame);
+    });
     if (mpClientRef.current) {
       const client = mpClientRef.current;
       engine.setMultiplayerCallbacks({
@@ -306,6 +312,15 @@ export default function App() {
       if (drawFn && lastRadarSnapshotRef.current) {
         drawFn(lastRadarSnapshotRef.current);
       }
+    },
+    [],
+  );
+
+  const handleRegisterSniperScopeFrame = useCallback(
+    (
+      fn: ((frame: { opacity: number; swayX: number; swayY: number; kick: number }) => void) | null,
+    ) => {
+      sniperScopeFrameRef.current = fn;
     },
     [],
   );
@@ -456,6 +471,7 @@ export default function App() {
         hud={hud}
         onRegisterRadarDraw={handleRegisterRadarDraw}
         onRegisterFullMapDraw={handleRegisterFullMapDraw}
+        onRegisterSniperScopeFrame={handleRegisterSniperScopeFrame}
         onToggleMute={handleToggleMute}
         onReturnToMenu={handleReturnToMenu}
         onSelectSlot={handleSelectSlot}

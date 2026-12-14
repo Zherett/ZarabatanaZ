@@ -1,7 +1,46 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAN_RANGE_RADAR_GRID } from './canRange';
 import { ProceduralTextures } from './textures';
 import { GameMode, MouthpieceLevel, ScissorsLevel, WeaponLevel } from './types';
+
+let cachedBarTablePromise: Promise<THREE.Object3D | null> | null = null;
+function loadBarTableTemplate(): Promise<THREE.Object3D | null> {
+  if (!cachedBarTablePromise) {
+    const loader = new GLTFLoader();
+    const baseUrl =
+      (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+    const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    cachedBarTablePromise = loader
+      .loadAsync(`${normalizedBase}models/mesa-bar.glb`)
+      .then((gltf) => {
+        const root = gltf.scene;
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        // Normalize so height = 1.0m, bottom rests at y = 0, centered on X/Z
+        const normGroup = new THREE.Group();
+        const h = Math.max(0.001, size.y);
+        const invH = 1.0 / h;
+        root.position.set(-center.x * invH, -box.min.y * invH, -center.z * invH);
+        root.scale.setScalar(invH);
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        normGroup.add(root);
+        return normGroup;
+      })
+      .catch(() => null);
+  }
+  return cachedBarTablePromise;
+}
 
 export const CELL_SIZE = 3.8;
 export const WALL_HEIGHT = 4.2;
@@ -635,28 +674,51 @@ export function buildMazeGeometry(
     }
   }
 
-  // 4. Grounded wooden crafting crates — ONLY spawned when crafting is enabled (Modo Livre!)
+  // 4. Bar Table crafting workbenches (mesa-bar.glb) — visible while walking the map AND in crafting view!
   if (isFreePlay) {
-    const crateGeo = new THREE.BoxGeometry(1, 1, 1);
-    const crateMat = new THREE.MeshStandardMaterial({
-      map: textures.crateMap,
-      roughness: 0.84,
-      metalness: 0.02,
+    const benchHolder = new THREE.Group();
+    group.add(benchHolder);
+
+    // Lightweight fallback while mesa-bar.glb streams in
+    const fallbackGeo = new THREE.BoxGeometry(1, 0.08, 1);
+    const fallbackMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3c24,
+      roughness: 0.78,
+      metalness: 0.05,
     });
-    const crateInst = new THREE.InstancedMesh(crateGeo, crateMat, CRATE_WORKBENCHES.length);
-    crateInst.castShadow = true;
-    crateInst.receiveShadow = true;
+    const fallbackInst = new THREE.InstancedMesh(fallbackGeo, fallbackMat, CRATE_WORKBENCHES.length);
+    fallbackInst.castShadow = true;
+    fallbackInst.receiveShadow = true;
     CRATE_WORKBENCHES.forEach((sp, idx) => {
-      dummy.position.set(sp.x, sp.size / 2, sp.z);
+      dummy.position.set(sp.x, sp.size - 0.04, sp.z);
       dummy.rotation.set(0, sp.rotY, 0);
       dummy.scale.setScalar(sp.size);
       dummy.updateMatrix();
-      crateInst.setMatrixAt(idx, dummy.matrix);
+      fallbackInst.setMatrixAt(idx, dummy.matrix);
     });
-    crateInst.instanceMatrix.needsUpdate = true;
-    crateInst.computeBoundingSphere();
-    group.add(crateInst);
-    disposables.push(crateGeo, crateMat);
+    fallbackInst.instanceMatrix.needsUpdate = true;
+    fallbackInst.computeBoundingSphere();
+    benchHolder.add(fallbackInst);
+    disposables.push(fallbackGeo, fallbackMat);
+
+    let disposed = false;
+    disposables.push({
+      dispose: () => {
+        disposed = true;
+      },
+    });
+
+    loadBarTableTemplate().then((template) => {
+      if (disposed || !template) return;
+      fallbackInst.visible = false;
+      CRATE_WORKBENCHES.forEach((sp) => {
+        const table = template.clone(true);
+        table.position.set(sp.x, 0, sp.z);
+        table.rotation.set(0, sp.rotY, 0);
+        table.scale.setScalar(sp.size);
+        benchHolder.add(table);
+      });
+    });
   }
 
   // 4b. Real 3D carved brick/stone wall alcoves (1.56m wide x 1.66m tall x 1.15m deep hollow cavity!)

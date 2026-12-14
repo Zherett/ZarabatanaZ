@@ -876,11 +876,11 @@ export function createMouthpieceMesh(
   const coneLen = level === 1 ? 0.032 : level === 2 ? 0.046 : 0.060;
   const wallT = 0.0018;
 
-  // Single continuous outer brown PVC cone extending rearward from z = -0.004 (frontR, narrow on pipe) -> coneLen - 0.004 (rearR, 3.5 cm mouth)
-  // Note: rotateX(+Math.PI/2) maps +Y (radiusTop) -> +Z (rear mouth) and -Y (radiusBottom) -> -Z (front pipe fit)
+  // Level 3 is 100% wrapped in black electrical tape; Level 1 & 2 use brown PVC cone
+  const outerMat = level === 3 ? mats.tape : mats.pvc;
   const outerGeo = new THREE.CylinderGeometry(rearR, frontR, coneLen, 24, 1, true);
   outerGeo.rotateX(Math.PI / 2);
-  const outer = new THREE.Mesh(outerGeo, mats.pvc);
+  const outer = new THREE.Mesh(outerGeo, outerMat);
   outer.position.z = coneLen * 0.5 - 0.004;
   outer.castShadow = true;
   group.add(outer);
@@ -899,21 +899,21 @@ export function createMouthpieceMesh(
   inner.position.z = coneLen * 0.5 - 0.004;
   group.add(inner);
 
-  // Clean PVC rear lip ring closing wall thickness flush at the 3.5 cm mouth
+  // Clean rear lip ring closing wall thickness flush at the 3.5 cm mouth
   const rearRimGeo = new THREE.RingGeometry(rearR - wallT, rearR, 24);
-  const rearRim = new THREE.Mesh(rearRimGeo, mats.pvc);
+  const rearRim = new THREE.Mesh(rearRimGeo, outerMat);
   rearRim.position.z = coneLen - 0.004;
   group.add(rearRim);
 
   // Clean front collar ring bridging seamlessly onto twin barrels when equipped on Double Barrel
   if (isDouble) {
-    const bridge = createTwinBarrelTapeWrap(0.014, 0.0122, 0.0112, mats, mats.pvc);
+    const bridge = createTwinBarrelTapeWrap(0.014, 0.0122, 0.0112, mats, outerMat);
     bridge.position.z = -0.004;
     group.add(bridge);
   }
 
-  // Level 3 only: black electrical tape band around the rear end for protection & extra seal
-  if (level === 3) {
+  // Level 2 only: black electrical tape band around the rear mouth rim (former Lv.3 skin)
+  if (level === 2) {
     const tapeLen = coneLen * 0.36;
     const tStart = 1 - 0.36;
     const tapeFrontR = THREE.MathUtils.lerp(frontR, rearR, tStart) + 0.0007;

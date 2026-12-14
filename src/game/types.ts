@@ -1,6 +1,37 @@
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type ArsenalWeaponId = WeaponLevel | 'karambit';
 
+export type WorkshopCategory = 'weapons' | 'enemies' | 'targets' | 'items';
+
+export type WorkshopItemId =
+  | ArsenalWeaponId
+  | 'enemy_single'
+  | 'enemy_spider'
+  | 'enemy_five'
+  | 'enemy_boss'
+  | 'target_standard'
+  | 'target_balloon'
+  | 'target_can'
+  | 'target_bottle'
+  | 'target_drone'
+  | 'item_bag'
+  | 'item_dart'
+  | 'item_ammo_crate'
+  | 'item_quiver'
+  | 'item_drum'
+  | 'item_bocal_1'
+  | 'item_bocal_2'
+  | 'item_bocal_3'
+  | 'item_sheet'
+  | 'item_strips'
+  | 'item_scissors_1'
+  | 'item_scissors_2'
+  | 'item_scissors_3'
+  | 'item_boost_stamina'
+  | 'item_boost_combat'
+  | 'item_boost_craft'
+  | 'item_health_pack';
+
 export type GameMode = 'time_attack' | 'free_play' | 'can_range' | 'robot_invasion';
 
 export type MultiplayerMode = 'coop' | 'arena';
@@ -230,9 +261,9 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     moveSwayMultiplier: 0.82,
     aimSpeed: 16.0,
     reloadTime: 1.05,
-    dartSpeed: 47,
-    gravityScale: 0.42,
-    airDrag: 0.12,
+    dartSpeed: 35,
+    gravityScale: 0.52,
+    airDrag: 0.14,
     crosshairSpread: 13,
     hasFrontSight: true,
     hasScope: false,
@@ -255,7 +286,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     aimSpeed: 8.0,
     reloadTime: 1.45,
     dartSpeed: 72,
-    gravityScale: 0.38,
+    gravityScale: 0.26,
     airDrag: 0.035,
     crosshairSpread: 5,
     hasFrontSight: false,
@@ -264,7 +295,7 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     isFiveBarrel: false,
     supportsAttachments: true,
     supportsMouthpiece: true,
-    description: 'Longo alcance com luneta, apoio frontal e queda sutil após 15m. Segure [SHIFT] para prender a respiração.',
+    description: 'Longo alcance com luneta, apoio frontal e queda leve progressiva. Segure [SHIFT] para prender a respiração.',
   },
   7: {
     level: 7,
@@ -278,9 +309,9 @@ export const WEAPON_SPECS: Record<WeaponLevel, WeaponSpec> = {
     moveSwayMultiplier: 1.25,
     aimSpeed: 10.5,
     reloadTime: 1.35,
-    dartSpeed: 35,
-    gravityScale: 0.72,
-    airDrag: 0.20,
+    dartSpeed: 31,
+    gravityScale: 0.92,
+    airDrag: 0.30,
     crosshairSpread: 20,
     hasFrontSight: true,
     hasScope: false,
@@ -699,6 +730,8 @@ export interface GameSettings {
   crouchMode: CrouchMode;
   keepSprintAfterSlide: boolean;
   aimStyle: AimStyle;
+  adsSensitivity: number; // Multiplier when aiming normal weapons (0.2..1.5)
+  sniperAdsSensitivity: number; // Multiplier when aiming Sniper scope (0.15..1.5)
   showTelemetry: boolean;
   autoLootPaper: boolean;
   autoLootAttachments: boolean;
@@ -723,6 +756,8 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   crouchMode: 'toggle',
   keepSprintAfterSlide: true,
   aimStyle: 'crosshair',
+  adsSensitivity: 1.0,
+  sniperAdsSensitivity: 0.85,
   showTelemetry: false,
   autoLootPaper: true,
   autoLootAttachments: true,

@@ -1,26 +1,45 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw, Sparkles } from 'lucide-react';
-import { ArsenalWeaponId, GamepadNavAction, WEAPON_SPECS, WeaponLevel } from '../game/types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Heart, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  AMMO_HOLDER_SPECS,
+  ArsenalWeaponId,
+  BAG_SPECS,
+  BOOST_SPECS,
+  GamepadNavAction,
+  MOUTHPIECE_SPECS,
+  SCISSORS_SPECS,
+  WEAPON_SPECS,
+  WeaponLevel,
+  WorkshopCategory,
+  WorkshopItemId,
+} from '../game/types';
 
-export type { ArsenalWeaponId };
+export type { ArsenalWeaponId, WorkshopCategory, WorkshopItemId };
 
-interface ArsenalItem {
-  id: ArsenalWeaponId;
+interface WorkshopDisplayItem {
+  id: WorkshopItemId;
   badge: string;
+  shortLabel: string;
   title: string;
   subtitle: string;
   description: string;
-  reachPct: number;
-  stabilityPct: number;
-  precisionPct: number;
-  reloadPct: number;
-  capacityLabel: string;
-  supportsAttachments: boolean;
+  /** Weapons only */
+  weaponStats?: {
+    reachPct: number;
+    stabilityPct: number;
+    precisionPct: number;
+    reloadPct: number;
+    capacityLabel: string;
+  };
+  /** Enemies only */
+  enemyHp?: number;
+  /** Optional highlight tag for targets/items */
+  highlightTag?: string;
 }
 
-function buildArsenalItems(): ArsenalItem[] {
+function buildWeaponItems(): WorkshopDisplayItem[] {
   const levels: WeaponLevel[] = [1, 2, 3, 4, 5, 6, 7];
-  const blowguns: ArsenalItem[] = levels.map((lvl) => {
+  const blowguns: WorkshopDisplayItem[] = levels.map((lvl) => {
     const s = WEAPON_SPECS[lvl];
     const reachPct = Math.round(Math.min(100, Math.max(25, ((s.dartSpeed - 14) / 68) * 100)));
     const stabilityPct = Math.round(
@@ -42,37 +61,320 @@ function buildArsenalItems(): ArsenalItem[] {
     return {
       id: lvl,
       badge: `NÍVEL ${lvl}`,
+      shortLabel: s.shortName,
       title: `NÍVEL ${lvl}: ${s.name}`,
       subtitle: `ZARABATANA DE PVC · ${s.lengthCm} CM`,
       description: s.description,
-      reachPct,
-      stabilityPct,
-      precisionPct,
-      reloadPct,
-      capacityLabel,
-      supportsAttachments: s.supportsAttachments,
+      weaponStats: {
+        reachPct,
+        stabilityPct,
+        precisionPct,
+        reloadPct,
+        capacityLabel,
+      },
     };
   });
 
-  const karambit: ArsenalItem = {
+  const karambit: WorkshopDisplayItem = {
     id: 'karambit',
     badge: 'CORPO A CORPO [1]',
+    shortLabel: 'KARAMBIT',
     title: 'KARAMBIT DE PAPELÃO',
     subtitle: 'FACA ARTESANAL · +14% VELOCIDADE',
     description:
       'Lâmina curva feita de papelão ondulado e fita isolante preta. Gira no dedo ao sacar ou apertar [J].',
-    reachPct: 20,
-    stabilityPct: 100,
-    precisionPct: 95,
-    reloadPct: 100,
-    capacityLabel: 'CORPO A CORPO (INFINITA)',
-    supportsAttachments: false,
+    weaponStats: {
+      reachPct: 20,
+      stabilityPct: 100,
+      precisionPct: 95,
+      reloadPct: 100,
+      capacityLabel: 'CORPO A CORPO (INFINITA)',
+    },
   };
 
   return [karambit, ...blowguns];
 }
 
-const ARSENAL_ITEMS = buildArsenalItems();
+const ENEMY_ITEMS: WorkshopDisplayItem[] = [
+  {
+    id: 'enemy_single',
+    badge: 'INIMIGO · 1 CANO',
+    shortLabel: 'ROBÔ 1 CANO',
+    title: 'ROBÔ DE PAPELÃO (1 CANO)',
+    subtitle: 'INVASÃO ROBÓTICA · PATRULHEIRO',
+    description: 'Tanque de papelão patrulheiro equipado com zarabatana simples de 1 disparo.',
+    enemyHp: 2,
+  },
+  {
+    id: 'enemy_spider',
+    badge: 'INIMIGO · ARANHA',
+    shortLabel: 'ROBÔ ARANHA',
+    title: 'ROBÔ ARANHA (2 CANOS)',
+    subtitle: 'INVASÃO ROBÓTICA · ESCALADOR',
+    description: 'Ágil e veloz, escala muretas do pátio e dispara rajadas rápidas de 2 dardos.',
+    enemyHp: 2,
+  },
+  {
+    id: 'enemy_five',
+    badge: 'INIMIGO · 5 CANOS',
+    shortLabel: 'ROBÔ 5 CANOS',
+    title: 'ROBÔ PESADO (5 CANOS)',
+    subtitle: 'INVASÃO ROBÓTICA · ARTILHARIA',
+    description: 'Chassi reforçado armado com feixe de 5 canos para fogo contínuo.',
+    enemyHp: 3,
+  },
+  {
+    id: 'enemy_boss',
+    badge: 'CHEFE FINAL',
+    shortLabel: 'ROBÔ CHEFE',
+    title: 'ROBÔ CHEFE',
+    subtitle: 'INVASÃO ROBÓTICA · CHEFE FINAL',
+    description: 'Papelão kraft escuro blindado, alta velocidade e rajada pesada de 5 canos.',
+    enemyHp: 10,
+  },
+];
+
+const TARGET_ITEMS: WorkshopDisplayItem[] = [
+  {
+    id: 'target_standard',
+    badge: 'ALVO CLÁSSICO',
+    shortLabel: 'ALVO PADRÃO',
+    title: 'ALVO PADRÃO (CIRCULAR)',
+    subtitle: 'MODO TEMPO & MODO LIVRE',
+    description:
+      'Alvo circular com anéis concêntricos e centro bullseye. Disponível nos tamanhos Grande, Médio e Pequeno.',
+    highlightTag: '1 ACERTO · BÔNUS BULLSEYE',
+  },
+  {
+    id: 'target_balloon',
+    badge: 'ALVO MÓVEL',
+    shortLabel: 'BALÃO',
+    title: 'BALÃO COM CARETA',
+    subtitle: 'MODO LIVRE & MULTIPLAYER',
+    description:
+      'Balão flutuante que percorre o pátio; ao estourar, derruba dardos ou tiras de papel.',
+    highlightTag: '1 ACERTO · DROPA SUPRIMENTOS',
+  },
+  {
+    id: 'target_can',
+    badge: 'ESTANDE DE TIRO',
+    shortLabel: 'LATA',
+    title: 'LATA "CONSERVAS ESPECIAIS"',
+    subtitle: 'ESTANDE DE TIRO · SNIPER',
+    description:
+      'Lata metálica empilhável com física de queda e tombamento ao impacto do dardo.',
+    highlightTag: '1 ACERTO · FÍSICA DE QUEDA',
+  },
+  {
+    id: 'target_bottle',
+    badge: 'NOVO ALVO · VIDRO',
+    shortLabel: 'GARRAFA',
+    title: 'GARRAFA DE VIDRO (J HOME GUARAÁ)',
+    subtitle: 'ESTANDE DE TIRO · QUEBRÁVEL',
+    description:
+      'Garrafa de vidro âmbar vazia e sem tampa. Estilhaça em cacos no gargalo ou no corpo ao ser atingida.',
+    highlightTag: '1 ACERTO · QUEBRA EM CACOS',
+  },
+  {
+    id: 'target_drone',
+    badge: 'ALVO AÉREO',
+    shortLabel: 'DRONE',
+    title: 'DRONE DE SUPRIMENTOS',
+    subtitle: 'MODO LIVRE & ARENA',
+    description:
+      'Drone voador que sobrevoa o pátio; derrubá-lo garante pontos extras e queda de suprimentos.',
+    highlightTag: '1 ACERTO · ALVO AÉREO',
+  },
+];
+
+const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
+  {
+    id: 'item_bag',
+    badge: 'INVENTÁRIO',
+    shortLabel: 'MOCHILA',
+    title: 'MOCHILA (BOLSA TÁTICA)',
+    subtitle: 'ESCALA DO NV. 1 AO NV. 3 NO JOGO',
+    description: `${BAG_SPECS[1].description} Evolui até o Nv. 3 (21 dardos, 14 folhas e 28 tiras).`,
+    highlightTag: 'CAPACIDADE DE CARGA',
+  },
+  {
+    id: 'item_dart',
+    badge: 'MUNIÇÃO',
+    shortLabel: 'DARDO',
+    title: 'DARDO DE PAPEL',
+    subtitle: 'MUNIÇÃO PRINCIPAL DAS ZARABATANAS',
+    description:
+      'Cone de papel enrolado à mão. Pode ser coletado no chão, em baús ou fabricado na bancada de craft.',
+    highlightTag: 'MUNIÇÃO PRINCIPAL',
+  },
+  {
+    id: 'item_ammo_crate',
+    badge: 'SUPRIMENTO',
+    shortLabel: 'CAIXA +15',
+    title: 'CAIXA DE BALAS (+15 DARDOS)',
+    subtitle: 'DROP DE ROBÔS DERROTADOS',
+    description:
+      'Caixa de papelão recheada com dardos de papel, derrubada por robôs na Invasão Robótica.',
+    highlightTag: '+15 DARDOS NA RESERVA',
+  },
+  {
+    id: 'item_quiver',
+    badge: 'ACESSÓRIO',
+    shortLabel: 'PORTA +3',
+    title: AMMO_HOLDER_SPECS.quiver.name,
+    subtitle: 'SUPORTE LATERAL PARA ZARABATANAS',
+    description: AMMO_HOLDER_SPECS.quiver.description,
+    highlightTag: '+3 DARDOS · RECARGA +20%',
+  },
+  {
+    id: 'item_drum',
+    badge: 'ACESSÓRIO',
+    shortLabel: 'TAMBOR +6',
+    title: AMMO_HOLDER_SPECS.drum.name,
+    subtitle: 'SUPORTE CIRCULAR DE 6 CANOS',
+    description: AMMO_HOLDER_SPECS.drum.description,
+    highlightTag: '+6 DARDOS · MIRA -25%',
+  },
+  {
+    id: 'item_bocal_1',
+    badge: 'BOCAL · NV. 1',
+    shortLabel: 'BOCAL NV.1',
+    title: MOUTHPIECE_SPECS[1].name,
+    subtitle: 'ACABAMENTO EM PVC MARROM',
+    description: MOUTHPIECE_SPECS[1].description,
+    highlightTag: '+12% SOPRO · -20% QUEDA',
+  },
+  {
+    id: 'item_bocal_2',
+    badge: 'BOCAL · NV. 2',
+    shortLabel: 'BOCAL NV.2',
+    title: MOUTHPIECE_SPECS[2].name,
+    subtitle: 'PVC MARROM COM BORDA DE FITA PRETA',
+    description: MOUTHPIECE_SPECS[2].description,
+    highlightTag: '+24% SOPRO · -38% QUEDA',
+  },
+  {
+    id: 'item_bocal_3',
+    badge: 'BOCAL · NV. 3',
+    shortLabel: 'BOCAL NV.3',
+    title: MOUTHPIECE_SPECS[3].name,
+    subtitle: '100% REVESTIDO EM FITA ISOLANTE PRETA',
+    description: MOUTHPIECE_SPECS[3].description,
+    highlightTag: '+38% SOPRO · -56% QUEDA',
+  },
+  {
+    id: 'item_sheet',
+    badge: 'CRAFT',
+    shortLabel: 'FOLHA A4',
+    title: 'FOLHA DE PAPEL (A4)',
+    subtitle: 'MATÉRIA-PRIMA DE FABRICAÇÃO',
+    description:
+      'Encontrada pelo mapa e em baús. Leve até uma mesa de bar (bancada) para cortar em 4 tiras de papel.',
+    highlightTag: '1 FOLHA → 4 TIRAS',
+  },
+  {
+    id: 'item_strips',
+    badge: 'CRAFT',
+    shortLabel: 'TIRAS',
+    title: 'TIRAS DE PAPEL',
+    subtitle: 'MATERIAL PRONTO PARA ENROLAR',
+    description:
+      'Obtidas cortando folhas ou estourando balões. Cada tira enrolada na bancada vira 1 dardo de papel.',
+    highlightTag: '1 TIRA → 1 DARDO',
+  },
+  {
+    id: 'item_scissors_1',
+    badge: 'FERRAMENTA · NV. 1',
+    shortLabel: 'TESOURA 1',
+    title: SCISSORS_SPECS[1].name,
+    subtitle: 'CORTE DE FOLHAS NA BANCADA',
+    description: SCISSORS_SPECS[1].description,
+    highlightTag: `CORTE: ${SCISSORS_SPECS[1].cutDurationNormal.toFixed(1)}s`,
+  },
+  {
+    id: 'item_scissors_2',
+    badge: 'FERRAMENTA · NV. 2',
+    shortLabel: 'TESOURA 2',
+    title: SCISSORS_SPECS[2].name,
+    subtitle: 'CORTE RÁPIDO NA BANCADA',
+    description: SCISSORS_SPECS[2].description,
+    highlightTag: `CORTE: ${SCISSORS_SPECS[2].cutDurationNormal.toFixed(2)}s`,
+  },
+  {
+    id: 'item_scissors_3',
+    badge: 'FERRAMENTA · NV. 3',
+    shortLabel: 'TESOURA 3',
+    title: SCISSORS_SPECS[3].name,
+    subtitle: 'VELOCIDADE MÁXIMA DE CORTE',
+    description: SCISSORS_SPECS[3].description,
+    highlightTag: `CORTE: ${SCISSORS_SPECS[3].cutDurationNormal.toFixed(1)}s`,
+  },
+  {
+    id: 'item_boost_stamina',
+    badge: 'BUFF · 2 MIN',
+    shortLabel: 'ESTAMINA',
+    title: BOOST_SPECS.stamina.name,
+    subtitle: 'ENERGÉTICO DE MOVIMENTAÇÃO',
+    description: BOOST_SPECS.stamina.description,
+    highlightTag: 'DURAÇÃO: 120 SEGUNDOS',
+  },
+  {
+    id: 'item_boost_combat',
+    badge: 'BUFF · 2 MIN',
+    shortLabel: 'AGILIDADE',
+    title: BOOST_SPECS.combat.name,
+    subtitle: 'MELHORIA DE COMBATE',
+    description: BOOST_SPECS.combat.description,
+    highlightTag: 'DURAÇÃO: 120 SEGUNDOS',
+  },
+  {
+    id: 'item_boost_craft',
+    badge: 'BUFF · 2 MIN',
+    shortLabel: 'CRAFT ÁGIL',
+    title: BOOST_SPECS.craft.name,
+    subtitle: 'MELHORIA DE FABRICAÇÃO',
+    description: BOOST_SPECS.craft.description,
+    highlightTag: 'DURAÇÃO: 120 SEGUNDOS',
+  },
+  {
+    id: 'item_health_pack',
+    badge: 'BUFF · CURA',
+    shortLabel: 'VIDA +20',
+    title: 'BUFF DE VIDA (+20 HP)',
+    subtitle: 'DROP DE RECUPERAÇÃO EM COMBATE',
+    description:
+      'Item vermelho que dropa nos modos com mecânica de vida (Invasão Robótica) e restaura +20 HP imediatamente.',
+    highlightTag: '+20 HP INSTANTÂNEO',
+  },
+];
+
+const WEAPON_ITEMS = buildWeaponItems();
+
+const CATEGORY_META: Record<
+  WorkshopCategory,
+  { title: string; subtitle: string; items: WorkshopDisplayItem[] }
+> = {
+  weapons: {
+    title: 'ARSENAL',
+    subtitle: 'INSPECIONE TODAS AS ARMAS DO JOGO EM 3D',
+    items: WEAPON_ITEMS,
+  },
+  enemies: {
+    title: 'INIMIGOS',
+    subtitle: 'INSPECIONE TODOS OS ROBÔS E SUAS VIDAS EM 3D',
+    items: ENEMY_ITEMS,
+  },
+  targets: {
+    title: 'ALVOS',
+    subtitle: 'INSPECIONE TODOS OS ALVOS DO JOGO EM 3D',
+    items: TARGET_ITEMS,
+  },
+  items: {
+    title: 'ITENS',
+    subtitle: 'MOCHILA, DARDOS, ACESSÓRIOS, FERRAMENTAS E BUFFS EM 3D',
+    items: WORKSHOP_ITEMS,
+  },
+};
 
 const SegmentedBar: React.FC<{ label: string; pct: number }> = ({ label, pct }) => {
   const filledCount = Math.max(1, Math.min(10, Math.round(pct / 10)));
@@ -101,13 +403,14 @@ const SegmentedBar: React.FC<{ label: string; pct: number }> = ({ label, pct }) 
 };
 
 export interface ArsenalStageControls {
-  onSelectWeapon: (id: ArsenalWeaponId, slideDir?: -1 | 0 | 1) => void;
+  onSelectWeapon: (id: WorkshopItemId, slideDir?: -1 | 0 | 1) => void;
   onSetDragging: (dragging: boolean) => void;
   onRotate: (dx: number, dy: number) => void;
   onResetRotation: () => void;
 }
 
 interface ArsenalCarouselModalProps {
+  category?: WorkshopCategory;
   initialWeapon: WeaponLevel;
   onClose: () => void;
   onSelectMenuWeapon: (level: WeaponLevel) => void;
@@ -117,6 +420,7 @@ interface ArsenalCarouselModalProps {
 }
 
 export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
+  category = 'weapons',
   initialWeapon,
   onClose,
   onSelectMenuWeapon,
@@ -124,10 +428,19 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
   onPlayMenuNavSound,
   stageControls,
 }) => {
-  const initialIdx = Math.max(
-    0,
-    ARSENAL_ITEMS.findIndex((item) => item.id === initialWeapon),
-  );
+  const meta = CATEGORY_META[category];
+  const items = meta.items;
+
+  const initialIdx = useMemo(() => {
+    if (category === 'weapons') {
+      return Math.max(
+        0,
+        items.findIndex((item) => item.id === initialWeapon),
+      );
+    }
+    return 0;
+  }, [category, items, initialWeapon]);
+
   const [selectedIdx, setSelectedIdx] = useState(initialIdx);
   const [equippedMenuWeapon, setEquippedMenuWeapon] = useState<WeaponLevel>(initialWeapon);
 
@@ -136,26 +449,28 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
 
   const dragRef = useRef({ dragging: false, lastX: 0, lastY: 0 });
 
-  const currentItem = ARSENAL_ITEMS[selectedIdx];
-  const prevItem = ARSENAL_ITEMS[(selectedIdx - 1 + ARSENAL_ITEMS.length) % ARSENAL_ITEMS.length];
-  const nextItem = ARSENAL_ITEMS[(selectedIdx + 1) % ARSENAL_ITEMS.length];
+  const safeIdx = Math.min(selectedIdx, items.length - 1);
+  const currentItem = items[safeIdx];
+  const prevItem = items[(safeIdx - 1 + items.length) % items.length];
+  const nextItem = items[(safeIdx + 1) % items.length];
 
-  // Ensure initial weapon is synced to the shared GameEngine Arsenal stage on mount
+  // Reset index and sync 3D stage whenever category changes or component mounts
   useEffect(() => {
-    stageControls.onSelectWeapon(ARSENAL_ITEMS[initialIdx].id, 0);
-  }, [initialIdx, stageControls]);
+    setSelectedIdx(initialIdx);
+    stageControls.onSelectWeapon(items[initialIdx].id, 0);
+  }, [initialIdx, items, stageControls]);
 
   const stepCarousel = useCallback(
     (delta: -1 | 1) => {
       onPlayMenuNavSound(false);
-      const nextIdx = (selectedIdxRef.current + delta + ARSENAL_ITEMS.length) % ARSENAL_ITEMS.length;
+      const nextIdx = (selectedIdxRef.current + delta + items.length) % items.length;
       setSelectedIdx(nextIdx);
-      stageControls.onSelectWeapon(ARSENAL_ITEMS[nextIdx].id, delta);
+      stageControls.onSelectWeapon(items[nextIdx].id, delta);
     },
-    [onPlayMenuNavSound, stageControls],
+    [items, onPlayMenuNavSound, stageControls],
   );
 
-  // Keyboard & Gamepad navigation inside Arsenal
+  // Keyboard & Gamepad navigation inside 3D Workshop Showcase
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
@@ -184,7 +499,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
       } else if (action === 'right') {
         stepCarousel(1);
       } else if (action === 'confirm') {
-        const item = ARSENAL_ITEMS[selectedIdxRef.current];
+        const item = items[selectedIdxRef.current];
         if (typeof item.id === 'number') {
           onPlayMenuNavSound(true);
           setEquippedMenuWeapon(item.id);
@@ -192,7 +507,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         }
       }
     });
-  }, [subscribeGamepadNav, onClose, onSelectMenuWeapon, onPlayMenuNavSound, stepCarousel]);
+  }, [items, subscribeGamepadNav, onClose, onSelectMenuWeapon, onPlayMenuNavSound, stepCarousel]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current.dragging = true;
@@ -251,11 +566,9 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
           </button>
           <div>
             <h2 className="font-display text-lg md:text-xl font-extrabold tracking-[0.12em] text-white leading-tight">
-              ARSENAL
+              {meta.title}
             </h2>
-            <p className="text-[10px] tracking-[0.12em] text-white/65">
-              INSPECIONE TODAS AS ARMAS DO JOGO EM 3D
-            </p>
+            <p className="text-[10px] tracking-[0.12em] text-white/65">{meta.subtitle}</p>
           </div>
         </div>
 
@@ -270,12 +583,12 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
             <span className="hidden sm:inline">RECENTRAR 3D</span>
           </button>
           <div className="px-3.5 py-1.5 bg-black/75 border border-amber-400/35 rounded-sm font-mono-num text-xs font-bold text-amber-300">
-            {selectedIdx + 1} / {ARSENAL_ITEMS.length}
+            {safeIdx + 1} / {items.length}
           </div>
         </div>
       </div>
 
-      {/* CENTER-TOP WEAPON TITLE BANNER */}
+      {/* CENTER-TOP TITLE BANNER */}
       <div className="relative z-10 pointer-events-none flex flex-col items-center mt-1 px-4">
         <div className="px-6 py-2 bg-[rgba(14,16,20,0.88)] border border-white/25 shadow-xl rounded-sm text-center">
           <div className="font-display text-base md:text-xl font-extrabold tracking-[0.08em] text-white">
@@ -287,30 +600,30 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         </div>
       </div>
 
-      {/* LEFT / RIGHT CAROUSEL ARROWS + SIDE WEAPON LABELS */}
+      {/* LEFT / RIGHT CAROUSEL ARROWS + SIDE LABELS */}
       <div className="relative z-10 pointer-events-none flex-1 flex items-center justify-between px-4 md:px-10">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => stepCarousel(-1)}
-            aria-label="Arma anterior"
+            aria-label="Item anterior"
             className="pointer-events-auto w-12 h-14 bg-black/75 hover:bg-amber-400/20 border border-white/30 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-all shadow-lg"
           >
             <ChevronLeft className="w-7 h-7" />
           </button>
           <div className="hidden md:block px-2.5 py-1 bg-black/70 border border-white/15 rounded-sm text-[10px] font-display font-bold tracking-wider text-white/75">
-            {prevItem.badge}: {prevItem.id === 'karambit' ? 'KARAMBIT' : WEAPON_SPECS[prevItem.id].shortName}
+            {prevItem.badge}: {prevItem.shortLabel}
           </div>
         </div>
 
         <div className="flex items-center gap-3">
           <div className="hidden md:block px-2.5 py-1 bg-black/70 border border-white/15 rounded-sm text-[10px] font-display font-bold tracking-wider text-white/75">
-            {nextItem.badge}: {nextItem.id === 'karambit' ? 'KARAMBIT' : WEAPON_SPECS[nextItem.id].shortName}
+            {nextItem.badge}: {nextItem.shortLabel}
           </div>
           <button
             type="button"
             onClick={() => stepCarousel(1)}
-            aria-label="Próxima arma"
+            aria-label="Próximo item"
             className="pointer-events-auto w-12 h-14 bg-black/75 hover:bg-amber-400/20 border border-white/30 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-all shadow-lg"
           >
             <ChevronRight className="w-7 h-7" />
@@ -318,64 +631,97 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM ATTRIBUTES PANEL + EQUIP / CAROUSEL DOTS */}
+      {/* BOTTOM DETAILS PANEL + CAROUSEL DOTS */}
       <div className="relative z-10 pointer-events-none flex flex-col items-center px-4 pb-4 gap-2">
-        <div className="pointer-events-auto w-full max-w-md bg-[rgba(12,15,19,0.92)] border border-white/25 rounded-sm p-3.5 shadow-2xl space-y-2">
+        <div className="pointer-events-auto w-full max-w-md bg-[rgba(12,15,19,0.92)] border border-white/25 rounded-sm p-3.5 shadow-2xl space-y-2.5">
           <div className="flex items-center justify-between border-b border-white/12 pb-1">
             <span className="font-display text-xs font-extrabold tracking-[0.16em] text-white">
-              ATRIBUTOS
+              {category === 'weapons'
+                ? 'ATRIBUTOS'
+                : category === 'enemies'
+                  ? 'ATRIBUTOS DO INIMIGO'
+                  : 'DESCRIÇÃO'}
             </span>
             <span className="text-[10px] text-white/55">Arraste na tela para girar em 3D</span>
           </div>
 
-          <div className="space-y-1.5">
-            <SegmentedBar label="ALCANCE" pct={currentItem.reachPct} />
-            <SegmentedBar label="ESTABILIDADE" pct={currentItem.stabilityPct} />
-            <SegmentedBar label="PRECISÃO" pct={currentItem.precisionPct} />
-            <SegmentedBar label="RECARGA" pct={currentItem.reloadPct} />
-          </div>
+          {currentItem.weaponStats && (
+            <>
+              <div className="space-y-1.5">
+                <SegmentedBar label="ALCANCE" pct={currentItem.weaponStats.reachPct} />
+                <SegmentedBar label="ESTABILIDADE" pct={currentItem.weaponStats.stabilityPct} />
+                <SegmentedBar label="PRECISÃO" pct={currentItem.weaponStats.precisionPct} />
+                <SegmentedBar label="RECARGA" pct={currentItem.weaponStats.reloadPct} />
+              </div>
 
-          <div className="pt-1 flex items-center justify-between text-[11px] border-t border-white/10">
-            <span className="font-display font-bold tracking-[0.12em] text-white/70">
-              CAPACIDADE
-            </span>
-            <span className="font-mono-num font-bold text-amber-200">
-              {currentItem.capacityLabel}
-            </span>
-          </div>
+              <div className="pt-1 flex items-center justify-between text-[11px] border-t border-white/10">
+                <span className="font-display font-bold tracking-[0.12em] text-white/70">
+                  CAPACIDADE
+                </span>
+                <span className="font-mono-num font-bold text-amber-200">
+                  {currentItem.weaponStats.capacityLabel}
+                </span>
+              </div>
+            </>
+          )}
 
-          <p className="text-[11px] leading-snug text-white/70">{currentItem.description}</p>
-
-          <div className="pt-0.5 flex items-center justify-center gap-2.5">
-            {isBlowgun ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onPlayMenuNavSound(true);
-                  const lvl = currentItem.id as WeaponLevel;
-                  setEquippedMenuWeapon(lvl);
-                  onSelectMenuWeapon(lvl);
-                }}
-                className={`px-5 py-1.5 font-display text-xs font-extrabold tracking-[0.12em] rounded-sm cursor-pointer transition-colors flex items-center gap-1.5 ${
-                  isEquippedInMenu
-                    ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
-                    : 'bg-amber-400 hover:bg-amber-300 text-[#12100c]'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{isEquippedInMenu ? 'EXIBIDA NO MENU' : 'EXIBIR NO MENU'}</span>
-              </button>
-            ) : (
-              <span className="px-4 py-1.5 bg-white/10 border border-white/20 text-[10px] font-display font-bold tracking-[0.12em] text-white/75 rounded-sm">
-                EQUIPADA NO SLOT [1]
+          {currentItem.enemyHp !== undefined && (
+            <div className="flex items-center justify-between py-1.5 px-3 bg-red-500/12 border border-red-400/35 rounded-sm">
+              <span className="font-display text-xs font-bold tracking-[0.14em] text-red-200 flex items-center gap-1.5">
+                <Heart className="w-3.5 h-3.5 text-red-400 fill-red-400/40" />
+                <span>QUANTIDADE DE VIDAS</span>
               </span>
-            )}
-          </div>
+              <span className="font-mono-num text-sm font-black text-red-300">
+                {currentItem.enemyHp} {currentItem.enemyHp === 1 ? 'VIDA' : 'VIDAS'}
+              </span>
+            </div>
+          )}
+
+          {currentItem.highlightTag && (
+            <div className="flex items-center justify-between py-1 px-2.5 bg-amber-400/10 border border-amber-400/30 rounded-sm text-[11px]">
+              <span className="font-display font-bold tracking-[0.12em] text-white/70">
+                {currentItem.badge}
+              </span>
+              <span className="font-mono-num font-bold text-amber-300">
+                {currentItem.highlightTag}
+              </span>
+            </div>
+          )}
+
+          <p className="text-[11px] leading-relaxed text-white/80">{currentItem.description}</p>
+
+          {category === 'weapons' && (
+            <div className="pt-0.5 flex items-center justify-center gap-2.5">
+              {isBlowgun ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPlayMenuNavSound(true);
+                    const lvl = currentItem.id as WeaponLevel;
+                    setEquippedMenuWeapon(lvl);
+                    onSelectMenuWeapon(lvl);
+                  }}
+                  className={`px-5 py-1.5 font-display text-xs font-extrabold tracking-[0.12em] rounded-sm cursor-pointer transition-colors flex items-center gap-1.5 ${
+                    isEquippedInMenu
+                      ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
+                      : 'bg-amber-400 hover:bg-amber-300 text-[#12100c]'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isEquippedInMenu ? 'EXIBIDA NO MENU' : 'EXIBIR NO MENU'}</span>
+                </button>
+              ) : (
+                <span className="px-4 py-1.5 bg-white/10 border border-white/20 text-[10px] font-display font-bold tracking-[0.12em] text-white/75 rounded-sm">
+                  EQUIPADA NO SLOT [1]
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Quick-jump dots for all 8 weapons */}
-        <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-black/75 border border-white/15 rounded-full">
-          {ARSENAL_ITEMS.map((item, idx) => (
+        {/* Quick-jump dots */}
+        <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-black/75 border border-white/15 rounded-full max-w-full overflow-x-auto">
+          {items.map((item, idx) => (
             <button
               key={String(item.id)}
               type="button"
@@ -386,8 +732,8 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
                 stageControls.onSelectWeapon(item.id, dir);
               }}
               title={item.title}
-              className={`h-2 rounded-full transition-all cursor-pointer ${
-                idx === selectedIdx ? 'w-6 bg-amber-400' : 'w-2 bg-white/30 hover:bg-white/60'
+              className={`h-2 rounded-full transition-all cursor-pointer shrink-0 ${
+                idx === safeIdx ? 'w-6 bg-amber-400' : 'w-2 bg-white/30 hover:bg-white/60'
               }`}
             />
           ))}
