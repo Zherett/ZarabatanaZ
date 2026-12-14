@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './textures';
 
-export type RobotVariant = 'single' | 'five' | 'boss';
+export type RobotVariant = 'single' | 'five' | 'boss' | 'spider';
 
 export interface RobotModelInstance {
   group: THREE.Group;
@@ -9,6 +9,7 @@ export interface RobotModelInstance {
   targetMesh: THREE.Mesh;
   targetMat: THREE.MeshStandardMaterial;
   wheelMeshes: THREE.Mesh[];
+  legPivots?: THREE.Group[];
   muzzleLocalPos: THREE.Vector3; // Local to headPivot (+Z forward)
   targetLocalCenter: THREE.Vector3; // Local to headPivot
   targetRadius: number;
@@ -69,6 +70,9 @@ export function createCardboardRobotModel(
   variant: RobotVariant,
   textures: ProceduralTextures,
 ): RobotModelInstance {
+  if (variant === 'spider') {
+    return createCardboardSpiderModel(textures);
+  }
   const isBoss = variant === 'boss';
   const isFive = variant === 'five' || isBoss;
   const scale = isBoss ? 1.12 : 1.0;
@@ -436,6 +440,224 @@ export function createCardboardRobotModel(
     eyeHeight: 1.84 * scale,
     bodyRadius: 0.7 * scale,
     bodyHeight: 2.08 * scale,
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
+
+/**
+ * Creates the 6-legged Articulated Cardboard Spider Robot matching the reference design:
+ * - Corrugated cardboard body + front head block with 2 faceted red origami eyes + central camera lens
+ * - Twin parallel black-taped blowgun barrels (+Z forward)
+ * - 6 articulated corrugated cardboard legs with circular knee discs & triangular feet (animated tripod gait!)
+ * - Circular bullseye target mounted on a cardboard stem on TOP OF ITS BACK (weak point — 2 shots to defeat!)
+ */
+function createCardboardSpiderModel(textures: ProceduralTextures): RobotModelInstance {
+  const group = new THREE.Group();
+  const disposables: Array<{ dispose: () => void }> = [];
+  const legPivots: THREE.Group[] = [];
+
+  const cardboardMat = new THREE.MeshStandardMaterial({
+    map: textures.cardboardMap,
+    color: 0xcfa574,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const cardboardDarkMat = new THREE.MeshStandardMaterial({
+    map: textures.cardboardEdgeMap,
+    color: 0xa1794e,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const tapeMat = new THREE.MeshStandardMaterial({
+    map: textures.tapeMap,
+    color: 0xdfd0b0,
+    roughness: 0.56,
+    metalness: 0.04,
+  });
+  const blackTapeMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1d21,
+    roughness: 0.45,
+    metalness: 0.12,
+  });
+  const redGemMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    emissive: new THREE.Color(0x991b1b),
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
+    metalness: 0.1,
+    flatShading: true,
+  });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.15,
+    metalness: 0.85,
+  });
+  const targetMat = new THREE.MeshStandardMaterial({
+    map: textures.targetMap,
+    roughness: 0.55,
+    metalness: 0.02,
+    emissive: new THREE.Color(0x000000),
+    emissiveIntensity: 0,
+  });
+  disposables.push(cardboardMat, cardboardDarkMat, tapeMat, blackTapeMat, redGemMat, lensMat, targetMat);
+
+  // Use headPivot as the main body pivot at y=0 so targetLocalCenter & muzzleLocalPos work uniformly!
+  const headPivot = new THREE.Group();
+  group.add(headPivot);
+
+  // 1. MAIN CARDBOARD ABDOMEN / BODY BOX (suspended at y = 0.54)
+  const bodyGeo = new THREE.BoxGeometry(0.68, 0.42, 0.78);
+  const body = new THREE.Mesh(bodyGeo, cardboardMat);
+  body.position.set(0, 0.56, -0.06);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  headPivot.add(body);
+
+  const bodyTapeGeo = new THREE.BoxGeometry(0.1, 0.015, 0.8);
+  const bodyTape = new THREE.Mesh(bodyTapeGeo, tapeMat);
+  bodyTape.position.set(0, 0.775, -0.06);
+  headPivot.add(bodyTape);
+  disposables.push(bodyGeo, bodyTapeGeo);
+
+  // 2. FRONT HEAD BLOCK (+Z) WITH 2 FACETED RED EYES, CAMERA LENS & TWIN BARRELS
+  const headGeo = new THREE.BoxGeometry(0.46, 0.34, 0.34);
+  const head = new THREE.Mesh(headGeo, cardboardMat);
+  head.position.set(0, 0.52, 0.46);
+  head.castShadow = true;
+  head.receiveShadow = true;
+  headPivot.add(head);
+
+  // 2 Faceted Red Origami Gem Eyes
+  const eyeGeo = new THREE.OctahedronGeometry(0.062, 0);
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(eyeGeo, redGemMat);
+    eye.position.set(side * 0.135, 0.61, 0.635);
+    eye.scale.set(1.1, 0.9, 0.55);
+    headPivot.add(eye);
+  }
+
+  // Central Circular Camera Lens
+  const lensRingGeo = new THREE.CylinderGeometry(0.088, 0.095, 0.06, 18);
+  lensRingGeo.rotateX(Math.PI / 2);
+  const lensRing = new THREE.Mesh(lensRingGeo, cardboardDarkMat);
+  lensRing.position.set(0, 0.535, 0.645);
+  const lensGlassGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.072, 16);
+  lensGlassGeo.rotateX(Math.PI / 2);
+  const lensGlass = new THREE.Mesh(lensGlassGeo, lensMat);
+  lensGlass.position.set(0, 0.535, 0.652);
+  headPivot.add(lensRing, lensGlass);
+
+  // Twin Parallel Blowgun Barrels with Black Tape Bands
+  const barrelLen = 0.48;
+  const barrelGeo = new THREE.CylinderGeometry(0.032, 0.032, barrelLen, 12);
+  barrelGeo.rotateX(Math.PI / 2);
+  const bandGeo = new THREE.CylinderGeometry(0.037, 0.037, 0.055, 12);
+  bandGeo.rotateX(Math.PI / 2);
+  for (const side of [-1, 1]) {
+    const bx = side * 0.125;
+    const barrel = new THREE.Mesh(barrelGeo, cardboardDarkMat);
+    barrel.position.set(bx, 0.415, 0.62 + barrelLen * 0.5);
+    barrel.castShadow = true;
+    const band1 = new THREE.Mesh(bandGeo, blackTapeMat);
+    band1.position.set(bx, 0.415, 0.78);
+    const band2 = new THREE.Mesh(bandGeo, blackTapeMat);
+    band2.position.set(bx, 0.415, 0.96);
+    headPivot.add(barrel, band1, band2);
+  }
+  disposables.push(headGeo, eyeGeo, lensRingGeo, lensGlassGeo, barrelGeo, bandGeo);
+
+  // 3. BULLSEYE TARGET MOUNTED ON TOP OF THE BACK (WEAK POINT — 2 SHOTS TO DEFEAT!)
+  const stemGeo = new THREE.BoxGeometry(0.07, 0.2, 0.045);
+  const stem = new THREE.Mesh(stemGeo, cardboardDarkMat);
+  stem.position.set(0, 0.86, -0.02);
+  headPivot.add(stem);
+
+  const targetRadius = 0.24;
+  const targetCenterY = 1.15;
+  const rimGeo = new THREE.CylinderGeometry(targetRadius + 0.024, targetRadius + 0.024, 0.05, 24);
+  rimGeo.rotateX(Math.PI / 2);
+  const rim = new THREE.Mesh(rimGeo, cardboardDarkMat);
+  rim.position.set(0, targetCenterY, -0.02);
+  rim.castShadow = true;
+  headPivot.add(rim);
+
+  const faceGeo = new THREE.CircleGeometry(targetRadius, 24);
+  const frontTarget = new THREE.Mesh(faceGeo, targetMat);
+  frontTarget.position.set(0, targetCenterY, 0.008);
+  const backTarget = new THREE.Mesh(faceGeo, targetMat);
+  backTarget.position.set(0, targetCenterY, -0.048);
+  backTarget.rotation.y = Math.PI;
+  headPivot.add(frontTarget, backTarget);
+  disposables.push(stemGeo, rimGeo, faceGeo);
+
+  // 4. 6 ARTICULATED CARDBOARD SPIDER LEGS (3 left, 3 right) WITH KNEE DISCS & TRIANGULAR FEET
+  const femurGeo = new THREE.BoxGeometry(0.36, 0.12, 0.09);
+  const kneeGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.12, 16);
+  kneeGeo.rotateX(Math.PI / 2);
+  const kneePinGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.135, 10);
+  kneePinGeo.rotateX(Math.PI / 2);
+  const tibiaGeo = new THREE.BoxGeometry(0.11, 0.62, 0.09);
+  const footGeo = new THREE.ConeGeometry(0.095, 0.12, 4);
+  footGeo.rotateY(Math.PI / 4);
+  disposables.push(femurGeo, kneeGeo, kneePinGeo, tibiaGeo, footGeo);
+
+  const legZPositions = [0.22, -0.08, -0.36];
+  for (const side of [-1, 1]) {
+    for (let idx = 0; idx < 3; idx++) {
+      const lz = legZPositions[idx];
+      const legPivot = new THREE.Group();
+      legPivot.position.set(side * 0.33, 0.56, lz);
+      // Slight fan-out angle for front & rear legs
+      const yawFan = idx === 0 ? side * -0.26 : idx === 2 ? side * 0.28 : 0;
+      legPivot.rotation.y = yawFan;
+
+      // Upper femur angling outward & slightly upward to the knee joint
+      const femur = new THREE.Mesh(femurGeo, cardboardMat);
+      femur.position.set(side * 0.17, 0.10, 0);
+      femur.rotation.z = side * 0.42;
+      femur.castShadow = true;
+      legPivot.add(femur);
+
+      // Circular corrugated cardboard knee joint disc
+      const knee = new THREE.Mesh(kneeGeo, cardboardDarkMat);
+      knee.position.set(side * 0.33, 0.18, 0);
+      knee.castShadow = true;
+      const pin = new THREE.Mesh(kneePinGeo, cardboardMat);
+      knee.add(pin);
+      legPivot.add(knee);
+
+      // Lower tibia angling down to ground (y = 0 -> local y = -0.56)
+      const tibia = new THREE.Mesh(tibiaGeo, cardboardMat);
+      tibia.position.set(side * 0.43, -0.18, 0);
+      tibia.rotation.z = side * 0.24;
+      tibia.castShadow = true;
+      legPivot.add(tibia);
+
+      // Triangular cardboard foot pad flush on the ground
+      const foot = new THREE.Mesh(footGeo, cardboardDarkMat);
+      foot.position.set(side * 0.50, -0.50, 0);
+      legPivot.add(foot);
+
+      headPivot.add(legPivot);
+      legPivots.push(legPivot);
+    }
+  }
+
+  return {
+    group,
+    headPivot,
+    targetMesh: frontTarget,
+    targetMat,
+    wheelMeshes: [],
+    legPivots,
+    muzzleLocalPos: new THREE.Vector3(0, 0.415, 1.12),
+    targetLocalCenter: new THREE.Vector3(0, targetCenterY, -0.02),
+    targetRadius,
+    eyeHeight: 0.72,
+    bodyRadius: 0.56,
+    bodyHeight: 0.82,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

@@ -1394,65 +1394,81 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             </div>
           )}
 
-          {/* GREEN STAMINA BAR */}
-          <div
-            className={`w-[238px] px-2.5 py-1.5 bg-[rgba(8,12,14,0.72)] border ${
-              hasStaminaBoost ? 'border-emerald-400/75 shadow-[0_0_12px_rgba(34,197,94,0.28)]' : 'border-white/15'
-            }`}
-          >
-            <div className="flex items-center justify-between text-[10px] font-display tracking-[0.12em] mb-1">
-              <span
-                className={
-                  hud.staminaExhausted
-                    ? 'text-amber-300 font-bold'
-                    : hud.isSliding
-                      ? 'text-cyan-300 font-bold'
-                      : hud.isSprinting
-                        ? 'text-emerald-300 font-bold'
-                        : 'text-emerald-200/85 font-semibold'
-                }
-              >
-                {hud.staminaExhausted
-                  ? 'ESTAMINA · RECUPERANDO'
-                  : hud.isSliding
-                    ? 'DESLIZANDO'
-                    : hasStaminaBoost
-                      ? 'ESTAMINA · BOOST'
-                      : 'ESTAMINA'}
-              </span>
-              <span className="font-mono-num text-[10px] text-white/65 inline-flex items-center gap-1">
-                {hud.settings.inputDisplayMode === 'gamepad' ? (
-                  <>
-                    <GamepadActionIcon
-                      action={hud.isSliding ? 'slide' : 'sprint'}
-                      settings={hud.settings}
-                      size="xs"
-                    />
-                    <span>· {staminaPct}%</span>
-                  </>
-                ) : (
-                  <>
-                    {hud.isSliding ? '[SLIDE]' : hud.isSprinting ? 'CORRENDO [C]' : '[SHIFT]'} ·{' '}
-                    {staminaPct}%
-                  </>
-                )}
-              </span>
+          {/* GREEN STAMINA BAR (Hidden in single-player Modo Livre unless scoped with Sniper for breath hold) */}
+          {(hud.gameMode !== 'free_play' || hud.multiplayerMode !== null || isSniperScoped) && (
+            <div
+              className={`w-[238px] px-2.5 py-1.5 bg-[rgba(8,12,14,0.72)] border ${
+                hasStaminaBoost ? 'border-emerald-400/75 shadow-[0_0_12px_rgba(34,197,94,0.28)]' : 'border-white/15'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[10px] font-display tracking-[0.12em] mb-1">
+                <span
+                  className={
+                    hud.staminaExhausted
+                      ? 'text-amber-300 font-bold'
+                      : hud.isHoldingBreath
+                        ? 'text-cyan-300 font-bold'
+                        : hud.isSliding
+                          ? 'text-cyan-300 font-bold'
+                          : hud.isSprinting
+                            ? 'text-emerald-300 font-bold'
+                            : 'text-emerald-200/85 font-semibold'
+                  }
+                >
+                  {hud.gameMode === 'free_play' && hud.multiplayerMode === null
+                    ? hud.staminaExhausted
+                      ? 'RESPIRAÇÃO · RECUPERANDO'
+                      : hud.isHoldingBreath
+                        ? 'RESPIRAÇÃO · ESTÁVEL'
+                        : 'RESPIRAÇÃO · SNIPER'
+                    : hud.staminaExhausted
+                      ? 'ESTAMINA · RECUPERANDO'
+                      : hud.isSliding
+                        ? 'DESLIZANDO'
+                        : hasStaminaBoost
+                          ? 'ESTAMINA · BOOST'
+                          : 'ESTAMINA'}
+                </span>
+                <span className="font-mono-num text-[10px] text-white/65 inline-flex items-center gap-1">
+                  {hud.settings.inputDisplayMode === 'gamepad' ? (
+                    <>
+                      <GamepadActionIcon
+                        action={hud.isSliding ? 'slide' : 'sprint'}
+                        settings={hud.settings}
+                        size="xs"
+                      />
+                      <span>· {staminaPct}%</span>
+                    </>
+                  ) : (
+                    <>
+                      {hud.gameMode === 'free_play' && hud.multiplayerMode === null
+                        ? '[SHIFT]'
+                        : hud.isSliding
+                          ? '[SLIDE]'
+                          : hud.isSprinting
+                            ? 'CORRENDO [C]'
+                            : '[SHIFT]'}{' '}
+                      · {staminaPct}%
+                    </>
+                  )}
+                </span>
+              </div>
+              <div className="w-full h-2 bg-black/55 border border-white/10 overflow-hidden">
+                <div
+                  className={`h-full transition-[width] duration-75 ${
+                    hud.staminaExhausted
+                      ? 'bg-emerald-700/80'
+                      : hud.isHoldingBreath || hud.isSliding
+                        ? 'bg-cyan-400'
+                        : hud.isSprinting
+                          ? 'bg-emerald-400'
+                          : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${staminaPct}%` }}
+                />
+              </div>
             </div>
-            <div className="w-full h-2 bg-black/55 border border-white/10 overflow-hidden">
-              <div
-                className={`h-full transition-[width] duration-75 ${
-                  hud.staminaExhausted
-                    ? 'bg-emerald-700/80'
-                    : hud.isSliding
-                      ? 'bg-cyan-400'
-                      : hud.isSprinting
-                        ? 'bg-emerald-400'
-                        : 'bg-emerald-500'
-                }`}
-                style={{ width: `${staminaPct}%` }}
-              />
-            </div>
-          </div>
+          )}
 
           {!hud.nearbyPrompt && !hud.hintText && (
             <div className="px-3 py-1 bg-[rgba(8,12,16,0.56)] text-[11px] text-white/75 tracking-wide flex flex-wrap items-center justify-center gap-1.5">

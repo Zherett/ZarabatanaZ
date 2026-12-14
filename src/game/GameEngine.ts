@@ -38,6 +38,7 @@ import {
   FREE_TARGET_SPAWNS,
   getGridForMode,
   getSupportGroundY,
+  HALF_WALL_TOP,
   isPointInsideWall,
   MAZE_GRID,
   PAPER_SHEET_SPAWNS,
@@ -336,6 +337,7 @@ interface ActivePickup {
   weaponMouthpieceLevel?: MouthpieceLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
   scissorsLevel?: Exclude<ScissorsLevel, 0>;
+  forcedBagLevel?: 1 | 2 | 3;
   holderDarts?: number;
   ammoAmount?: number;
   stripAmount?: number;
@@ -377,9 +379,12 @@ interface ActiveRobot {
   variant: RobotVariant;
   model: RobotModelInstance;
   x: number;
+  y: number;
   z: number;
   bodyYaw: number;
   headYaw: number; // Relative to bodyYaw, clamped to [-PI/4, +PI/4] (±45°)
+  legPhase: number;
+  spiderOrder?: number; // 1..5 for the 5 Cardboard Spider Robots
   hitsRemaining: number;
   hitsMax: number;
   moveSpeed: number;
@@ -476,6 +481,8 @@ export class GameEngine {
   private enemyDarts: EnemyDart[] = [];
   private robotsDefeated = 0;
   private robotsSpawnedCommon = 0;
+  private spidersSpawned = 0;
+  private spidersDefeated = 0;
   private readonly robotsTotalGoal = 10;
   private robotSpawnTimer = 60;
   private robotSpawnDuration = 60;
@@ -543,9 +550,13 @@ export class GameEngine {
   // Lightweight first-person attachment equip animation (Quiver/Drum snap+sparks & Mouthpiece screw-on)
   private attachAnimKind: 'none' | 'quiver' | 'drum' | 'mouthpiece' = 'none';
   private attachAnimTimer = 0;
-  private attachAnimDuration = 0.54;
+  private attachAnimDuration = 1.28;
   private attachAnimSwapped = false;
   private attachAnimSoundPlayed = false;
+  private attachAnimHadOldMouthpiece = false;
+  private attachAnimOldRemoved = false;
+  private attachAnimHideMouthpiece = false;
+  private attachAnimOldPropMesh: THREE.Group | null = null;
   private attachAnimPropMesh: THREE.Group | null = null;
   private attachAnimSparks: Array<{
     sprite: THREE.Sprite;
@@ -879,6 +890,10 @@ export class GameEngine {
     return this.gameMode === 'robot_invasion' || this.multiplayerMode === 'arena';
   }
 
+  private hasMovementStamina(): boolean {
+    return !(this.gameMode === 'free_play' && this.multiplayerMode === null);
+  }
+
   private getReserveMax(): number {
     // Personal bag loose dart capacity (5 without bag, 15 Lv.1, 18 Lv.2, 21 Lv.3)
     return BAG_SPECS[this.bagLevel].maxDarts;
@@ -907,6 +922,7 @@ export class GameEngine {
 
   private grantBoost(kind: BoostKind) {
     if (kind === 'craft' && !this.isCraftingEnabled()) return;
+    if (kind === 'stamina' && !this.hasMovementStamina()) return;
     this.boostTimers[kind] = BOOST_SPECS[kind].durationSeconds;
   }
 
@@ -1035,7 +1051,7 @@ export class GameEngine {
       active.level,
       active.ammoHolder,
       this.weaponMats,
-      active.mouthpieceLevel,
+      this.attachAnimHideMouthpiece ? 0 : active.mouthpieceLevel,
       active.holderDarts,
     );
     model.traverse((o) => {
@@ -1139,6 +1155,8 @@ export class GameEngine {
     this.damageFlash = 0;
     this.robotsDefeated = 0;
     this.robotsSpawnedCommon = 0;
+    this.spidersSpawned = 0;
+    this.spidersDefeated = 0;
     this.robotSpawnDuration = 60;
     this.robotSpawnTimer = 60;
     this.bossPhase = 'none';
@@ -1553,8 +1571,9 @@ export class GameEngine {
         weaponMouthpieceLevel: 0,
         mouthpieceLevel: def.mouthpieceLevel,
         scissorsLevel: def.scissorsLevel,
+        forcedBagLevel: mode === 'robot_invasion' && def.kind === 'bag' ? 1 : undefined,
         ammoAmount: def.ammoAmount,
-        label: def.label,
+        label: mode === 'robot_invasion' && def.kind === 'bag' ? 'BOLSA SIMPLES (NV.1)' : def.label,
         x: pos.x,
         z: pos.z,
         group: mesh,
@@ -2751,7 +2770,10 @@ export class GameEngine {
       }
     } else if (e.code === 'KeyC' && !e.repeat) {
       if (!this.isGrounded) {
-        if (this.slideCooldown <= 0 && !this.staminaExhausted && this.stamina >= 12) {
+        if (
+          this.slideCooldown <= 0 &&
+          (!this.hasMovementStamina() || (!this.staminaExhausted && this.stamina >= 12))
+        ) {
           this.slideBuffered = true;
         }
       } else if (this.isSprinting) {
@@ -3497,9 +3519,10 @@ export class GameEngine {
   }
 
   private pickRandomBoostKind(): BoostKind {
-    const pool: BoostKind[] = this.isCraftingEnabled()
-      ? ['stamina', 'combat', 'craft']
-      : ['stamina', 'combat'];
+    const pool: BoostKind[] = [];
+    if (this.hasMovementStamina()) pool.push('stamina');
+    pool.push('combat');
+    if (this.isCraftingEnabled()) pool.push('craft');
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
@@ -3512,7 +3535,10 @@ export class GameEngine {
   ): BoostKind {
     const requested = forcedKind ?? this.pickRandomBoostKind();
     const kind: BoostKind =
-      requested === 'craft' && !this.isCraftingEnabled() ? this.pickRandomBoostKind() : requested;
+      (requested === 'craft' && !this.isCraftingEnabled()) ||
+      (requested === 'stamina' && !this.hasMovementStamina())
+        ? this.pickRandomBoostKind()
+        : requested;
     const bSpec = BOOST_SPECS[kind];
     const visualKind: PickupVisualKind =
       kind === 'stamina'
@@ -3588,8 +3614,8 @@ export class GameEngine {
       this.spawnChestReveal(chest, visualKind);
       const mins = Math.round(bSpec.durationSeconds / 60);
       this.showToast(`Baú aberto! ${bSpec.name} ativado (${mins} min)!`, 'cyan');
-    } else if (this.bagLevel < 3 && roll < 0.34) {
-      // Loot Type A (8%): Bag Upgrade (Nv.1 -> Nv.2 -> Nv.3)
+    } else if (this.bagLevel < 3 && this.gameMode !== 'robot_invasion' && roll < 0.34) {
+      // Loot Type A (8% — disabled in Invasão Robótica where Bag progression is controlled: Lv.1 map, Lv.2 5th robot, Lv.3 4th spider!)
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       this.refreshBagPickupAuras();
       const bSpec = BAG_SPECS[this.bagLevel];
@@ -3745,6 +3771,7 @@ export class GameEngine {
       weaponMouthpieceLevel?: MouthpieceLevel;
       mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
       scissorsLevel?: Exclude<ScissorsLevel, 0>;
+      forcedBagLevel?: 1 | 2 | 3;
       holderDarts?: number;
       ammoAmount?: number;
       stripAmount?: number;
@@ -3755,7 +3782,7 @@ export class GameEngine {
     },
   ) {
     const activeLevel = this.getActiveWeapon().level;
-    const bagNextTier = Math.min(3, this.bagLevel + 1) as 1 | 2 | 3;
+    const bagNextTier = (opts.forcedBagLevel ?? Math.min(3, this.bagLevel + 1)) as 1 | 2 | 3;
     const mesh = createPickupDisplay(
       kind,
       opts.weaponLevel,
@@ -3782,6 +3809,7 @@ export class GameEngine {
       weaponMouthpieceLevel: opts.weaponMouthpieceLevel ?? 0,
       mouthpieceLevel: opts.mouthpieceLevel,
       scissorsLevel: opts.scissorsLevel,
+      forcedBagLevel: opts.forcedBagLevel,
       holderDarts: opts.holderDarts,
       ammoAmount: opts.ammoAmount,
       stripAmount: opts.stripAmount,
@@ -3981,8 +4009,14 @@ export class GameEngine {
         'gold',
       );
     } else if (p.kind === 'bag') {
-      if (this.bagLevel >= 3) {
-        this.showHint('Sua Bolsa já está no nível máximo (Nv.3)!', 1.7);
+      const targetBagLevel = p.forcedBagLevel ?? ((this.bagLevel + 1) as BagLevel);
+      if (this.bagLevel >= 3 || (p.forcedBagLevel && this.bagLevel >= p.forcedBagLevel)) {
+        this.showHint(
+          this.bagLevel >= 3
+            ? 'Sua Bolsa já está no nível máximo (Nv.3)!'
+            : `Você já possui ${BAG_SPECS[this.bagLevel].shortName} (igual ou melhor)!`,
+          1.7,
+        );
         return;
       }
       p.collected = true;
@@ -3990,7 +4024,18 @@ export class GameEngine {
       if (this.multiplayerMode !== null) {
         this.mpCallbacks?.onPickupTaken(p.id);
       }
-      this.bagLevel = (this.bagLevel + 1) as BagLevel;
+      this.bagLevel = Math.min(3, Math.max(this.bagLevel + 1, targetBagLevel)) as BagLevel;
+
+      // In Invasão Robótica: once Bag Lv.1 is picked up, remove all other Lv.1 bags from the map!
+      if (this.gameMode === 'robot_invasion' && this.bagLevel >= 1) {
+        for (const other of this.pickups) {
+          if (!other.collected && other.kind === 'bag' && other.forcedBagLevel === 1) {
+            other.collected = true;
+            other.group.visible = false;
+          }
+        }
+      }
+
       this.refreshBagPickupAuras();
       const bSpec = BAG_SPECS[this.bagLevel];
       this.sound.playPickup('quiver');
@@ -4113,7 +4158,7 @@ export class GameEngine {
       }
 
       if (this.activeSlot !== 1) {
-        this.startAttachmentAnimation('mouthpiece', newBocal);
+        this.startAttachmentAnimation('mouthpiece', newBocal, oldBocal);
       } else {
         this.rebuildEquippedWeaponMesh();
         this.sound.playMouthpieceScrew();
@@ -4288,7 +4333,10 @@ export class GameEngine {
       }
       if (justPressed('slide')) {
         if (!this.isGrounded) {
-          if (this.slideCooldown <= 0 && !this.staminaExhausted && this.stamina >= 12) {
+          if (
+            this.slideCooldown <= 0 &&
+            (!this.hasMovementStamina() || (!this.staminaExhausted && this.stamina >= 12))
+          ) {
             this.slideBuffered = true;
           }
         } else {
@@ -4422,7 +4470,7 @@ export class GameEngine {
     if (this.isSliding || this.slideCooldown > 0) return;
     if (!this.isGrounded) return;
     if (!fromAirLanding && !this.isSprinting) return;
-    if (this.staminaExhausted || this.stamina < 12) return;
+    if (this.hasMovementStamina() && (this.staminaExhausted || this.stamina < 12)) return;
 
     if (this.posture === 'inspecting') {
       this.posture = 'idle';
@@ -4464,12 +4512,14 @@ export class GameEngine {
     this.slideDustTimer = 0;
 
     // Lighter initial slide stamina cost (-6 base; -45% with Stamina Boost) so chaining slides feels fluid!
-    const staminaCostMult = this.hasBoost('stamina') ? 0.55 : 1.0;
-    this.stamina = Math.max(0, this.stamina - 6 * staminaCostMult);
-    this.staminaRegenDelay = 0.42;
-    if (this.stamina <= 0.1) {
-      this.stamina = 0;
-      this.staminaExhausted = true;
+    if (this.hasMovementStamina()) {
+      const staminaCostMult = this.hasBoost('stamina') ? 0.55 : 1.0;
+      this.stamina = Math.max(0, this.stamina - 6 * staminaCostMult);
+      this.staminaRegenDelay = 0.42;
+      if (this.stamina <= 0.1) {
+        this.stamina = 0;
+        this.staminaExhausted = true;
+      }
     }
 
     this.sound.playSlide();
@@ -4536,6 +4586,7 @@ export class GameEngine {
     const shiftHeld =
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.gpSprintHeld;
     const aiming = this.aimProgress > 0.35;
+    const useMovementStamina = this.hasMovementStamina();
     const staminaDrainMult = this.hasBoost('stamina') ? 0.55 : 1.0;
     const staminaRegenMult = this.hasBoost('stamina') ? 1.35 : 1.0;
     const meleeSpeedMult = this.activeSlot === 1 ? 1.14 : 1.0;
@@ -4555,8 +4606,10 @@ export class GameEngine {
       this.slideDustTimer += dt;
 
       // Lighter continuous stamina drain during slide (18/s base, -45% with Stamina Boost)
-      this.stamina = Math.max(0, this.stamina - 18 * staminaDrainMult * dt);
-      this.staminaRegenDelay = 0.42;
+      if (useMovementStamina) {
+        this.stamina = Math.max(0, this.stamina - 18 * staminaDrainMult * dt);
+        this.staminaRegenDelay = 0.42;
+      }
 
       const finishSlide = (hitWall: boolean, exhausted: boolean) => {
         this.isSliding = false;
@@ -4574,7 +4627,7 @@ export class GameEngine {
         }
       };
 
-      if (this.stamina <= 0.1) {
+      if (useMovementStamina && this.stamina <= 0.1) {
         this.stamina = 0;
         this.staminaExhausted = true;
         finishSlide(false, true);
@@ -4633,14 +4686,18 @@ export class GameEngine {
       }
     } else {
       // Sprint mode: Hold Shift OR Toggle Shift (auto-cancels when stopping movement, aiming, exhausting stamina, or hitting a wall)
-      if (this.settings.sprintMode === 'toggle' && (!moving || aiming || this.staminaExhausted || this.stamina <= 0)) {
+      if (
+        this.settings.sprintMode === 'toggle' &&
+        (!moving || aiming || (useMovementStamina && (this.staminaExhausted || this.stamina <= 0)))
+      ) {
         this.sprintToggledOn = false;
       }
       const wantSprint =
         this.settings.sprintMode === 'toggle'
           ? this.sprintToggledOn
           : shiftHeld && !this.blockSprintUntilRelease;
-      const canSprint = moving && wantSprint && !aiming && !this.staminaExhausted && this.stamina > 0;
+      const canSprint =
+        moving && wantSprint && !aiming && (!useMovementStamina || (!this.staminaExhausted && this.stamina > 0));
       this.isSprinting = canSprint;
 
       const activeSpec = WEAPON_SPECS[this.getActiveWeapon().level];
@@ -4666,7 +4723,7 @@ export class GameEngine {
           this.staminaExhausted = true;
           this.isHoldingBreath = false;
         }
-      } else if (canSprint) {
+      } else if (canSprint && useMovementStamina) {
         // Reduced sprint stamina drain (15/s base; -45% with Stamina Boost!)
         this.stamina = Math.max(0, this.stamina - 15 * staminaDrainMult * dt);
         this.staminaRegenDelay = 0.36;
@@ -4859,8 +4916,7 @@ export class GameEngine {
             buffered &&
             hadSprintMomentum &&
             (moving || hadSprintMomentum) &&
-            !this.staminaExhausted &&
-            this.stamina >= 12
+            (!useMovementStamina || (!this.staminaExhausted && this.stamina >= 12))
           ) {
             this.tryStartSlide(true);
           }
@@ -5319,25 +5375,46 @@ export class GameEngine {
       const p = Math.min(1, this.attachAnimTimer / Math.max(0.1, this.attachAnimDuration));
 
       if (this.attachAnimKind === 'quiver' || this.attachAnimKind === 'drum') {
-        const snapT = 0.58;
-        if (p < snapT) {
-          // Left hand swiftly lifts quiver/drum from lower-left and snaps it onto the barrel side!
-          const u = p / snapT;
-          const ease = u * u * (3 - 2 * u);
-          const lx = THREE.MathUtils.lerp(-0.24, -0.052, ease);
-          const ly = THREE.MathUtils.lerp(-0.22, -0.008, ease);
-          const lz = THREE.MathUtils.lerp(-0.08, -0.19, ease);
+        // Phase 1 (0.00..0.30): Left hand picks up the Quiver/Drum and holds it up to look at it
+        // Phase 2 (0.30..0.64): Starts moving slowly toward barrel, then ACCELERATES (u^3) until snapping on!
+        // Phase 3 (0.64..1.00): Snap sound + sparks + swap mesh -> brief quick-inspect tilt of the new attachment!
+        const lookEndT = 0.30;
+        const snapT = 0.64;
+
+        if (p < lookEndT) {
+          const u = p / lookEndT;
+          const liftEase = u < 0.65 ? Math.sin((u / 0.65) * (Math.PI / 2)) : 1;
+          const inspectWobble = u >= 0.55 ? Math.sin(((u - 0.55) / 0.45) * Math.PI) * 0.22 : 0;
+          const lx = THREE.MathUtils.lerp(-0.28, -0.175, liftEase);
+          const ly = THREE.MathUtils.lerp(-0.26, -0.045, liftEase);
+          const lz = THREE.MathUtils.lerp(-0.06, -0.155, liftEase);
           if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.visible = true;
+            this.attachAnimPropMesh.position.set(lx, ly, lz);
+            this.attachAnimPropMesh.rotation.set(0.18, -0.45 + inspectWobble, 0.16);
+          }
+          _reloadHandPos.set(lx - 0.018, ly - 0.018, lz + 0.024);
+          _reloadHandRot.set(0.24, 0.42, 0.62);
+          this.hands.applyLeftHandTarget(Math.min(1, liftEase * 1.25), _reloadHandPos, _reloadHandRot);
+        } else if (p < snapT) {
+          // Slow start -> sharp acceleration (u^3) right into the barrel mount!
+          const u = (p - lookEndT) / (snapT - lookEndT);
+          const accel = u * u * u;
+          const lx = THREE.MathUtils.lerp(-0.175, -0.052, accel);
+          const ly = THREE.MathUtils.lerp(-0.045, -0.008, accel);
+          const lz = THREE.MathUtils.lerp(-0.155, -0.19, accel);
+          if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.visible = true;
             this.attachAnimPropMesh.position.set(lx, ly, lz);
             this.attachAnimPropMesh.rotation.set(
-              THREE.MathUtils.lerp(0.45, 0, ease),
-              THREE.MathUtils.lerp(-0.35, 0, ease),
-              THREE.MathUtils.lerp(0.28, 0, ease),
+              THREE.MathUtils.lerp(0.18, 0, accel),
+              THREE.MathUtils.lerp(-0.45, 0, accel),
+              THREE.MathUtils.lerp(0.16, 0, accel),
             );
           }
           _reloadHandPos.set(lx - 0.015, ly - 0.015, lz + 0.02);
           _reloadHandRot.set(0.22, 0.35, 0.65);
-          this.hands.applyLeftHandTarget(Math.min(1, ease * 1.35), _reloadHandPos, _reloadHandRot);
+          this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
         } else {
           if (!this.attachAnimSwapped) {
             this.attachAnimSwapped = true;
@@ -5350,7 +5427,8 @@ export class GameEngine {
             this.recoilKick = Math.min(1, this.recoilKick + 0.24);
             this.spawnAttachmentSparks(new THREE.Vector3(-0.042, 0.0, -0.19));
           }
-          const backU = (p - snapT) / (1 - snapT);
+          // Return left hand swiftly to grip while weapon performs quick inspection glance (0.64..1.00)
+          const backU = Math.min(1, (p - snapT) / 0.16);
           const easeBack = 1 - backU * backU * (3 - 2 * backU);
           _reloadHandPos.set(-0.065, -0.015, -0.17);
           _reloadHandRot.set(0.18, 0.28, 0.55);
@@ -5358,32 +5436,68 @@ export class GameEngine {
         }
       } else if (this.attachAnimKind === 'mouthpiece') {
         // Left hand stays on the weapon in its exact current grip (leftSupportT = 0)!
-        // Right hand brings the mouthpiece to the rear tip and twists/screws it onto the barrel!
-        const approachT = 0.24;
-        const lockT = 0.76;
-        if (p < approachT) {
-          const u = p / approachT;
+        // If replacing an existing mouthpiece: Phase 0 pulls the old one off swiftly & hides it!
+        // Then Right hand brings the new mouthpiece, screws it on with sound, and weapon does a quick inspect glance!
+        const removeEndT = this.attachAnimHadOldMouthpiece ? 0.22 : 0;
+        const approachEndT = removeEndT + 0.20;
+        const screwEndT = removeEndT + 0.54;
+
+        if (this.attachAnimHadOldMouthpiece && p < removeEndT) {
+          const u = p / removeEndT;
+          if (!this.attachAnimOldRemoved && u >= 0.35) {
+            this.attachAnimOldRemoved = true;
+            this.attachAnimHideMouthpiece = true;
+            this.rebuildEquippedWeaponMesh();
+            this.sound.playAimShift();
+          }
+          const pullU = Math.max(0, (u - 0.35) / 0.65);
+          const pullEase = pullU * pullU;
+          const ox = THREE.MathUtils.lerp(0.0, 0.14, pullEase);
+          const oy = THREE.MathUtils.lerp(0.0, -0.16, pullEase);
+          const oz = THREE.MathUtils.lerp(0.015, 0.14, pullEase);
+          if (this.attachAnimOldPropMesh) {
+            this.attachAnimOldPropMesh.visible = this.attachAnimOldRemoved;
+            this.attachAnimOldPropMesh.position.set(ox, oy, oz);
+            this.attachAnimOldPropMesh.rotation.set(0, 0, -pullEase * 1.4);
+          }
+          if (this.attachAnimPropMesh) this.attachAnimPropMesh.visible = false;
+          _reloadHandPos.set(ox + 0.025, oy - 0.012, oz + 0.025);
+          _reloadHandRot.set(0.28, -0.45, 0.35);
+          this.hands.applyReloadPose(0, Math.min(1, u * 3.0), _reloadHandPos, _reloadHandRot);
+        } else if (p < approachEndT) {
+          if (this.attachAnimOldPropMesh) {
+            this.weaponPivot.remove(this.attachAnimOldPropMesh);
+            this.attachAnimOldPropMesh = null;
+          }
+          const u = (p - removeEndT) / Math.max(0.01, approachEndT - removeEndT);
           const ease = u * u * (3 - 2 * u);
-          const mx = THREE.MathUtils.lerp(0.13, 0.0, ease);
-          const my = THREE.MathUtils.lerp(-0.14, 0.0, ease);
-          const mz = THREE.MathUtils.lerp(0.12, 0.068, ease);
+          const mx = THREE.MathUtils.lerp(0.14, 0.0, ease);
+          const my = THREE.MathUtils.lerp(-0.15, 0.0, ease);
+          const mz = THREE.MathUtils.lerp(0.13, 0.072, ease);
           if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.visible = true;
             this.attachAnimPropMesh.position.set(mx, my, mz);
             this.attachAnimPropMesh.rotation.set(0, 0, 0);
           }
           _reloadHandPos.set(mx + 0.025, my - 0.015, mz + 0.025);
           _reloadHandRot.set(0.28, -0.45, 0.35);
-          this.hands.applyReloadPose(0, ease, _reloadHandPos, _reloadHandRot);
-        } else if (p < lockT) {
+          this.hands.applyReloadPose(
+            0,
+            this.attachAnimHadOldMouthpiece ? 1 : ease,
+            _reloadHandPos,
+            _reloadHandRot,
+          );
+        } else if (p < screwEndT) {
           if (!this.attachAnimSoundPlayed) {
             this.attachAnimSoundPlayed = true;
             this.sound.playMouthpieceScrew();
           }
-          const screwU = (p - approachT) / (lockT - approachT);
-          const mz = THREE.MathUtils.lerp(0.068, 0.01, screwU);
-          const twistAngle = screwU * Math.PI * 3.5;
-          const handWristTwist = Math.sin(screwU * Math.PI * 4) * 0.52;
+          const screwU = (p - approachEndT) / Math.max(0.01, screwEndT - approachEndT);
+          const mz = THREE.MathUtils.lerp(0.072, 0.008, screwU);
+          const twistAngle = screwU * Math.PI * 4.0;
+          const handWristTwist = Math.sin(screwU * Math.PI * 4) * 0.56;
           if (this.attachAnimPropMesh) {
+            this.attachAnimPropMesh.visible = true;
             this.attachAnimPropMesh.position.set(0, 0, mz);
             this.attachAnimPropMesh.rotation.set(0, 0, twistAngle);
           }
@@ -5393,6 +5507,7 @@ export class GameEngine {
         } else {
           if (!this.attachAnimSwapped) {
             this.attachAnimSwapped = true;
+            this.attachAnimHideMouthpiece = false;
             if (this.attachAnimPropMesh) {
               this.weaponPivot.remove(this.attachAnimPropMesh);
               this.attachAnimPropMesh = null;
@@ -5400,7 +5515,7 @@ export class GameEngine {
             this.rebuildEquippedWeaponMesh();
             this.recoilKick = Math.min(1, this.recoilKick + 0.12);
           }
-          const retU = (p - lockT) / (1 - lockT);
+          const retU = Math.min(1, (p - screwEndT) / 0.14);
           const easeRet = 1 - retU * retU * (3 - 2 * retU);
           _reloadHandPos.set(0.024, -0.012, 0.035);
           _reloadHandRot.set(0.26, -0.48, 0.35);
@@ -5510,22 +5625,28 @@ export class GameEngine {
       rz = THREE.MathUtils.lerp(rz, -0.26, holderRefillEase);
     } else if (this.posture === 'attaching') {
       const p = Math.min(1, this.attachAnimTimer / Math.max(0.1, this.attachAnimDuration));
-      const inOut = p < 0.18 ? p / 0.18 : p > 0.82 ? (1 - p) / 0.18 : 1;
+      const inOut = p < 0.12 ? p / 0.12 : p > 0.88 ? (1 - p) / 0.12 : 1;
       const ease = inOut * inOut * (3 - 2 * inOut);
       if (this.attachAnimKind === 'mouthpiece') {
-        px = THREE.MathUtils.lerp(px, 0.03, ease);
-        py = THREE.MathUtils.lerp(py, -0.145, ease);
+        const inspectStart = this.attachAnimHadOldMouthpiece ? 0.76 : 0.74;
+        const inspWave =
+          p > inspectStart
+            ? Math.sin(((p - inspectStart) / (1 - inspectStart)) * Math.PI)
+            : 0;
+        px = THREE.MathUtils.lerp(px, 0.03 + inspWave * 0.04, ease);
+        py = THREE.MathUtils.lerp(py, -0.145 + inspWave * 0.025, ease);
         pz = THREE.MathUtils.lerp(pz, -0.34, ease);
-        rx = THREE.MathUtils.lerp(rx, 0.16, ease);
-        ry = THREE.MathUtils.lerp(ry, 0.62, ease);
-        rz = THREE.MathUtils.lerp(rz, -0.16, ease);
+        rx = THREE.MathUtils.lerp(rx, 0.16 + inspWave * 0.08, ease);
+        ry = THREE.MathUtils.lerp(ry, 0.62 + inspWave * 0.28, ease);
+        rz = THREE.MathUtils.lerp(rz, -0.16 - inspWave * 0.18, ease);
       } else {
-        px = THREE.MathUtils.lerp(px, 0.11, ease);
-        py = THREE.MathUtils.lerp(py, -0.155, ease);
-        pz = THREE.MathUtils.lerp(pz, -0.28, ease);
-        rx = THREE.MathUtils.lerp(rx, 0.12, ease);
-        ry = THREE.MathUtils.lerp(ry, 0.52, ease);
-        rz = THREE.MathUtils.lerp(rz, -0.22, ease);
+        const inspWave = p > 0.64 ? Math.sin(((p - 0.64) / 0.36) * Math.PI) : 0;
+        px = THREE.MathUtils.lerp(px, 0.11 - inspWave * 0.035, ease);
+        py = THREE.MathUtils.lerp(py, -0.155 + inspWave * 0.03, ease);
+        pz = THREE.MathUtils.lerp(pz, -0.28 + inspWave * 0.03, ease);
+        rx = THREE.MathUtils.lerp(rx, 0.12 + inspWave * 0.1, ease);
+        ry = THREE.MathUtils.lerp(ry, 0.52 + inspWave * 0.38, ease);
+        rz = THREE.MathUtils.lerp(rz, -0.22 - inspWave * 0.24, ease);
       }
     } else if (this.posture === 'inspecting') {
       const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
@@ -6542,13 +6663,13 @@ export class GameEngine {
           }
 
           // 2) Check armored cardboard body cylinder (non-target -> crumple & drop!)
-          const bodyCenterY = r.model.bodyHeight * 0.5;
+          const bodyCenterY = r.y + r.model.bodyHeight * 0.5;
           _v3.set(r.x - prevPos.x, bodyCenterY - prevPos.y, r.z - prevPos.z);
           const projB = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
           if (projB <= bestRobotT + 0.04) {
             const closestB = prevPos.clone().addScaledVector(segVec, projB);
             const horizD = Math.hypot(closestB.x - r.x, closestB.z - r.z);
-            if (closestB.y >= 0.04 && closestB.y <= r.model.bodyHeight + 0.02 && horizD <= r.model.bodyRadius) {
+            if (closestB.y >= r.y + 0.04 && closestB.y <= r.y + r.model.bodyHeight + 0.02 && horizD <= r.model.bodyRadius) {
               bestRobotT = projB;
               hitRobot = r;
               hitRobotHeadTarget = false;
@@ -6720,7 +6841,7 @@ export class GameEngine {
           popFromZ: balloon.z,
         });
         bonusLabel = SCISSORS_SPECS[sLvl].shortName;
-      } else if (this.bagLevel < 3 && accRoll < 0.36) {
+      } else if (this.bagLevel < 3 && this.gameMode !== 'robot_invasion' && accRoll < 0.36) {
         this.spawnDynamicPickup('bag', bonusSpot.x, bonusSpot.z, {
           label: 'BOLSA DE SUPRIMENTOS (MELHORIA)',
           popFromX: balloon.x,
@@ -7517,8 +7638,8 @@ export class GameEngine {
     return 60;
   }
 
-  /** Picks a walkable corridor cell FAR from the player and out of direct line of sight */
-  private pickFarRobotSpawn(): { x: number; z: number } {
+  /** Picks a walkable corridor cell FAR from the player and from other robots (so Spiders spawn apart from Tank Robots!) */
+  private pickFarRobotSpawn(minDistFromOtherRobots = 6.0): { x: number; z: number } {
     const grid = this.getCurrentGrid();
     const candidates: Array<{ x: number; z: number; score: number }> = [];
     const playerEyeY = this.camera.position.y || this.eyeHeight;
@@ -7527,7 +7648,9 @@ export class GameEngine {
       if (grid[cell.row]?.[cell.col] !== 0) continue;
       const pos = cellToWorld(cell.col, cell.row);
       const distPlayer = Math.hypot(pos.x - this.playerPos.x, pos.z - this.playerPos.z);
-      const tooCloseToRobot = this.robots.some((r) => Math.hypot(r.x - pos.x, r.z - pos.z) < 6.0);
+      const tooCloseToRobot = this.robots.some(
+        (r) => Math.hypot(r.x - pos.x, r.z - pos.z) < minDistFromOtherRobots,
+      );
       if (tooCloseToRobot) continue;
 
       const visible = this.hasClearLineOfSight(
@@ -7564,27 +7687,28 @@ export class GameEngine {
     return cellToWorld(8, 7);
   }
 
-  /** BFS shortest-path solver on walkable corridor cells (grid[r][c] === 0) so robots NEVER wedge into corners! */
+  /** BFS shortest-path solver on walkable cells (and half-walls cell === 2 when allowHalfWalls is true for Spiders!) */
   private computeRobotWaypoints(
     fromX: number,
     fromZ: number,
     toX: number,
     toZ: number,
     grid: number[][],
+    allowHalfWalls = false,
   ): Array<{ x: number; z: number }> {
     const rows = grid.length;
     const cols = grid[0].length;
+    const isWalkable = (cellVal: number) => cellVal === 0 || (allowHalfWalls && cellVal === 2);
     const clampCell = (wx: number, wz: number) => {
       let c = THREE.MathUtils.clamp(Math.floor(wx / CELL_SIZE), 1, cols - 2);
       let r = THREE.MathUtils.clamp(Math.floor(wz / CELL_SIZE), 1, rows - 2);
-      if (grid[r][c] !== 0) {
-        // Snap to nearest adjacent walkable cell
+      if (!isWalkable(grid[r][c])) {
         let bestDist = Infinity;
         for (let dr = -1; dr <= 1; dr++) {
           for (let dc = -1; dc <= 1; dc++) {
             const nr = r + dr;
             const nc = c + dc;
-            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && grid[nr][nc] === 0) {
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && isWalkable(grid[nr][nc])) {
               const p = cellToWorld(nc, nr);
               const d = Math.hypot(p.x - wx, p.z - wz);
               if (d < bestDist) {
@@ -7635,7 +7759,7 @@ export class GameEngine {
         const nc = cc + dc;
         const nr = cr + dr;
         if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
-        if (grid[nr][nc] !== 0) continue;
+        if (!isWalkable(grid[nr][nc])) continue;
         const nk = key(nc, nr);
         if (!visited[nk]) {
           visited[nk] = 1;
@@ -7661,8 +7785,9 @@ export class GameEngine {
     return rev.length > 0 ? rev : [cellToWorld(goal.c, goal.r)];
   }
 
-  private spawnCardboardRobot(variant: RobotVariant) {
-    const spawn = this.pickFarRobotSpawn();
+  private spawnCardboardRobot(variant: RobotVariant, spiderOrder?: number) {
+    const isSpider = variant === 'spider';
+    const spawn = this.pickFarRobotSpawn(isSpider ? 11.5 : 6.0);
     const model = createCardboardRobotModel(variant, this.textures);
     const patrol = this.pickRandomRobotPatrolTarget(spawn.x, spawn.z);
     const waypoints = this.computeRobotWaypoints(
@@ -7671,6 +7796,7 @@ export class GameEngine {
       patrol.x,
       patrol.z,
       this.getCurrentGrid(),
+      isSpider,
     );
     const firstWp = waypoints[0] ?? patrol;
     const initYaw = Math.atan2(firstWp.x - spawn.x, firstWp.z - spawn.z);
@@ -7682,20 +7808,23 @@ export class GameEngine {
     const isBoss = variant === 'boss';
     const isFive = variant === 'five' || isBoss;
     const hitsMax = isBoss ? 10 : isFive ? 3 : 2;
-    const clipMax = isFive ? 5 : 1;
+    const clipMax = isFive ? 5 : isSpider ? 2 : 1;
 
     this.robots.push({
       id: this.dynamicIdCounter++,
       variant,
       model,
       x: spawn.x,
+      y: 0,
       z: spawn.z,
       bodyYaw: initYaw,
       headYaw: 0,
+      legPhase: Math.random() * Math.PI * 2,
+      spiderOrder,
       hitsRemaining: hitsMax,
       hitsMax,
-      moveSpeed: isBoss ? 2.45 : isFive ? 1.8 : 2.0,
-      visionRange: isBoss ? 15.0 : 10.0,
+      moveSpeed: isBoss ? 2.45 : isSpider ? 2.35 : isFive ? 1.8 : 2.0,
+      visionRange: isBoss ? 15.0 : isSpider ? 11.0 : 10.0,
       proximityRange: 5.0,
       state: 'patrol',
       waypoints,
@@ -7719,6 +7848,8 @@ export class GameEngine {
       this.bossPhase = 'active';
       this.sound.playBossAlert();
       this.showToast('ALERTA! ROBÔ CHEFE DE PAPELÃO ENTROU NA ARENA!', 'red');
+    } else if (isSpider) {
+      this.showToast(`Aranha Robótica #${spiderOrder ?? this.spidersSpawned} surgiu na arena!`, 'red');
     } else {
       const label = variant === 'five' ? 'Robô 5 Canos' : 'Robô 1 Cano';
       this.showToast(`${label} entrou na arena! (${this.robots.length} ativos)`, 'gold');
@@ -7732,11 +7863,11 @@ export class GameEngine {
 
     // 1. Dynamic Spawn & Boss Countdown Logic
     const commonRemainingToSpawn = Math.max(0, 9 - this.robotsSpawnedCommon);
+    const activeTankCount = this.robots.filter((r) => r.variant !== 'spider').length;
     if (this.bossPhase === 'none') {
-      if (commonRemainingToSpawn > 0 && this.robots.length < 3) {
+      if (commonRemainingToSpawn > 0 && activeTankCount < 3) {
         this.robotSpawnTimer -= dt;
         if (this.robotSpawnTimer <= 0) {
-          // Alternate/randomize between single-barrel and 5-barrel common robots
           const variant: RobotVariant =
             this.robotsSpawnedCommon === 0
               ? 'single'
@@ -7744,24 +7875,33 @@ export class GameEngine {
                 ? 'single'
                 : 'five';
           this.robotsSpawnedCommon += 1;
+          const robotNum = this.robotsSpawnedCommon;
           this.spawnCardboardRobot(variant);
 
-          // Set next dynamic spawn interval based on new active robot count!
-          if (this.robotsSpawnedCommon < 9 && this.robots.length < 3) {
-            const nextDelay = this.getDynamicRobotSpawnDelay(this.robots.length);
+          // Spawn the 5 Cardboard Spider Robots simultaneously (in a DIFFERENT spot!) with the 1st, 3rd, 5th, 8th, and 9th tank robots!
+          const spiderTriggerMap: Record<number, number> = { 1: 1, 3: 2, 5: 3, 8: 4, 9: 5 };
+          const spiderOrder = spiderTriggerMap[robotNum];
+          if (spiderOrder && this.spidersSpawned < spiderOrder) {
+            this.spidersSpawned = spiderOrder;
+            this.spawnCardboardRobot('spider', spiderOrder);
+          }
+
+          const newTankCount = this.robots.filter((r) => r.variant !== 'spider').length;
+          if (this.robotsSpawnedCommon < 9 && newTankCount < 3) {
+            const nextDelay = this.getDynamicRobotSpawnDelay(newTankCount);
             this.robotSpawnDuration = nextDelay;
             this.robotSpawnTimer = nextDelay;
           } else {
             this.robotSpawnTimer = 0;
           }
         }
-      } else if (this.robotsDefeated >= 9 && this.robots.length === 0) {
-        // ALL 9 common robots defeated and arena is completely empty -> start 1:00 Boss countdown!
+      } else if (this.robotsDefeated >= 9 && this.spidersDefeated >= 5 && this.robots.length === 0) {
+        // ALL 9 common robots AND all 5 spiders defeated (0 active enemies on arena!) -> start 1:00 Boss countdown!
         this.bossPhase = 'countdown';
         this.robotSpawnDuration = 60;
         this.robotSpawnTimer = 60;
         this.sound.playBossAlert();
-        this.showToast('Todos os 9 robôs derrotados! O CHEFE surgirá em 1:00 — prepare-se!', 'red');
+        this.showToast('Todos os robôs e aranhas derrotados! O CHEFE surgirá em 1:00 — prepare-se!', 'red');
         this.emitHud();
       }
     } else if (this.bossPhase === 'countdown') {
@@ -7808,7 +7948,7 @@ export class GameEngine {
         if (inFrontCone || inCloseProximity) {
           canSeePlayer = this.hasClearLineOfSight(
             r.x,
-            r.model.eyeHeight,
+            r.y + r.model.eyeHeight,
             r.z,
             this.playerPos.x,
             playerEyeY,
@@ -7832,15 +7972,16 @@ export class GameEngine {
         }
       }
 
-      // Determine movement target via BFS corridor waypoints (prevents ever wedging on walls/corners!)
+      // Determine movement target via BFS waypoints (Spiders can climb over half-walls grid === 2!)
+      const isSpider = r.variant === 'spider';
       r.repathTimer = Math.max(0, r.repathTimer - dt);
       let shouldDrive = true;
 
       if (r.state === 'chase') {
-        if (canSeePlayer && distToPlayer < 4.6) {
+        if (canSeePlayer && distToPlayer < (isSpider ? 3.8 : 4.6)) {
           shouldDrive = false;
         } else if (r.repathTimer <= 0 || r.waypoints.length === 0) {
-          r.waypoints = this.computeRobotWaypoints(r.x, r.z, r.lastSeenX, r.lastSeenZ, grid);
+          r.waypoints = this.computeRobotWaypoints(r.x, r.z, r.lastSeenX, r.lastSeenZ, grid, isSpider);
           r.repathTimer = 0.55;
         }
       } else {
@@ -7848,7 +7989,7 @@ export class GameEngine {
           const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
           r.patrolTargetX = nextP.x;
           r.patrolTargetZ = nextP.z;
-          r.waypoints = this.computeRobotWaypoints(r.x, r.z, nextP.x, nextP.z, grid);
+          r.waypoints = this.computeRobotWaypoints(r.x, r.z, nextP.x, nextP.z, grid, isSpider);
         }
       }
 
@@ -7881,8 +8022,8 @@ export class GameEngine {
         const step = r.moveSpeed * turnSlowdown * dt;
         const nx = r.x + Math.sin(r.bodyYaw) * step;
         const nz = r.z + Math.cos(r.bodyYaw) * step;
-        const mRes = resolveMazeCollision(nx, nz, 0.62, grid, 0);
-        // Only avoid wooden crafting crates (chests are now tucked in wall niches or on top of half-walls!)
+        const colRad = isSpider ? 0.52 : 0.62;
+        const mRes = resolveMazeCollision(nx, nz, colRad, grid, isSpider ? HALF_WALL_TOP : 0);
         const crateOnlyBoxes: SolidPlatformBox[] = CRATE_WORKBENCHES.map((c) => ({
           x: c.x,
           z: c.z,
@@ -7891,25 +8032,23 @@ export class GameEngine {
           topY: c.size,
           rotY: c.rotY,
         }));
-        const resolved = resolvePlatformBoxesCollision(mRes.x, mRes.z, 0.62, 0, crateOnlyBoxes);
+        const resolved = resolvePlatformBoxesCollision(mRes.x, mRes.z, colRad, r.y, crateOnlyBoxes);
         actualMoved = Math.hypot(resolved.x - r.x, resolved.z - r.z);
         r.x = resolved.x;
         r.z = resolved.z;
 
-        // Avoid overlapping other robots
         for (const other of this.robots) {
           if (other.id === r.id) continue;
           const odx = r.x - other.x;
           const odz = r.z - other.z;
           const od = Math.hypot(odx, odz);
-          if (od > 0.001 && od < 1.55) {
-            const push = (1.55 - od) * 0.5;
+          if (od > 0.001 && od < 1.45) {
+            const push = (1.45 - od) * 0.5;
             r.x += (odx / od) * push;
             r.z += (odz / od) * push;
           }
         }
 
-        // Anti-stuck recovery: if blocked > 0.55s, snap path cleanly back through current corridor center!
         if (actualMoved < step * 0.25) {
           r.stuckTimer += dt;
           if (r.stuckTimer > 0.55) {
@@ -7920,7 +8059,7 @@ export class GameEngine {
             const curCol = THREE.MathUtils.clamp(Math.floor(r.x / CELL_SIZE), 1, grid[0].length - 2);
             const curRow = THREE.MathUtils.clamp(Math.floor(r.z / CELL_SIZE), 1, grid.length - 2);
             const centerWp = cellToWorld(curCol, curRow);
-            const fresh = this.computeRobotWaypoints(centerWp.x, centerWp.z, nextP.x, nextP.z, grid);
+            const fresh = this.computeRobotWaypoints(centerWp.x, centerWp.z, nextP.x, nextP.z, grid, isSpider);
             r.waypoints = [centerWp, ...fresh];
           }
         } else {
@@ -7928,29 +8067,51 @@ export class GameEngine {
         }
       }
 
-      // Spin cardboard tread gears proportionally to distance driven
-      if (actualMoved > 0.0005) {
+      // Spider half-wall climbing elevation + 6-leg alternating tripod gait animation!
+      let climbPitch = 0;
+      if (isSpider) {
+        const curCol = THREE.MathUtils.clamp(Math.floor(r.x / CELL_SIZE), 0, grid[0].length - 1);
+        const curRow = THREE.MathUtils.clamp(Math.floor(r.z / CELL_SIZE), 0, grid.length - 1);
+        const targetY = grid[curRow]?.[curCol] === 2 ? HALF_WALL_TOP : 0;
+        const prevY = r.y;
+        r.y = THREE.MathUtils.damp(r.y, targetY, 8.5, dt);
+        climbPitch = THREE.MathUtils.clamp((prevY - targetY) * 0.25, -0.35, 0.35);
+
+        if (r.model.legPivots && actualMoved > 0.0005) {
+          r.legPhase += actualMoved * 7.5;
+          r.model.legPivots.forEach((leg, idx) => {
+            const side = idx < 3 ? -1 : 1;
+            const localIdx = idx % 3;
+            const phase = r.legPhase + (localIdx % 2 === 0 ? 0 : Math.PI) + (side > 0 ? Math.PI * 0.5 : 0);
+            leg.rotation.z = Math.sin(phase) * 0.24;
+            leg.rotation.x = Math.cos(phase) * 0.14;
+          });
+        }
+      } else if (actualMoved > 0.0005) {
         const wheelSpin = actualMoved / 0.19;
         for (const w of r.model.wheelMeshes) {
           w.rotation.x += wheelSpin;
         }
       }
 
-      // Head rotation strictly clamped to ±45° (±Math.PI / 4) relative to chassis!
-      let targetHeadRelYaw = 0;
-      if (r.state === 'chase') {
-        let rel = angleToPlayer - r.bodyYaw;
-        while (rel > Math.PI) rel -= Math.PI * 2;
-        while (rel < -Math.PI) rel += Math.PI * 2;
-        targetHeadRelYaw = THREE.MathUtils.clamp(rel, -Math.PI / 4, Math.PI / 4);
+      if (!isSpider) {
+        let targetHeadRelYaw = 0;
+        if (r.state === 'chase') {
+          let rel = angleToPlayer - r.bodyYaw;
+          while (rel > Math.PI) rel -= Math.PI * 2;
+          while (rel < -Math.PI) rel += Math.PI * 2;
+          targetHeadRelYaw = THREE.MathUtils.clamp(rel, -Math.PI / 4, Math.PI / 4);
+        } else {
+          r.scanPhase += dt * 1.1;
+          targetHeadRelYaw = Math.sin(r.scanPhase) * (Math.PI / 4) * 0.85;
+        }
+        r.headYaw = THREE.MathUtils.damp(r.headYaw, targetHeadRelYaw, 6.5, dt);
       } else {
-        r.scanPhase += dt * 1.1;
-        targetHeadRelYaw = Math.sin(r.scanPhase) * (Math.PI / 4) * 0.85;
+        r.headYaw = 0;
       }
-      r.headYaw = THREE.MathUtils.damp(r.headYaw, targetHeadRelYaw, 6.5, dt);
 
-      r.model.group.position.set(r.x, 0, r.z);
-      r.model.group.rotation.y = r.bodyYaw;
+      r.model.group.position.set(r.x, r.y, r.z);
+      r.model.group.rotation.set(climbPitch, r.bodyYaw, 0);
       r.model.headPivot.rotation.y = r.headYaw;
 
       // Weapon reload & firing (Weapon Lv.2 + Mouthpiece Lv.3 ballistics; variable organic shot cadence 0.45s..0.75s!)
@@ -8115,31 +8276,50 @@ export class GameEngine {
     if (r.hitsRemaining > 0) {
       this.sound.playTargetHit(true);
       this.score += 120;
-      const name = r.variant === 'boss' ? 'CHEFE' : r.variant === 'five' ? 'Robô 5 Canos' : 'Robô 1 Cano';
+      const name =
+        r.variant === 'boss'
+          ? 'CHEFE'
+          : r.variant === 'spider'
+            ? 'Aranha Robótica'
+            : r.variant === 'five'
+              ? 'Robô 5 Canos'
+              : 'Robô 1 Cano';
       this.showToast(`Alvo acertado em ${name}! (${r.hitsRemaining}/${r.hitsMax} restantes)`, 'gold');
       this.emitHud();
       return;
     }
 
-    // Robot defeated!
+    // Robot / Spider defeated!
     const isBoss = r.variant === 'boss';
+    const isSpider = r.variant === 'spider';
     this.sound.playRobotDestroy(isBoss);
-    this.spawnImpactBurst(new THREE.Vector3(r.x, 1.2, r.z), true, isBoss ? 0x7f1d1d : 0xcfa574);
+    this.spawnImpactBurst(new THREE.Vector3(r.x, r.y + 0.9, r.z), true, isBoss ? 0x7f1d1d : 0xcfa574);
     this.worldDynamicGroup.remove(r.model.group);
     r.model.dispose();
     const idx = this.robots.indexOf(r);
     if (idx !== -1) this.robots.splice(idx, 1);
 
-    this.robotsDefeated += 1;
     this.targetsDestroyedCount += 1;
+    if (isSpider) {
+      this.spidersDefeated += 1;
+      this.score += 350;
+      const order = r.spiderOrder ?? this.spidersDefeated;
+      const dropSummary = this.spawnFixedSpiderDrops(order, r.x, r.z);
+      this.showToast(`Aranha #${order}/5 derrotada! Drops: ${dropSummary}`, 'gold');
+      this.emitHud();
+      return;
+    }
+
+    this.robotsDefeated += 1;
     this.score += isBoss ? 1500 : r.variant === 'five' ? 450 : 300;
 
-    // Fixed scripted drop table per defeated robot (1st through 9th)!
+    // Fixed scripted drop table per defeated tank robot (1st through 9th)!
     const dropSummary = isBoss ? '' : this.spawnFixedRobotDrops(this.robotsDefeated, r.x, r.z);
 
-    // Recompute dynamic spawn timer if we dropped below 3 active common robots
-    if (!isBoss && this.robotsSpawnedCommon < 9 && this.robots.length < 3 && this.robotSpawnTimer <= 0) {
-      const nextDelay = this.getDynamicRobotSpawnDelay(this.robots.length);
+    // Recompute dynamic spawn timer if we dropped below 3 active common tank robots
+    const remainingActiveTanks = this.robots.filter((x) => x.variant !== 'spider').length;
+    if (!isBoss && this.robotsSpawnedCommon < 9 && remainingActiveTanks < 3 && this.robotSpawnTimer <= 0) {
+      const nextDelay = this.getDynamicRobotSpawnDelay(remainingActiveTanks);
       this.robotSpawnDuration = nextDelay;
       this.robotSpawnTimer = nextDelay;
     }
@@ -8255,11 +8435,19 @@ export class GameEngine {
         dropHealth(1);
         dropDrum(2);
         return '+4 Balas · Buff Vida · Tambor +6';
-      case 5:
+      case 5: {
         dropHealth(0);
         dropStrips(1, 10);
         dropWeapon(2, 7);
-        return 'Buff Vida · 10 Tiras · Arma 5 Tiros';
+        const bagSpot = resolveMazeCollision(rx, rz + 0.95, 0.35, grid);
+        this.spawnDynamicPickup('bag', bagSpot.x, bagSpot.z, {
+          forcedBagLevel: 2,
+          label: BAG_SPECS[2].name,
+          popFromX: rx,
+          popFromZ: rz,
+        });
+        return 'Buff Vida · 10 Tiras · Arma 5 Tiros · Bolsa Nv.2';
+      }
       case 6:
         dropScissors(0, 3);
         dropAmmoBox(1);
@@ -8284,18 +8472,125 @@ export class GameEngine {
     }
   }
 
-  /** Starts a snappy, lightweight first-person equip animation for Quiver (+3), Drum (+6), or Mouthpiece (Bocal) */
+  /** Spawns the exact curated drop bundle for the 1st through 5th defeated Cardboard Spider Robots */
+  private spawnFixedSpiderDrops(spiderOrder: number, sx: number, sz: number): string {
+    const grid = this.getCurrentGrid();
+    const baseSpot = resolveMazeCollision(sx, sz, 0.45, grid, 0);
+    const spotAt = (slotIdx: number) => {
+      const ang = (slotIdx / 3) * Math.PI * 2 + 0.5;
+      const dist = slotIdx === 0 ? 0.18 : 0.9;
+      return resolveMazeCollision(
+        baseSpot.x + Math.cos(ang) * dist,
+        baseSpot.z + Math.sin(ang) * dist,
+        0.35,
+        grid,
+        0,
+      );
+    };
+
+    const dropDarts = (slot: number, amount: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('ammo', s.x, s.z, {
+        ammoAmount: amount,
+        label: `DARDOS (+${amount})`,
+        popFromX: baseSpot.x,
+        popFromZ: baseSpot.z,
+      });
+    };
+    const dropStrips = (slot: number, amount: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('paper_strip', s.x, s.z, {
+        stripAmount: amount,
+        label: `TIRAS DE PAPEL (+${amount})`,
+        popFromX: baseSpot.x,
+        popFromZ: baseSpot.z,
+      });
+    };
+    const dropSheets = (slot: number, amount: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('paper_sheet', s.x, s.z, {
+        sheetAmount: amount,
+        label: `FOLHAS DE PAPEL (+${amount})`,
+        popFromX: baseSpot.x,
+        popFromZ: baseSpot.z,
+      });
+    };
+    const dropHealth = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnHealthPackPickup(s.x, s.z, baseSpot.x, baseSpot.z);
+    };
+    const dropWeapon = (slot: number, lvl: WeaponLevel) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('weapon', s.x, s.z, {
+        weaponLevel: lvl,
+        label: WEAPON_SPECS[lvl].name,
+        popFromX: baseSpot.x,
+        popFromZ: baseSpot.z,
+      });
+    };
+    const dropBag3 = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('bag', s.x, s.z, {
+        forcedBagLevel: 3,
+        label: BAG_SPECS[3].name,
+        popFromX: baseSpot.x,
+        popFromZ: baseSpot.z,
+      });
+    };
+
+    switch (spiderOrder) {
+      case 1:
+        dropDarts(0, 5);
+        dropStrips(1, 4);
+        return '5 Dardos · 4 Tiras';
+      case 2:
+        dropHealth(0);
+        dropStrips(1, 10);
+        return 'Buff Vida · 10 Tiras';
+      case 3:
+        dropDarts(0, 5);
+        dropWeapon(1, 5);
+        return '5 Dardos · Arma 2 Tiros';
+      case 4:
+        dropBag3(0);
+        dropStrips(1, 10);
+        return 'Bolsa Nv.3 · 10 Tiras';
+      case 5:
+      default:
+        dropHealth(0);
+        dropSheets(1, 5);
+        dropWeapon(2, 5);
+        return 'Buff Vida · 5 Folhas · Arma 2 Tiros';
+    }
+  }
+
+  /** Starts an expressive, lightweight first-person equip animation without blocking player movement! */
   private startAttachmentAnimation(
     kind: 'quiver' | 'drum' | 'mouthpiece',
     mouthpieceLevel?: Exclude<MouthpieceLevel, 0>,
+    oldMouthpieceLevel: MouthpieceLevel = 0,
   ) {
     this.clearAttachAnimation(false);
     this.posture = 'attaching';
     this.attachAnimKind = kind;
     this.attachAnimTimer = 0;
-    this.attachAnimDuration = kind === 'mouthpiece' ? 0.62 : 0.54;
+    this.attachAnimHadOldMouthpiece = kind === 'mouthpiece' && oldMouthpieceLevel > 0;
+    this.attachAnimOldRemoved = false;
+    this.attachAnimHideMouthpiece = false;
+    this.attachAnimDuration =
+      kind === 'mouthpiece' ? (this.attachAnimHadOldMouthpiece ? 1.58 : 1.32) : 1.28;
     this.attachAnimSwapped = false;
     this.attachAnimSoundPlayed = false;
+
+    if (this.attachAnimHadOldMouthpiece && oldMouthpieceLevel !== 0) {
+      const oldProp = createMouthpieceMesh(oldMouthpieceLevel, false, this.weaponMats);
+      oldProp.visible = false;
+      oldProp.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.castShadow = false;
+      });
+      this.attachAnimOldPropMesh = oldProp;
+      this.weaponPivot.add(oldProp);
+    }
 
     const prop =
       kind === 'mouthpiece'
@@ -8304,6 +8599,7 @@ export class GameEngine {
     if (kind !== 'mouthpiece') {
       prop.scale.setScalar(0.5);
     }
+    prop.visible = !this.attachAnimHadOldMouthpiece;
     prop.traverse((o) => {
       if (o instanceof THREE.Mesh) o.castShadow = false;
     });
@@ -8316,7 +8612,13 @@ export class GameEngine {
       this.weaponPivot.remove(this.attachAnimPropMesh);
       this.attachAnimPropMesh = null;
     }
-    if (ensureWeaponRebuilt && !this.attachAnimSwapped && this.attachAnimKind !== 'none') {
+    if (this.attachAnimOldPropMesh) {
+      this.weaponPivot.remove(this.attachAnimOldPropMesh);
+      this.attachAnimOldPropMesh = null;
+    }
+    const hadHiddenBocal = this.attachAnimHideMouthpiece;
+    this.attachAnimHideMouthpiece = false;
+    if (ensureWeaponRebuilt && ((!this.attachAnimSwapped && this.attachAnimKind !== 'none') || hadHiddenBocal)) {
       this.rebuildEquippedWeaponMesh();
     }
     if (this.posture === 'attaching') {
@@ -8327,6 +8629,8 @@ export class GameEngine {
     this.attachAnimTimer = 0;
     this.attachAnimSwapped = false;
     this.attachAnimSoundPlayed = false;
+    this.attachAnimHadOldMouthpiece = false;
+    this.attachAnimOldRemoved = false;
   }
 
   /** Lightweight 7-spark burst right along the barrel/attachment seam in weaponPivot local space */
