@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 
 $RootDir = Split-Path -Parent $PSScriptRoot
 Set-Location $RootDir
@@ -24,14 +24,19 @@ if ($cfCmd) {
   Write-Host '[1/4] Baixando cloudflared oficial da Cloudflare (apenas na primeira vez)...' -ForegroundColor Yellow
   New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
   $downloadUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe'
-  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  Invoke-WebRequest -Uri $downloadUrl -OutFile $CloudflaredExe -UseBasicParsing
-  Write-Host '[OK] cloudflared baixado com sucesso!' -ForegroundColor Green
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $downloadUrl -OutFile $CloudflaredExe -UseBasicParsing -ErrorAction Stop
+    Write-Host '[OK] cloudflared baixado com sucesso!' -ForegroundColor Green
+  } catch {
+    Write-Host "[ERRO] Falha ao baixar cloudflared: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+  }
 }
 
 # 2. Build de producao rapido
 Write-Host '[2/4] Atualizando build do jogo (npm run build)...' -ForegroundColor Yellow
-cmd /c "npm run build"
+cmd /c "npm run build 2>&1"
 if ($LASTEXITCODE -ne 0) {
   Write-Host '[ERRO] Falha ao compilar o jogo.' -ForegroundColor Red
   exit 1
@@ -64,7 +69,7 @@ for ($i = 0; $i -lt 30; $i++) {
     exit 1
   }
   try {
-    $res = Invoke-RestMethod -Uri "http://localhost:$Port/api/health" -TimeoutSec 2
+    $res = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
     if ($res.ok) {
       $serverReady = $true
       break
@@ -73,11 +78,13 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 
 if (-not $serverReady) {
-  Write-Host '[ERRO] Servidor nao respondeu na porta 3000.' -ForegroundColor Red
-  try { Stop-Process -Id $serverProc.Id -Force } catch {}
+  Write-Host '[ERRO] Servidor nao respondeu na porta 3000. Log:' -ForegroundColor Red
+  if (Test-Path $serverLogErr) { Get-Content $serverLogErr }
+  if (Test-Path $serverLogOut) { Get-Content $serverLogOut }
+  try { taskkill /PID $serverProc.Id /T /F | Out-Null } catch {}
   exit 1
 }
-Write-Host "[OK] Servidor Multiplayer rodando em http://localhost:$Port/ZarabatanaZ/" -ForegroundColor Green
+Write-Host "[OK] Servidor Multiplayer rodando em http://127.0.0.1:$Port/ZarabatanaZ/" -ForegroundColor Green
 
 # 4. Iniciar Cloudflare Quick Tunnel
 Write-Host '[4/4] Abrindo tunel publico na Cloudflare...' -ForegroundColor Yellow
@@ -87,7 +94,7 @@ if (Test-Path $cfLogOut) { Remove-Item $cfLogOut -Force }
 if (Test-Path $cfLogErr) { Remove-Item $cfLogErr -Force }
 
 $cfProc = Start-Process -FilePath $CloudflaredExe `
-  -ArgumentList 'tunnel', '--url', "http://localhost:$Port", '--no-autoupdate' `
+  -ArgumentList 'tunnel', '--url', "http://127.0.0.1:$Port", '--no-autoupdate' `
   -WorkingDirectory $RootDir `
   -RedirectStandardOutput $cfLogOut `
   -RedirectStandardError $cfLogErr `
