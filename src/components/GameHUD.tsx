@@ -836,8 +836,59 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           </div>
         ) : (
           <>
-            {/* CLEAN COMPACT WEAPON CARD WITH 2 ACCESSORY TIER SQUARES (Top = Ammo Holder, Bottom = Bocal) */}
-            <div className="w-[284px] px-4 py-3 bg-[rgba(8,10,12,0.78)] border border-white/18 text-white/90 text-left">
+            {/* 3 CIRCULAR ANALOG-CLOCK BUFF SLOTS (LEFT) + CLEAN COMPACT WEAPON CARD (RIGHT) */}
+            <div className="flex items-start gap-2.5">
+              {/* 3 vertical buff orb slots stacked in collection order with analog pie/clock sweep */}
+              <div className="flex flex-col gap-2 pt-0.5">
+                {[0, 1, 2].map((slotIdx) => {
+                  const b = hud.activeBoosts[slotIdx];
+                  if (!b) {
+                    return (
+                      <div
+                        key={`buff-empty-${slotIdx}`}
+                        className="w-9 h-9 rounded-full bg-[rgba(8,10,12,0.52)] border border-white/15"
+                      />
+                    );
+                  }
+                  const pct = Math.max(0, Math.min(1, b.remainingSeconds / Math.max(1, b.totalSeconds)));
+                  const deg = Math.round(pct * 360);
+                  const accentColor =
+                    b.kind === 'stamina'
+                      ? '#22c55e'
+                      : b.kind === 'combat'
+                        ? '#38bdf8'
+                        : '#fbbf24';
+                  const glowClass =
+                    b.kind === 'stamina'
+                      ? 'border-emerald-300 shadow-[0_0_10px_rgba(34,197,94,0.55)] text-white'
+                      : b.kind === 'combat'
+                        ? 'border-cyan-300 shadow-[0_0_10px_rgba(56,189,248,0.55)] text-white'
+                        : 'border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.55)] text-white';
+
+                  return (
+                    <div
+                      key={b.kind}
+                      title={BOOST_SPECS[b.kind].name}
+                      className={`relative w-9 h-9 rounded-full border flex items-center justify-center overflow-hidden ${glowClass}`}
+                      style={{
+                        background: `conic-gradient(${accentColor}cc 0deg ${deg}deg, rgba(10,14,18,0.88) ${deg}deg 360deg)`,
+                      }}
+                    >
+                      <div className="relative z-10 w-6 h-6 rounded-full bg-[rgba(8,12,16,0.72)] flex items-center justify-center">
+                        {b.kind === 'stamina' ? (
+                          <Zap className="w-3.5 h-3.5 text-emerald-300" />
+                        ) : b.kind === 'combat' ? (
+                          <Crosshair className="w-3.5 h-3.5 text-cyan-300" />
+                        ) : (
+                          <Scissors className="w-3.5 h-3.5 text-amber-300" />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="w-[284px] px-4 py-3 bg-[rgba(8,10,12,0.78)] border border-white/18 text-white/90 text-left">
               <div className="flex items-start justify-between gap-2">
                 {isMelee ? (
                   <KarambitSilhouette className="w-36 h-11 text-amber-200" />
@@ -953,6 +1004,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   </div>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Reload progress indicator & Hold-R holder refill bar */}
@@ -1000,45 +1052,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </div>
             ) : null}
           </>
-        )}
-      </div>
-
-      {/* TOP-CENTER STACK: Active Chest Boosts + Toast Notification (automatically offset below Telemetry bar if enabled!) */}
-      <div
-        className={`absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 ${
-          hud.settings.showTelemetry ? 'top-11' : 'top-4'
-        }`}
-      >
-        {hud.activeBoosts.length > 0 && (
-          <div className="flex items-center gap-2">
-            {hud.activeBoosts.map((b) => {
-              const bSpec = BOOST_SPECS[b.kind];
-              const colorClasses =
-                b.kind === 'stamina'
-                  ? 'border-emerald-400/75 text-emerald-300 bg-[rgba(10,24,16,0.86)]'
-                  : b.kind === 'combat'
-                    ? 'border-cyan-400/75 text-cyan-300 bg-[rgba(10,20,28,0.86)]'
-                    : 'border-amber-400/80 text-amber-300 bg-[rgba(28,22,10,0.88)]';
-              return (
-                <div
-                  key={b.kind}
-                  className={`px-2.5 py-1 border flex items-center gap-1.5 text-xs font-display font-bold tracking-wider shadow-lg ${colorClasses}`}
-                >
-                  {b.kind === 'stamina' ? (
-                    <Zap className="w-3.5 h-3.5 shrink-0" />
-                  ) : b.kind === 'combat' ? (
-                    <Crosshair className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Scissors className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span className="text-[10px]">{bSpec.shortName}</span>
-                  <span className="font-mono-num text-[11px] text-white/95">
-                    {formatTimer(b.remainingSeconds)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
         )}
       </div>
 

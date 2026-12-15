@@ -650,6 +650,7 @@ export class GameEngine {
     combat: 0,
     craft: 0,
   };
+  private boostOrder: BoostKind[] = [];
 
   // Input flags
   private keys = new Set<string>();
@@ -978,6 +979,9 @@ export class GameEngine {
     if (kind === 'craft' && !this.isCraftingEnabled()) return;
     if (kind === 'stamina' && !this.hasMovementStamina()) return;
     this.boostTimers[kind] = BOOST_SPECS[kind].durationSeconds;
+    if (!this.boostOrder.includes(kind)) {
+      this.boostOrder.push(kind);
+    }
   }
 
   /**
@@ -1238,6 +1242,7 @@ export class GameEngine {
     this.wasHoldingBreath = false;
     this.mapOpen = false;
     this.boostTimers = { stamina: 0, combat: 0, craft: 0 };
+    this.boostOrder = [];
     this.reloadKeyDown = false;
     this.reloadKeyHoldTime = 0;
     this.reloadKeyHandled = false;
@@ -9346,6 +9351,9 @@ export class GameEngine {
     (['stamina', 'combat', 'craft'] as BoostKind[]).forEach((k) => {
       if (this.boostTimers[k] > 0) {
         this.boostTimers[k] = Math.max(0, this.boostTimers[k] - dt);
+        if (this.boostTimers[k] <= 0) {
+          this.boostOrder = this.boostOrder.filter((x) => x !== k);
+        }
       }
     });
   }
@@ -9365,7 +9373,7 @@ export class GameEngine {
       this.weaponSlots[1] ? { ...this.weaponSlots[1] } : null,
     ];
 
-    const activeBoosts: ActiveBoostHud[] = (['stamina', 'combat', 'craft'] as BoostKind[])
+    const activeBoosts: ActiveBoostHud[] = this.boostOrder
       .filter((k) => this.boostTimers[k] > 0)
       .map((k) => ({
         kind: k,
