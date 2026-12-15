@@ -391,6 +391,13 @@ export default function App() {
     [],
   );
 
+  const handleUnequipAttachment = useCallback(
+    (slotIndex: 0 | 1, kind: AttachmentKind) => {
+      engineRef.current?.unequipAttachment(slotIndex, kind);
+    },
+    [],
+  );
+
   const handleSelectMenuWeapon = useCallback((level: WeaponLevel) => {
     engineRef.current?.setMenuShowcaseWeapon(level);
   }, []);
@@ -501,6 +508,7 @@ export default function App() {
         onCloseInventory={handleCloseInventory}
         onSelectWeaponSlot={handleSelectWeaponSlot}
         onTransferAttachment={handleTransferAttachment}
+        onUnequipAttachment={handleUnequipAttachment}
         subscribeGamepadNav={handleSubscribeGamepadNav}
         onSuspendGamepadNav={handleSuspendGamepadNav}
         onPlayMenuNavSound={handlePlayMenuNavSound}

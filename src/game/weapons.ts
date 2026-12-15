@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyHandPose, buildArticulatedHand, HandPoseName } from './characterModels';
+import { loadBarTableTemplate } from './maze';
 import { createScissorsPickupMesh } from './scissorsModels';
 import { ProceduralTextures } from './textures';
 import {
@@ -2321,62 +2322,111 @@ export function createFloorPaperSheetMesh(mats: WeaponMaterials): THREE.Group {
   return root;
 }
 
+/** Helper: Crumpled paper ball (folha embolada em bolinha) */
+function createCrumpledPaperBall(mats: WeaponMaterials, radius = 0.036, seed = 1): THREE.Mesh {
+  const geo = new THREE.IcosahedronGeometry(radius, 1);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = 0.78 + 0.38 * Math.abs(Math.sin(vx * 37 + vy * 53 + vz * 29 + seed * 4.1));
+    pos.setXYZ(i, vx * n, vy * n * 0.86, vz * n);
+  }
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mats.paper);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 /**
- * Foreground wooden workbench crate diorama placed exclusively in the Main Menu hero shot:
- * holds a matte PVC blowgun, black electrical tape roll, white paper sheets, scissors, and pure white darts!
+ * Foreground Bar Table diorama placed exclusively in the Main Menu hero shot:
+ * holds a Level 3 Blowgun + 6-Dart Drum, Scissors Lv.3 & Lv.2, paper strips,
+ * crumpled paper balls, electrical tape roll, and pure white darts!
  */
 export function createMenuCrateDiorama(
-  crateTexture: THREE.CanvasTexture,
+  _crateTexture: THREE.CanvasTexture,
   mats: WeaponMaterials,
 ): THREE.Group {
   const root = new THREE.Group();
+  const tableHeight = 0.86;
+  const topY = tableHeight + 0.004;
 
-  // Weathered wooden crate box
-  const crateMat = new THREE.MeshStandardMaterial({
-    map: crateTexture,
-    roughness: 0.85,
-    metalness: 0.02,
+  // Lightweight fallback tabletop until mesa-bar.glb finishes loading
+  const fallbackTop = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.06, 0.92),
+    new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.78, metalness: 0.04 }),
+  );
+  fallbackTop.position.y = tableHeight - 0.03;
+  root.add(fallbackTop);
+
+  loadBarTableTemplate().then((template) => {
+    if (!template) return;
+    fallbackTop.visible = false;
+    const table = template.clone(true);
+    table.scale.setScalar(tableHeight);
+    root.add(table);
   });
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.85), crateMat);
-  crate.position.y = 0.36;
-  crate.castShadow = true;
-  crate.receiveShadow = true;
-  root.add(crate);
 
-  const topY = 0.725;
-
-  // White paper sheet lying on top of crate
-  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.44), mats.paper);
-  sheet.rotation.set(-Math.PI / 2, 0, 0.28);
-  sheet.position.set(-0.08, topY + 0.002, 0.05);
-  root.add(sheet);
-
-  // Matte brown PVC blowgun (Level 2 with rear grip + Bocal Nv.2) resting diagonally across crate
-  const blowgun = createWeaponModel(2, 'none', mats, 2);
-  blowgun.scale.setScalar(1.32);
-  blowgun.position.set(0.32, topY + 0.035, -0.08);
-  blowgun.rotation.set(0, 1.15, 0.14);
+  // 1. Level 3 Blowgun (Dois Cabos) equipped with 6-Dart Drum resting diagonally on the bar table
+  const blowgun = createWeaponModel(3, 'drum', mats, 0, 6);
+  blowgun.scale.setScalar(1.25);
+  blowgun.position.set(0.28, topY + 0.045, -0.05);
+  blowgun.rotation.set(0.04, 1.12, 0.14);
   root.add(blowgun);
 
-  // Roll of black vinyl electrical tape
-  const tapeRoll = new THREE.Mesh(
-    new THREE.TorusGeometry(0.055, 0.022, 12, 24),
-    mats.tape,
-  );
-  tapeRoll.rotation.x = Math.PI / 2;
-  tapeRoll.position.set(-0.22, topY + 0.024, -0.18);
-  root.add(tapeRoll);
+  // 2. Scissors Lv.3 (red sewing) & Lv.2 (black blades) resting flat on the table
+  const sc3 = createScissorsPickupMesh(3);
+  sc3.scale.setScalar(0.55);
+  sc3.position.set(-0.24, topY + 0.015, 0.08);
+  sc3.rotation.set(Math.PI / 2, 0, 0.42);
+  root.add(sc3);
 
-  // 3 pure white paper cone darts fanned cleanly on the right side of the crate
+  const sc2 = createScissorsPickupMesh(2);
+  sc2.scale.setScalar(0.52);
+  sc2.position.set(-0.18, topY + 0.015, -0.18);
+  sc2.rotation.set(Math.PI / 2, 0, -0.68);
+  root.add(sc2);
+
+  // 3. Paper strips scattered across the tabletop
+  const stripBundle = createPaperStripBundleMesh(mats);
+  stripBundle.scale.setScalar(0.75);
+  stripBundle.position.set(-0.04, topY + 0.008, 0.14);
+  stripBundle.rotation.y = 0.35;
+  root.add(stripBundle);
+
+  for (let i = 0; i < 3; i++) {
+    const looseStrip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.003, 0.21), mats.paper);
+    looseStrip.position.set(-0.28 + i * 0.11, topY + 0.004 + i * 0.002, -0.04 + (i % 2) * 0.12);
+    looseStrip.rotation.y = 0.25 - i * 0.55;
+    root.add(looseStrip);
+  }
+
+  // 4. Crumpled paper balls (folhas emboladas em bolinhas)
+  const ballSpots = [
+    { x: -0.32, z: 0.22, r: 0.036, s: 1 },
+    { x: -0.06, z: -0.24, r: 0.041, s: 2 },
+    { x: 0.08, z: 0.24, r: 0.032, s: 3 },
+    { x: -0.26, z: -0.26, r: 0.034, s: 4 },
+  ];
+  for (const b of ballSpots) {
+    const ball = createCrumpledPaperBall(mats, b.r, b.s);
+    ball.position.set(b.x, topY + b.r * 0.78, b.z);
+    root.add(ball);
+  }
+
+  // 5. Pure white paper cone darts fanned cleanly on the right side
   const dartOffsets = [
-    { x: 0.14, z: 0.16, ry: -0.55 },
-    { x: 0.22, z: 0.11, ry: -0.78 },
-    { x: 0.28, z: 0.19, ry: -0.42 },
+    { x: 0.15, z: 0.17, ry: -0.52 },
+    { x: 0.23, z: 0.12, ry: -0.78 },
+    { x: 0.29, z: 0.20, ry: -0.38 },
+    { x: 0.09, z: 0.13, ry: -0.24 },
   ];
   for (const d of dartOffsets) {
-    const dart = createPaperDartMesh(mats, 2.2);
-    dart.position.set(d.x, topY + 0.02, d.z);
-    dart.rotation.set(0.06, d.ry, 0);
+    const dart = createPaperDartMesh(mats, 1.9);
+    dart.position.set(d.x, topY + 0.018, d.z);
+    dart.rotation.set(0.05, d.ry, 0);
     root.add(dart);
   }
 

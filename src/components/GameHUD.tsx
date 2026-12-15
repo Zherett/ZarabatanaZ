@@ -662,6 +662,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         />
       )}
 
+      {/* ACCESSIBILITY: PERMANENT CENTER WHITE DOT (Anti-motion-sickness anchor) */}
+      {hud.settings.centerDot && !isCrafting && !isCountdown && !isSniperScoped && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
+        </div>
+      )}
+
       {/* CENTER CROSSHAIR — Shown ONLY when Aim Style = Padrão (hidden in Mira da Arma / Iron Sights) */}
       {isAiming && !isSniperScoped && showScreenCrosshair && (
         <div
@@ -713,132 +720,34 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       )}
 
-      {/* TOP-LEFT BAR: Mode-aware Match Readout OR Crafting Bench Header */}
-      <div className="absolute top-5 left-6 flex items-center gap-3.5 text-sm text-white/90">
-        {isCrafting ? (
-          <>
-            <button
-              type="button"
-              onClick={onExitCrafting}
-              onMouseEnter={() => setCraftFocusIdx(2)}
-              className={`pointer-events-auto relative px-4 py-2.5 bg-[rgba(16,18,20,0.84)] hover:bg-[rgba(30,34,38,0.94)] border rounded-sm text-amber-300 hover:text-amber-200 font-display text-sm font-extrabold tracking-[0.1em] flex items-center gap-1.5 transition-colors cursor-pointer ${
-                hud.gamepadConnected && craftFocusIdx === 2
-                  ? 'border-amber-400 ring-2 ring-amber-400/70'
-                  : 'border-white/30'
-              }`}
-            >
-              <TapePatch className="-top-1.5 -left-2 -rotate-[32deg]" />
-              <ChevronLeft className="w-4 h-4 text-white/80" />
-              <span>[ VOLTAR ]</span>
-            </button>
+      {/* TOP-LEFT BAR: Shown ONLY on Crafting Bench (Clean HUD in gameplay — ESC opens Menu & Audio!) */}
+      {isCrafting && (
+        <div className="absolute top-5 left-6 flex items-center gap-3.5 text-sm text-white/90">
+          <button
+            type="button"
+            onClick={onExitCrafting}
+            onMouseEnter={() => setCraftFocusIdx(2)}
+            className={`pointer-events-auto relative px-4 py-2.5 bg-[rgba(16,18,20,0.84)] hover:bg-[rgba(30,34,38,0.94)] border rounded-sm text-amber-300 hover:text-amber-200 font-display text-sm font-extrabold tracking-[0.1em] flex items-center gap-1.5 transition-colors cursor-pointer ${
+              hud.gamepadConnected && craftFocusIdx === 2
+                ? 'border-amber-400 ring-2 ring-amber-400/70'
+                : 'border-white/30'
+            }`}
+          >
+            <TapePatch className="-top-1.5 -left-2 -rotate-[32deg]" />
+            <ChevronLeft className="w-4 h-4 text-white/80" />
+            <span>[ VOLTAR ]</span>
+          </button>
 
-            <div className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-              <div className="font-display text-2xl font-extrabold tracking-wider text-white leading-none">
-                BANCADA DE CRAFT
-              </div>
-              <div className="mt-1 font-display text-[11px] font-semibold tracking-[0.14em] text-white/75">
-                PRODUÇÃO DE DARDOS DE PAPEL
-              </div>
+          <div className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+            <div className="font-display text-2xl font-extrabold tracking-wider text-white leading-none">
+              BANCADA DE CRAFT
             </div>
-          </>
-        ) : (
-          <>
-            <div className="px-3.5 py-1.5 bg-[rgba(10,14,18,0.64)] border border-white/15 flex items-center gap-3 font-mono-num">
-              {hud.gameMode === 'robot_invasion' ? (
-                <>
-                  <span className="font-display text-xs font-bold tracking-wider text-red-300">
-                    INVASÃO ROBÓTICA
-                  </span>
-                  <span className="text-white/35" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    ROBÔS{' '}
-                    <strong className="text-white">
-                      {hud.robotsDefeated}/{hud.robotsTotal}
-                    </strong>
-                  </span>
-                  <span className="text-white/35" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    PONTOS <strong className="text-amber-300">{hud.score}</strong>
-                  </span>
-                </>
-              ) : hud.gameMode === 'free_play' ? (
-                <>
-                  <span className="font-display text-xs font-bold tracking-wider text-emerald-300">
-                    MODO LIVRE
-                  </span>
-                  <span className="text-white/35" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    ACERTOS <strong className="text-white">{hud.targetsDestroyedCount}</strong>
-                  </span>
-                  <span className="text-white/35" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    PONTOS <strong className="text-amber-300">{hud.score}</strong>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    {hud.gameMode === 'can_range' ? 'LATAS' : 'ALVOS'}{' '}
-                    <strong className="text-white">
-                      {hud.targetsTotal - hud.targetsRemaining}/{hud.targetsTotal}
-                    </strong>
-                  </span>
-                  <span className="text-white/35" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    TEMPO <strong className="text-cyan-200">{formatTimer(hud.elapsedSeconds)}</strong>
-                  </span>
-                  <span className="text-white/35" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    PONTOS <strong className="text-amber-300">{hud.score}</strong>
-                  </span>
-                </>
-              )}
+            <div className="mt-1 font-display text-[11px] font-semibold tracking-[0.14em] text-white/75">
+              PRODUÇÃO DE DARDOS DE PAPEL
             </div>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleMute();
-              }}
-              className="pointer-events-auto p-2 bg-[rgba(10,14,18,0.62)] border border-white/15 text-white/80 hover:text-white transition-colors cursor-pointer"
-              aria-label={hud.muted ? 'Ativar áudio' : 'Silenciar áudio'}
-              title={hud.muted ? 'Ativar áudio' : 'Silenciar áudio'}
-            >
-              {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (!hud.pointerLocked) onReturnToMenu();
-              }}
-              className="pointer-events-auto px-2.5 py-2 bg-[rgba(10,14,18,0.62)] border border-white/15 text-white/80 hover:text-white transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer"
-              title="Voltar ao Menu Principal"
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span>Menu</span>
-            </button>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
 
       {/* TOP-RIGHT HUD: Active Weapon Readout (Separate Weapon Ammo vs Personal Inventory) + Crafting Materials */}
       <div className="absolute top-5 right-6 flex flex-col items-end gap-2">
@@ -927,209 +836,126 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           </div>
         ) : (
           <>
-            <div
-              onClick={() => {
-                if (hud.craftingEnabled) setMaterialsOpen((prev) => !prev);
-              }}
-              role={hud.craftingEnabled ? 'button' : undefined}
-              tabIndex={hud.craftingEnabled ? 0 : undefined}
-              onKeyDown={(e) => {
-                if (hud.craftingEnabled && (e.key === 'Enter' || e.key === ' ')) {
-                  setMaterialsOpen((prev) => !prev);
-                }
-              }}
-              title={
-                hud.craftingEnabled
-                  ? 'Clique para mostrar/ocultar Folhas, Tiras e Dardos'
-                  : undefined
-              }
-              className={`pointer-events-auto w-[284px] px-4 py-3 bg-[rgba(8,10,12,0.72)] border border-white/18 text-white/90 text-left transition-colors ${
-                hud.craftingEnabled ? 'hover:bg-[rgba(14,18,22,0.82)] hover:border-white/35 cursor-pointer' : ''
-              }`}
-            >
-              {/* Weapon vector silhouette & active slot badge */}
-              <div className="flex items-center justify-between gap-2">
+            {/* CLEAN COMPACT WEAPON CARD WITH 2 ACCESSORY TIER SQUARES (Top = Ammo Holder, Bottom = Bocal) */}
+            <div className="w-[284px] px-4 py-3 bg-[rgba(8,10,12,0.78)] border border-white/18 text-white/90 text-left">
+              <div className="flex items-start justify-between gap-2">
                 {isMelee ? (
                   <KarambitSilhouette className="w-36 h-11 text-amber-200" />
                 ) : (
                   <WeaponSilhouette
                     level={hud.weaponLevel}
                     ammoHolder={hud.ammoHolder}
-                    className="w-44 h-11 text-white/90"
+                    className="w-44 h-11 text-white/95"
                   />
                 )}
-                <div className="flex flex-col items-end">
-                  <span className="font-mono-num text-[11px] font-bold text-amber-300">
-                    SLOT {hud.activeSlot}
-                  </span>
-                  <span className="font-mono-num text-[10px] text-white/55">
-                    {isMelee ? 'CORPO A CORPO' : `NV.${hud.weaponLevel}`}
-                  </span>
-                </div>
+
+                {!isMelee && (
+                  <div className="flex flex-col items-end gap-1.5 pt-0.5">
+                    {/* Top Square: Accessory 1 — Ammo Holder (Yellow = Tambor +6, Sky = Porta +3, Dim = None) */}
+                    <span
+                      title={
+                        hud.ammoHolder === 'drum'
+                          ? 'Tambor (+6)'
+                          : hud.ammoHolder === 'quiver'
+                            ? 'Porta-Dardos (+3)'
+                            : 'Sem suporte de munição'
+                      }
+                      className={`block w-4 h-4 rounded-[3px] border ${
+                        hud.ammoHolder === 'drum'
+                          ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
+                          : hud.ammoHolder === 'quiver'
+                            ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
+                            : 'bg-white/12 border-white/25'
+                      }`}
+                    />
+                    {/* Bottom Square: Accessory 2 — Bocal Tier (Blue Nv.1, Yellow Nv.2, Purple Nv.3, Dim = None) */}
+                    <span
+                      title={bocalSpec.name}
+                      className={`block w-4 h-4 rounded-[3px] border ${
+                        hud.mouthpieceLevel === 3
+                          ? 'bg-purple-500 border-purple-300 shadow-[0_0_8px_rgba(168,85,247,0.6)]'
+                          : hud.mouthpieceLevel === 2
+                            ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
+                            : hud.mouthpieceLevel === 1
+                              ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
+                              : 'bg-white/12 border-white/25'
+                      }`}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Weapon Name */}
-              <div className="mt-1 font-display text-xs font-semibold tracking-wider text-white/95 truncate">
+              <div className="mt-1 font-display text-xs font-extrabold tracking-wider text-white truncate">
                 {isMelee ? 'KARAMBIT DE PAPELÃO' : spec.name}
               </div>
 
-              <div className="my-2 h-[1px] bg-white/15" />
+              <div className="my-2 h-[1px] bg-white/18" />
 
               {isMelee ? (
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-display font-bold tracking-wider text-emerald-300">
                     +14% VELOCIDADE
                   </span>
-                  <span className="font-mono-num text-amber-200/90">
-                    [{inspectKeyLbl}] GIRAR
-                  </span>
+                  <span className="font-mono-num text-amber-200/90">CORPO A CORPO</span>
                 </div>
               ) : (
-                <>
-                  {/* DISTINCT AMMO DISPLAY: Weapon Chamber, Weapon Holder (if mounted) & Personal Bag */}
-                  <div
-                    className={`grid gap-2 items-center ${
-                      hud.holderCapacity > 0 ? 'grid-cols-3' : 'grid-cols-2'
-                    }`}
-                  >
-                    {/* Chambered in THIS weapon */}
-                    <div className="flex flex-col">
-                      <span className="text-[9px] font-display tracking-[0.12em] text-white/55">
-                        NO CANO
-                      </span>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <PaperDartIcon className="w-6 h-3 text-white shrink-0" />
-                        <div className="font-mono-num text-lg font-bold tracking-tight leading-none">
-                          <span className={hud.loadedDarts === 0 ? 'text-red-400' : 'text-white'}>
-                            {hud.loadedDarts}
-                          </span>
-                          <span className="mx-0.5 text-white/40 text-sm">/</span>
-                          <span className="text-white/75 text-sm">{hud.chamberCapacity}</span>
-                        </div>
+                <div
+                  className={`grid gap-2 items-center ${
+                    hud.holderCapacity > 0 ? 'grid-cols-3' : 'grid-cols-2'
+                  }`}
+                >
+                  {/* Chambered in THIS weapon */}
+                  <div className="flex flex-col">
+                    <span className="text-[9px] font-display tracking-[0.12em] text-white/55">
+                      NO CANO
+                    </span>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <PaperDartIcon className="w-6 h-3 text-white shrink-0" />
+                      <div className="font-mono-num text-lg font-bold tracking-tight leading-none">
+                        <span className={hud.loadedDarts === 0 ? 'text-red-400' : 'text-white'}>
+                          {hud.loadedDarts}
+                        </span>
+                        <span className="mx-0.5 text-white/40 text-sm">/</span>
+                        <span className="text-white/75 text-sm">{hud.chamberCapacity}</span>
                       </div>
                     </div>
+                  </div>
 
-                    {/* Individual weapon ammo holder (Porta-Dardos +3 or Tambor +6) */}
-                    {hud.holderCapacity > 0 && (
-                      <div className="flex flex-col items-center border-l border-white/12 pl-2">
-                        <span
-                          className={`text-[9px] font-display tracking-[0.12em] ${
-                            hud.ammoHolder === 'drum' ? 'text-amber-300/85' : 'text-emerald-300/85'
-                          }`}
-                        >
-                          {hud.ammoHolder === 'drum' ? 'TAMBOR' : 'PORTA'}
-                        </span>
-                        <div className="mt-0.5 font-mono-num text-lg font-bold tracking-tight leading-none">
-                          <span
-                            className={
-                              hud.holderDarts === 0
-                                ? 'text-white/45'
-                                : hud.ammoHolder === 'drum'
-                                  ? 'text-amber-300'
-                                  : 'text-emerald-300'
-                            }
-                          >
-                            {hud.holderDarts}
-                          </span>
-                          <span className="mx-0.5 text-white/35 text-xs">/</span>
-                          <span className="text-white/60 text-xs">{hud.holderCapacity}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Personal bag loose darts */}
-                    <div className="flex flex-col items-end border-l border-white/12 pl-2">
-                      <span className="text-[9px] font-display tracking-[0.12em] text-cyan-200/75">
-                        {hud.bagLevel > 0 ? `BOLSA NV.${hud.bagLevel}` : 'BOLSO'}
+                  {/* Extra darts in mounted Ammo Holder */}
+                  {hud.holderCapacity > 0 && (
+                    <div className="flex flex-col items-center border-l border-white/12 pl-2">
+                      <span className="text-[9px] font-display tracking-[0.12em] text-emerald-300/90">
+                        EXTRA
                       </span>
                       <div className="mt-0.5 font-mono-num text-lg font-bold tracking-tight leading-none">
-                        <span className={hud.reserveDarts === 0 ? 'text-white/50' : 'text-cyan-200'}>
-                          {hud.reserveDarts}
+                        <span className={hud.holderDarts === 0 ? 'text-white/45' : 'text-emerald-300'}>
+                          {hud.holderDarts}
                         </span>
                         <span className="mx-0.5 text-white/35 text-xs">/</span>
-                        <span className="text-white/60 text-xs">{hud.reserveMax}</span>
+                        <span className="text-white/60 text-xs">{hud.holderCapacity}</span>
                       </div>
                     </div>
-                  </div>
-                </>
-              )}
-
-              {/* Active weapon's own Bocal + Porta-Dardos/Tambor badges */}
-              <div className="mt-2 pt-1.5 border-t border-white/12 flex items-center justify-between gap-2 text-[10px] font-display tracking-wider">
-                <div className="flex items-center gap-1.5 truncate">
-                  {isMelee ? (
-                    <span className="text-white/60">PAPELÃO &amp; FITA ISOLANTE</span>
-                  ) : !spec.supportsAttachments ? (
-                    <span className="text-amber-300/80 font-bold">SEM ACESSÓRIOS (5 CANOS)</span>
-                  ) : (
-                    <>
-                      {hud.mouthpieceLevel > 0 ? (
-                        <span className="text-amber-300 font-bold">{bocalSpec.shortName}</span>
-                      ) : (
-                        <span className="text-white/45">SEM BOCAL</span>
-                      )}
-                      <span className="text-white/25">·</span>
-                      {hud.ammoHolder === 'quiver' ? (
-                        <span className="text-emerald-300 font-bold">{holderSpec.shortName}</span>
-                      ) : hud.ammoHolder === 'drum' ? (
-                        <span className="text-amber-300 font-bold">{holderSpec.shortName}</span>
-                      ) : (
-                        <span className="text-white/40">SEM PORTA</span>
-                      )}
-                    </>
                   )}
+
+                  {/* Personal bag loose darts */}
+                  <div className="flex flex-col items-end border-l border-white/12 pl-2">
+                    <span className="text-[9px] font-display tracking-[0.12em] text-cyan-200/80">
+                      {hud.bagLevel > 0 ? `BOLSA NV.${hud.bagLevel}` : 'BOLSO'}
+                    </span>
+                    <div className="mt-0.5 font-mono-num text-lg font-bold tracking-tight leading-none">
+                      <span className={hud.reserveDarts === 0 ? 'text-white/50' : 'text-cyan-200'}>
+                        {hud.reserveDarts}
+                      </span>
+                      <span className="mx-0.5 text-white/35 text-xs">/</span>
+                      <span className="text-white/60 text-xs">{hud.reserveMax}</span>
+                    </div>
+                  </div>
                 </div>
-                {hud.craftingEnabled && (
-                  <span className="text-cyan-200/85 shrink-0">
-                    {materialsOpen ? '▲' : '▼ MAT'}
-                  </span>
-                )}
-              </div>
+              )}
             </div>
 
-            {/* Expandable Materials Panel (Modo Livre only!) */}
-            {hud.craftingEnabled && materialsOpen && (
-              <div className="pointer-events-auto relative w-[284px] px-4 py-3 bg-[rgba(14,17,20,0.88)] border border-white/25 rounded-sm text-white">
-                <TapePatch className="-top-1.5 -right-2 rotate-[32deg]" />
-                <div className="mb-2 flex items-center justify-between text-[10px] font-display tracking-wider">
-                  <span className="text-white/60">SUPRIMENTOS</span>
-                  <span className={hud.bagLevel > 0 ? 'text-lime-300 font-bold' : 'text-white/50'}>
-                    {bagSpec.shortName}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
-                    <PaperSheetIcon className="w-4 h-4 text-white" />
-                    <span className="text-[10px] font-display tracking-wider text-white/65">
-                      FOLHAS
-                    </span>
-                    <span className="font-mono-num text-sm font-bold text-white">
-                      {hud.paperSheets}/{hud.paperSheetsMax}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
-                    <PaperStripIcon className="w-4 h-4 text-white" />
-                    <span className="text-[10px] font-display tracking-wider text-white/65">
-                      TIRAS
-                    </span>
-                    <span className="font-mono-num text-sm font-bold text-amber-200">
-                      {hud.paperStrips}/{hud.paperStripsMax}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 py-1 bg-white/5 border border-white/10">
-                    <PaperDartDiagonalIcon className="w-4 h-4 text-white" />
-                    <span className="text-[10px] font-display tracking-wider text-white/65">
-                      DARDO
-                    </span>
-                    <span className="font-mono-num text-sm font-bold text-cyan-200">
-                      {hud.reserveDarts}/{hud.reserveMax}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Reload progress indicator, Hold-R holder refill bar, or quick cues */}
+            {/* Reload progress indicator & Hold-R holder refill bar */}
             {hud.posture === 'reloading' ? (
               <div className="w-[284px] px-3 py-1.5 bg-[rgba(8,10,12,0.78)] border border-white/15">
                 <div className="flex items-center justify-between text-[11px] text-white/85 mb-1">
@@ -1172,17 +998,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   />
                 </div>
               </div>
-            ) : hud.loadedDarts === 0 && totalReloadAvailable > 0 ? (
-              <div className="px-3 py-1 bg-[rgba(8,10,12,0.72)] border border-amber-400/45 text-xs text-amber-200 font-medium">
-                Pressione [R] para carregar esta arma
-              </div>
-            ) : hud.ammoHolder !== 'none' &&
-              hud.holderDarts < hud.holderCapacity &&
-              hud.reserveDarts > 0 ? (
-              <div className="px-3 py-1 bg-[rgba(8,10,12,0.68)] border border-white/15 text-[11px] text-white/75">
-                Segure [R] para abastecer {holderSpec.shortName} ({hud.holderDarts}/
-                {hud.holderCapacity})
-              </div>
             ) : null}
           </>
         )}
@@ -1223,27 +1038,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 </div>
               );
             })}
-          </div>
-        )}
-
-        {hud.toast && (
-          <div
-            key={hud.toast.id}
-            className="px-4 py-2 bg-[rgba(8,12,16,0.88)] border border-white/20 text-sm font-medium tracking-wide max-w-[560px] text-center"
-          >
-            <span
-              className={
-                hud.toast.accent === 'gold'
-                  ? 'text-amber-300'
-                  : hud.toast.accent === 'cyan'
-                    ? 'text-cyan-300'
-                    : hud.toast.accent === 'red'
-                      ? 'text-red-300'
-                      : 'text-white/95'
-              }
-            >
-              {hud.toast.text}
-            </span>
           </div>
         )}
       </div>
@@ -1348,12 +1142,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 </div>
               </button>
             </div>
-
-            <div className="px-3 py-1 bg-[rgba(10,12,14,0.72)] text-[11px] text-white/75 tracking-wide">
-              {hud.paperStrips > 0
-                ? 'Clique na pilha de tiras à direita ou em [ FAZER DARDO ] · Tiras restantes ficam guardadas ao sair'
-                : 'Encontre folhas escondidas no chão do pátio para recortar 4 tiras neste caixote'}
-            </div>
           </div>
         </>
       )}
@@ -1374,12 +1162,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               }`}
             >
               {hud.nearbyPrompt}
-            </div>
-          )}
-
-          {hud.hintText && (
-            <div className="px-4 py-1.5 bg-[rgba(8,12,16,0.78)] border border-white/20 text-xs text-white/90">
-              {hud.hintText}
             </div>
           )}
 
@@ -1497,70 +1279,17 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </div>
             </div>
           )}
-
-          {!hud.nearbyPrompt && !hud.hintText && (
-            <div className="px-3 py-1 bg-[rgba(8,12,16,0.56)] text-[11px] text-white/75 tracking-wide flex flex-wrap items-center justify-center gap-1.5">
-              {hud.settings.inputDisplayMode === 'gamepad' ? (
-                isAiming ? (
-                  hud.loadedDarts > 0 ? (
-                    <>
-                      <GamepadActionIcon action="fire" settings={hud.settings} size="xs" /> Soprar
-                      <span className="text-white/35">·</span>
-                      <GamepadActionIcon action="jump" settings={hud.settings} size="xs" /> Pular
-                      <span className="text-white/35">·</span>
-                      Solte <GamepadActionIcon action="aim" settings={hud.settings} size="xs" /> para baixar
-                    </>
-                  ) : (
-                    <>
-                      Cano vazio · Pressione{' '}
-                      <GamepadActionIcon action="reload" settings={hud.settings} size="xs" /> para recarregar
-                    </>
-                  )
-                ) : (
-                  <>
-                    <GamepadActionIcon action="aim" settings={hud.settings} size="xs" /> Mirar
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="fire" settings={hud.settings} size="xs" /> Soprar
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="sprint" settings={hud.settings} size="xs" /> Correr
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="slide" settings={hud.settings} size="xs" /> Agachar/Slide
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="interact" settings={hud.settings} size="xs" /> Interagir
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="reload" settings={hud.settings} size="xs" /> Recarregar
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="swapWeapon" settings={hud.settings} size="xs" /> Armas
-                    <span className="text-white/35">·</span>
-                    <GamepadActionIcon action="inventory" settings={hud.settings} size="xs" /> Inventário
-                    <span className="text-white/35">·</span>
-                    <GamepadButtonIcon buttonIndex={9} style={hud.settings.gamepadIconStyle} size="xs" /> Pausa
-                  </>
-                )
-              ) : isMelee ? (
-                `Shift: Correr (+14%) · Shift+C: Deslizar · ${inspectKeyLbl} / Botão Direito: Girar Karambit · [2/3]: Zarabatanas`
-              ) : isAiming ? (
-                hud.loadedDarts > 0 ? (
-                  'Botão Esquerdo: Soprar · Espaço: Pular · Solte Botão Direito para baixar'
-                ) : (
-                  'Cano vazio · Pressione R para recarregar'
-                )
-              ) : (
-                `Shift: Correr · C: Agachar · Shift+C: Deslizar · M: Mapa · ${inspectKeyLbl}: Inspecionar · ${interactKeyLbl}: Interagir · ${inventoryKeyLbl}: Inventário · R: Recarregar`
-              )}
-            </div>
-          )}
         </div>
       )}
 
-      {/* BOTTOM-LEFT CIRCULAR RADAR MINIMAP (High-FPS Direct Canvas Renderer!) */}
+      {/* BOTTOM-LEFT CIRCULAR RADAR MINIMAP (High-FPS Direct Canvas Renderer with Stealth Border!) */}
       {!isCrafting && (
         <div className="absolute bottom-5 left-6">
           <RadarMinimap
             onRegisterDraw={onRegisterRadarDraw}
             initialLabel={
               hud.gameMode === 'robot_invasion'
-                ? 'PÁTIO DE TIJOLOS · INVASÃO'
+                ? 'OCULTO'
                 : hud.gameMode === 'can_range'
                   ? 'ESTANDE DE TIRO · SNIPER'
                   : hud.gameMode === 'free_play'
@@ -1568,131 +1297,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     : 'LABIRINTO · MODO TEMPO'
             }
           />
-        </div>
-      )}
-
-      {/* BOTTOM-RIGHT: 3-SLOT WEAPON SWITCHER ([1] KARAMBIT / [2] PRIMÁRIA / [3] SECUNDÁRIA) + [I] INVENTÁRIO */}
-      {!isCrafting && (
-        <div className="absolute bottom-5 right-6 flex items-stretch gap-2 pointer-events-auto">
-          {/* SLOT [1]: CARDBOARD KARAMBIT MELEE */}
-          <button
-            type="button"
-            onClick={() => onSelectSlot(1)}
-            title="Slot [1]: Karambit de Papelão (Corpo a Corpo · +14% velocidade)"
-            className={`min-w-[104px] px-2.5 py-2 border text-left transition-colors cursor-pointer ${
-              hud.activeSlot === 1
-                ? 'bg-[rgba(48,36,18,0.88)] border-amber-400 text-white'
-                : 'bg-[rgba(10,13,16,0.72)] border-white/25 hover:border-white/55 text-white/85'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num">
-              <span className={`font-bold ${hud.activeSlot === 1 ? 'text-amber-300' : 'text-white/55'}`}>
-                [1]
-              </span>
-              <span className="text-[9px] font-bold text-emerald-300">+14% VEL</span>
-            </div>
-            <div className="mt-0.5 font-display text-[11px] font-bold tracking-wider truncate">
-              KARAMBIT
-            </div>
-            <div className="mt-1 text-[9px] font-mono-num text-white/50">CORPO A CORPO</div>
-          </button>
-
-          {/* SLOTS [2] PRIMARY & [3] SECONDARY BLOWGUNS */}
-          {([0, 1] as const).map((slotIdx) => {
-            const slotNum: ActiveSlotNumber = slotIdx === 0 ? 2 : 3;
-            const item = hud.weaponSlots[slotIdx];
-            const isActive = hud.activeSlot === slotNum;
-            const slotSpec = item ? WEAPON_SPECS[item.level] : null;
-            return (
-              <button
-                key={slotNum}
-                type="button"
-                disabled={!item}
-                onClick={() => onSelectSlot(slotNum)}
-                title={
-                  item && slotSpec
-                    ? `Slot [${slotNum}]: ${slotSpec.name} (${item.loadedDarts}/${slotSpec.capacity})`
-                    : `Slot [${slotNum}]: Vazio — pegue outra arma no mapa`
-                }
-                className={`min-w-[112px] px-2.5 py-2 border text-left transition-colors ${
-                  isActive && item
-                    ? 'bg-[rgba(48,36,18,0.88)] border-amber-400 text-white'
-                    : item
-                      ? 'bg-[rgba(10,13,16,0.72)] border-white/25 hover:border-white/55 text-white/85 cursor-pointer'
-                      : 'bg-[rgba(10,13,16,0.46)] border-white/12 text-white/35 cursor-default'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num">
-                  <span
-                    className={`font-bold ${
-                      isActive && item ? 'text-amber-300' : 'text-white/55'
-                    }`}
-                  >
-                    [{slotNum}]
-                  </span>
-                  {item && slotSpec ? (
-                    <span
-                      className={`font-bold ${
-                        item.loadedDarts === 0 ? 'text-red-400' : 'text-white/95'
-                      }`}
-                    >
-                      {item.loadedDarts}/{slotSpec.capacity}
-                    </span>
-                  ) : (
-                    <span className="text-[9px]">VAZIO</span>
-                  )}
-                </div>
-
-                <div className="mt-0.5 font-display text-[11px] font-bold tracking-wider truncate">
-                  {slotSpec ? slotSpec.shortName : 'SEM ARMA'}
-                </div>
-
-                <div className="mt-1 flex items-center gap-1.5 text-[9px] font-mono-num">
-                  {item ? (
-                    <>
-                      <span
-                        className={
-                          item.mouthpieceLevel > 0 ? 'text-amber-300 font-bold' : 'text-white/35'
-                        }
-                      >
-                        {item.mouthpieceLevel > 0 ? `B${item.mouthpieceLevel}` : 'B0'}
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span
-                        className={
-                          item.ammoHolder === 'drum'
-                            ? 'text-amber-300 font-bold'
-                            : item.ammoHolder === 'quiver'
-                              ? 'text-emerald-300 font-bold'
-                              : 'text-white/35'
-                        }
-                      >
-                        {item.ammoHolder === 'drum'
-                          ? `T ${item.holderDarts}/6`
-                          : item.ammoHolder === 'quiver'
-                            ? `P ${item.holderDarts}/3`
-                            : '—'}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-white/25">Slot livre</span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={onOpenInventory}
-            title={`Abrir Inventário de Armas e Acessórios [${inventoryKeyLbl}]`}
-            className="px-3 py-2 bg-[rgba(12,16,20,0.8)] hover:bg-[rgba(26,32,38,0.92)] border border-white/28 hover:border-amber-300/80 text-white/90 hover:text-amber-200 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
-          >
-            <Backpack className="w-4 h-4 text-amber-300" />
-            <span className="font-display text-[10px] font-bold tracking-wider">
-              [{inventoryKeyLbl}]
-            </span>
-          </button>
         </div>
       )}
     </div>

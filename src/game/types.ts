@@ -624,6 +624,10 @@ export type CrouchMode = 'toggle' | 'hold';
 export type InputDisplayMode = 'keyboard' | 'gamepad';
 export type GamepadIconStyle = 'ps' | 'xbox';
 
+export type SoundProfile = 'real' | 'digital';
+
+export type StealthState = 'hidden' | 'suspicious' | 'detected';
+
 export type GamepadAction =
   | 'fire'
   | 'aim'
@@ -632,8 +636,9 @@ export type GamepadAction =
   | 'sprint'
   | 'interact'
   | 'reload'
-  | 'swapWeapon'
   | 'inspect'
+  | 'swapWeapon'
+  | 'melee'
   | 'inventory'
   | 'pause';
 
@@ -648,6 +653,7 @@ export const DEFAULT_GAMEPAD_BINDINGS: GamepadBindings = {
   reload: 3, // Y / Triangle
   inspect: 4, // LB / L1
   swapWeapon: 5, // RB / R1
+  melee: 11, // R3 (Right Stick Click)
   sprint: 10, // L3 (Left Stick Click)
   inventory: 12, // D-Pad Up
   pause: 9, // Start / Options
@@ -732,6 +738,9 @@ export interface GameSettings {
   aimStyle: AimStyle;
   adsSensitivity: number; // Multiplier when aiming normal weapons (0.2..1.5)
   sniperAdsSensitivity: number; // Multiplier when aiming Sniper scope (0.15..1.5)
+  soundProfile: SoundProfile; // 'real' (default recorded samples) | 'digital' (pleasant synthesized sounds)
+  autoReload: boolean; // Accessibility: auto-reload empty chamber when ammo available (off by default)
+  centerDot: boolean; // Accessibility: permanent center white dot to prevent motion sickness (off by default)
   showTelemetry: boolean;
   autoLootPaper: boolean;
   autoLootAttachments: boolean;
@@ -739,6 +748,7 @@ export interface GameSettings {
   interactKey: string; // KeyboardEvent.code (e.g. 'KeyE')
   inventoryKey: string; // KeyboardEvent.code (e.g. 'KeyI')
   inspectKey: string; // KeyboardEvent.code (e.g. 'KeyJ')
+  meleeKey: string; // KeyboardEvent.code (e.g. 'KeyV')
   nextWeaponBind: string; // 'WheelUp' | 'WheelDown' | 'Mouse1'..'Mouse4' | KeyboardEvent.code
   prevWeaponBind: string; // 'WheelUp' | 'WheelDown' | 'Mouse1'..'Mouse4' | KeyboardEvent.code
   gamepadEnabled: boolean;
@@ -758,6 +768,9 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   aimStyle: 'crosshair',
   adsSensitivity: 1.0,
   sniperAdsSensitivity: 0.85,
+  soundProfile: 'real',
+  autoReload: false,
+  centerDot: false,
   showTelemetry: false,
   autoLootPaper: true,
   autoLootAttachments: true,
@@ -765,6 +778,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   interactKey: 'KeyE',
   inventoryKey: 'KeyI',
   inspectKey: 'KeyJ',
+  meleeKey: 'KeyV',
   nextWeaponBind: 'WheelUp',
   prevWeaponBind: 'WheelDown',
   gamepadEnabled: true,
@@ -858,6 +872,8 @@ export interface RadarSnapshot {
   grid: number[][]; // 0 = floor, 1 = tall wall, 2 = half-height wall
   blips: RadarBlip[];
   areaLabel: string;
+  stealthState?: StealthState;
+  stealthLevel?: number; // 0..1 circular yellow fill progress
 }
 
 export interface GameHudState {

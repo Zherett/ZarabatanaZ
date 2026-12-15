@@ -4,6 +4,7 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private soundProfile: 'real' | 'digital' = 'real';
   private sampleBuffers = new Map<string, AudioBuffer>();
   private sampleLoadsStarted = false;
 
@@ -13,6 +14,10 @@ export class SoundEngine {
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public setSoundProfile(profile: 'real' | 'digital') {
+    this.soundProfile = profile;
   }
 
   public unlock() {
@@ -84,12 +89,48 @@ export class SoundEngine {
 
   /** Dry pneumatic blowgun puff ("PHWOOOT!") tuned to PVC pipe length */
   public playBlow(isSniper: boolean, isDouble: boolean) {
-    if (this.playSample('blow', isSniper ? 0.95 : 0.84, isSniper ? 0.92 : isDouble ? 1.04 : 1.0)) {
+    if (
+      this.soundProfile === 'real' &&
+      this.playSample('blow', isSniper ? 0.95 : 0.84, isSniper ? 0.92 : isDouble ? 1.04 : 1.0)
+    ) {
       return;
     }
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
+
+    if (this.soundProfile === 'digital') {
+      // Pleasant clean digital air-dart launch (crisp airy whoosh + soft tonal pop, zero mouth sound)
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isSniper ? 1850 : 2300, now);
+      bp.frequency.exponentialRampToValueAtTime(isSniper ? 740 : 1050, now + 0.11);
+      bp.Q.value = 1.6;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(isSniper ? 0.28 : 0.22, now + 0.012);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.14);
+
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isSniper ? 520 : isDouble ? 680 : 620, now);
+      osc.frequency.exponentialRampToValueAtTime(isSniper ? 180 : 260, now + 0.085);
+      og.gain.setValueAtTime(0.18, now);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+      return;
+    }
 
     // 1. Primary air burst through resonant PVC tube bandpass
     const noise = ctx.createBufferSource();
@@ -156,12 +197,27 @@ export class SoundEngine {
 
   /** Hollow empty tube puff when blowing without a dart */
   public playDryBlow() {
-    if (this.playSample('dry_blow', 0.82, 1.0)) {
+    if (this.soundProfile === 'real' && this.playSample('dry_blow', 0.82, 1.0)) {
       return;
     }
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
+
+    if (this.soundProfile === 'digital') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.06);
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+      return;
+    }
 
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
@@ -532,6 +588,29 @@ export class SoundEngine {
 
   /** Tactile wet saliva-seal / lick-across-paper sound when sealing the rolled dart seam */
   public playDartLickSeal(fast = false) {
+    if (this.soundProfile === 'digital') {
+      // Pleasant soft digital paper-seal chime (zero wet/saliva texture!)
+      const ctx = this.ensureReady();
+      if (!ctx) return;
+      const start = ctx.currentTime + (fast ? 0 : 0.22);
+      const notes = [660, 880];
+      notes.forEach((freq, i) => {
+        const t0 = start + i * 0.055;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t0 + 0.06);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.11, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.085);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.095);
+      });
+      return;
+    }
     // Use the crisp short audio (lick_fast.mp3) in both modes; without buff, delay start by ~0.28s
     if (this.playSample('lick_fast', 0.86, fast ? 1.0 : 0.96, fast ? 0 : 0.28)) {
       return;

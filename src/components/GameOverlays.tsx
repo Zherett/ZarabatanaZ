@@ -81,6 +81,7 @@ interface GameOverlaysProps {
   onCloseInventory: () => void;
   onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
   onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
+  onUnequipAttachment: (slotIndex: 0 | 1, kind: AttachmentKind) => void;
   subscribeGamepadNav: (listener: (action: GamepadNavAction) => void) => () => void;
   onSuspendGamepadNav: (suspended: boolean) => void;
   onPlayMenuNavSound: (isConfirm?: boolean) => void;
@@ -195,7 +196,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.10.3 BETA
+          ZARABATANAZ · v0.11.0 BETA
         </span>
       </div>
     </div>
@@ -213,6 +214,7 @@ const InventoryModal: React.FC<{
   onClose: () => void;
   onSelectWeaponSlot: (slotIndex: 0 | 1) => void;
   onTransferAttachment: (fromSlot: 0 | 1, toSlot: 0 | 1, kind: AttachmentKind) => void;
+  onUnequipAttachment: (slotIndex: 0 | 1, kind: AttachmentKind) => void;
   subscribeGamepadNav: (listener: (action: GamepadNavAction) => void) => () => void;
   onPlayMenuNavSound: (isConfirm?: boolean) => void;
 }> = ({
@@ -220,6 +222,7 @@ const InventoryModal: React.FC<{
   onClose,
   onSelectWeaponSlot,
   onTransferAttachment,
+  onUnequipAttachment,
   subscribeGamepadNav,
   onPlayMenuNavSound,
 }) => {
@@ -476,7 +479,7 @@ const InventoryModal: React.FC<{
               const bocalTier = weapon.mouthpieceLevel !== 0 ? TIER_AURA_SPECS[weapon.mouthpieceLevel] : null;
               return (
             <div
-              draggable={weapon.mouthpieceLevel > 0 && hasBothWeapons}
+              draggable={weapon.mouthpieceLevel > 0}
               onDragStart={(e) => handleDragStart(e, slotIndex, 'mouthpiece')}
               onDragEnd={() => {
                 setDragging(null);
@@ -521,15 +524,26 @@ const InventoryModal: React.FC<{
                   : 'Slot vazio'}
               </div>
 
-              {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
-                <button
-                  type="button"
-                  onClick={() => onTransferAttachment(slotIndex, otherSlot, 'mouthpiece')}
-                  className="mt-2 w-full py-1 px-2 bg-white/10 hover:bg-amber-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                >
-                  <ArrowLeftRight className="w-3 h-3" />
-                  <span>MOVER P/ ARMA {otherSlot + 1}</span>
-                </button>
+              {weapon.mouthpieceLevel > 0 && (
+                <div className="mt-2 flex flex-col gap-1">
+                  {hasBothWeapons && (
+                    <button
+                      type="button"
+                      onClick={() => onTransferAttachment(slotIndex, otherSlot, 'mouthpiece')}
+                      className="w-full py-1 px-2 bg-white/10 hover:bg-amber-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeftRight className="w-3 h-3" />
+                      <span>MOVER P/ ARMA {otherSlot + 1}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onUnequipAttachment(slotIndex, 'mouthpiece')}
+                    className="w-full py-1 px-2 bg-red-500/15 hover:bg-red-500/30 border border-red-400/40 text-[10px] font-display font-bold tracking-wider text-red-200 cursor-pointer transition-colors"
+                  >
+                    DESEQUIPAR (DROPAR)
+                  </button>
+                </div>
               )}
             </div>
               );
@@ -537,7 +551,7 @@ const InventoryModal: React.FC<{
 
             {/* Slot B: MUNIÇÃO EXTRA (Porta-Dardos +3 ou Tambor Improvisado +6) */}
             <div
-              draggable={weapon.ammoHolder !== 'none' && hasBothWeapons}
+              draggable={weapon.ammoHolder !== 'none'}
               onDragStart={(e) => handleDragStart(e, slotIndex, 'ammoHolder')}
               onDragEnd={() => {
                 setDragging(null);
@@ -592,15 +606,26 @@ const InventoryModal: React.FC<{
                     : 'Slot vazio'}
               </div>
 
-              {weapon.ammoHolder !== 'none' && hasBothWeapons && (
-                <button
-                  type="button"
-                  onClick={() => onTransferAttachment(slotIndex, otherSlot, 'ammoHolder')}
-                  className="mt-2 w-full py-1 px-2 bg-white/10 hover:bg-emerald-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                >
-                  <ArrowLeftRight className="w-3 h-3" />
-                  <span>MOVER P/ ARMA {otherSlot + 1}</span>
-                </button>
+              {weapon.ammoHolder !== 'none' && (
+                <div className="mt-2 flex flex-col gap-1">
+                  {hasBothWeapons && (
+                    <button
+                      type="button"
+                      onClick={() => onTransferAttachment(slotIndex, otherSlot, 'ammoHolder')}
+                      className="w-full py-1 px-2 bg-white/10 hover:bg-emerald-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeftRight className="w-3 h-3" />
+                      <span>MOVER P/ ARMA {otherSlot + 1}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onUnequipAttachment(slotIndex, 'ammoHolder')}
+                    className="w-full py-1 px-2 bg-red-500/15 hover:bg-red-500/30 border border-red-400/40 text-[10px] font-display font-bold tracking-wider text-red-200 cursor-pointer transition-colors"
+                  >
+                    DESEQUIPAR (DROPAR)
+                  </button>
+                </div>
               )}
             </div>
               </>
@@ -612,7 +637,24 @@ const InventoryModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[rgba(6,8,10,0.82)] p-4 md:p-6 select-none">
+    <div
+      onDragOver={(e) => {
+        if (!dragging) return;
+        if (modalRef.current && modalRef.current.contains(e.target as Node)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+      }}
+      onDrop={(e) => {
+        if (!dragging) return;
+        if (modalRef.current && modalRef.current.contains(e.target as Node)) return;
+        e.preventDefault();
+        const payload = dragging;
+        setDragging(null);
+        setHoverTarget(null);
+        onUnequipAttachment(payload.fromSlot, payload.kind);
+      }}
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[rgba(6,8,10,0.82)] p-4 md:p-6 select-none"
+    >
       <div
         ref={modalRef}
         className="relative w-full max-w-4xl bg-[rgba(12,15,18,0.97)] border border-white/25 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto"
@@ -784,6 +826,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   onCloseInventory,
   onSelectWeaponSlot,
   onTransferAttachment,
+  onUnequipAttachment,
   subscribeGamepadNav,
   onSuspendGamepadNav,
   onPlayMenuNavSound,
@@ -810,9 +853,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const [mpCopied, setMpCopied] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'geral' | 'aim' | 'controls' | 'gamepad' | 'layout'>('aim');
+  const [settingsTab, setSettingsTab] = useState<
+    'geral' | 'aim' | 'audio' | 'accessibility' | 'controls' | 'gamepad' | 'layout'
+  >('aim');
   const [capturingBind, setCapturingBind] = useState<
-    'interactKey' | 'inventoryKey' | 'inspectKey' | 'nextWeaponBind' | 'prevWeaponBind' | null
+    | 'interactKey'
+    | 'inventoryKey'
+    | 'inspectKey'
+    | 'meleeKey'
+    | 'nextWeaponBind'
+    | 'prevWeaponBind'
+    | null
   >(null);
   const [capturingGamepadBind, setCapturingGamepadBind] = useState<GamepadAction | null>(null);
 
@@ -1282,6 +1333,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         onClose={onCloseInventory}
         onSelectWeaponSlot={onSelectWeaponSlot}
         onTransferAttachment={onTransferAttachment}
+        onUnequipAttachment={onUnequipAttachment}
         subscribeGamepadNav={subscribeGamepadNav}
         onPlayMenuNavSound={onPlayMenuNavSound}
       />
@@ -1384,8 +1436,10 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                 <nav className="md:w-52 shrink-0 border-b md:border-b-0 md:border-r border-white/15 bg-black/30 p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto">
                   {(
                     [
-                      { id: 'geral' as const, label: 'GERAL', desc: 'Áudio e auto-loot' },
+                      { id: 'geral' as const, label: 'GERAL', desc: 'Auto-loot e preferências' },
                       { id: 'aim' as const, label: 'MIRA & SENSIBILIDADE', desc: 'Mouse, armas e sniper' },
+                      { id: 'audio' as const, label: 'MÚSICA & SONS', desc: 'Áudio e perfil sonoro' },
+                      { id: 'accessibility' as const, label: 'ACESSIBILIDADE', desc: 'Conforto e assistências' },
                       { id: 'controls' as const, label: 'CONTROLES', desc: 'Movimento e teclas' },
                       { id: 'gamepad' as const, label: 'GAMEPAD', desc: 'Analógico e botões' },
                       { id: 'layout' as const, label: 'LAYOUT & HUD', desc: 'Ícones e telemetria' },
@@ -1424,24 +1478,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <>
                       <div className="space-y-2">
                         <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
-                          ÁUDIO
-                        </div>
-                        <div className="flex items-center justify-between py-2 px-3 bg-white/5 border border-white/12">
-                          <span className="text-xs text-white/85">Efeitos sonoros</span>
-                          <button
-                            type="button"
-                            data-gp-item="audio-toggle"
-                            onClick={onToggleMute}
-                            className="px-3 py-1.5 bg-white/10 hover:bg-white/18 border border-white/20 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                          >
-                            {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                            <span>{hud.muted ? 'Mudo' : 'Ativado'}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-white/12 space-y-2">
-                        <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
                           LOOT AUTOMÁTICO (PASSAR POR CIMA)
                         </div>
                         {(
@@ -1475,6 +1511,145 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         })}
                       </div>
                     </>
+                  )}
+
+                  {settingsTab === 'audio' && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
+                          MÚSICA &amp; EFEITOS SONOROS
+                        </div>
+                        <div className="flex items-center justify-between py-2 px-3 bg-white/5 border border-white/12">
+                          <span className="text-xs text-white/85">Efeitos sonoros</span>
+                          <button
+                            type="button"
+                            data-gp-item="audio-toggle"
+                            onClick={onToggleMute}
+                            className="px-3 py-1.5 bg-white/10 hover:bg-white/18 border border-white/20 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                            <span>{hud.muted ? 'Mudo' : 'Ativado'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/12 space-y-2">
+                        <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
+                          PERFIL DE SOM (SOPRO &amp; CRAFT)
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ soundProfile: 'real' })}
+                            className={`py-2 px-3 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                              hud.settings.soundProfile === 'real'
+                                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                                : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                            }`}
+                          >
+                            SOM REAL (PADRÃO)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ soundProfile: 'digital' })}
+                            className={`py-2 px-3 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                              hud.settings.soundProfile === 'digital'
+                                ? 'bg-cyan-400/20 border-cyan-400 text-cyan-200'
+                                : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                            }`}
+                          >
+                            DIGITAL / SUAVE
+                          </button>
+                        </div>
+                        <div className="text-[10px] text-white/50 leading-relaxed">
+                          {hud.settings.soundProfile === 'digital'
+                            ? 'Substitui os sons reais de sopro e saliva no dardo por efeitos digitais limpos e suaves.'
+                            : 'Usa os áudios gravados originais de sopro no cano e selagem do dardo de papel.'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {settingsTab === 'accessibility' && (
+                    <div className="space-y-4">
+                      <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
+                        ASSISTÊNCIAS &amp; CONFORTO
+                      </div>
+
+                      <button
+                        type="button"
+                        data-gp-item="acc-auto-reload"
+                        onClick={() => onUpdateSettings({ autoReload: !hud.settings.autoReload })}
+                        className="w-full py-2.5 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                      >
+                        <div className="text-left">
+                          <div className="text-white/90 font-medium">Recarga automática</div>
+                          <div className="text-[10px] text-white/45 mt-0.5">
+                            Recarrega automaticamente ao ficar sem dardo no cano se houver munição disponível.
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                            hud.settings.autoReload
+                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                              : 'bg-white/10 border border-white/20 text-white/50'
+                          }`}
+                        >
+                          {hud.settings.autoReload ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-gp-item="acc-center-dot"
+                        onClick={() => onUpdateSettings({ centerDot: !hud.settings.centerDot })}
+                        className="w-full py-2.5 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                      >
+                        <div className="text-left">
+                          <div className="text-white/90 font-medium">Ponto central fixo (Anti-tontura)</div>
+                          <div className="text-[10px] text-white/45 mt-0.5">
+                            Mantém uma bolinha branca fixa no centro da tela para reduzir desconforto visual.
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                            hud.settings.centerDot
+                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                              : 'bg-white/10 border border-white/20 text-white/50'
+                          }`}
+                        >
+                          {hud.settings.centerDot ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      <div className="pt-2 border-t border-white/12 space-y-2">
+                        <div className="text-xs text-white/85">Conforto sonoro (Sopro &amp; Saliva)</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ soundProfile: 'real' })}
+                            className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                              hud.settings.soundProfile === 'real'
+                                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                                : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                            }`}
+                          >
+                            SOM REAL
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ soundProfile: 'digital' })}
+                            className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                              hud.settings.soundProfile === 'digital'
+                                ? 'bg-cyan-400/20 border-cyan-400 text-cyan-200'
+                                : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                            }`}
+                          >
+                            DIGITAL / SUAVE
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   )}
 
                   {settingsTab === 'aim' && (
@@ -1700,6 +1875,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                                 interactKey: DEFAULT_GAME_SETTINGS.interactKey,
                                 inventoryKey: DEFAULT_GAME_SETTINGS.inventoryKey,
                                 inspectKey: DEFAULT_GAME_SETTINGS.inspectKey,
+                                meleeKey: DEFAULT_GAME_SETTINGS.meleeKey,
                                 nextWeaponBind: DEFAULT_GAME_SETTINGS.nextWeaponBind,
                                 prevWeaponBind: DEFAULT_GAME_SETTINGS.prevWeaponBind,
                               });
@@ -1715,6 +1891,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                             { field: 'interactKey' as const, label: 'Coletar / Interagir', hint: 'TECLA...' },
                             { field: 'inventoryKey' as const, label: 'Abrir Inventário', hint: 'TECLA...' },
                             { field: 'inspectKey' as const, label: 'Inspecionar / Girar Arma', hint: 'TECLA...' },
+                            { field: 'meleeKey' as const, label: 'Arma Corpo a Corpo (Karambit)', hint: 'TECLA...' },
                             { field: 'nextWeaponBind' as const, label: 'Próxima Arma', hint: 'SCROLL / BOTÃO...' },
                             { field: 'prevWeaponBind' as const, label: 'Arma Anterior', hint: 'SCROLL / BOTÃO...' },
                           ] as const
@@ -1888,7 +2065,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                                 { action: 'interact' as const, label: 'Coletar / Interagir' },
                                 { action: 'reload' as const, label: 'Recarregar / Abastecer' },
                                 { action: 'inspect' as const, label: 'Inspecionar / Girar Arma' },
-                                { action: 'swapWeapon' as const, label: 'Trocar Arma (1/2/3)' },
+                                { action: 'swapWeapon' as const, label: 'Trocar Arma (Canos)' },
+                                { action: 'melee' as const, label: 'Corpo a Corpo (Karambit)' },
                                 { action: 'inventory' as const, label: 'Inventário' },
                                 { action: 'pause' as const, label: 'Menu / Pausar' },
                               ] as const
@@ -3019,36 +3197,51 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                 <p>
                   <strong className="text-amber-300">Movimento, Parkour &amp; Sopro:</strong> Ande com{' '}
                   <strong className="text-white">WASD</strong>, corra com{' '}
-                  <strong className="text-emerald-300">SHIFT</strong>, deslize com{' '}
-                  <strong className="text-cyan-300">C</strong> (inclusive apertando no ar antes de
-                  cair!) e pule com <strong className="text-white">ESPAÇO</strong> por cima de
-                  caixotes, baús e muros baixos. Segure o{' '}
-                  <strong className="text-white">Botão Direito</strong> (ou{' '}
-                  <strong className="text-white">F</strong>) para mirar e clique com o{' '}
+                  <strong className="text-emerald-300">SHIFT</strong>, agache/deslize com{' '}
+                  <strong className="text-cyan-300">C</strong> e pule com{' '}
+                  <strong className="text-white">ESPAÇO</strong>. Segure{' '}
+                  <strong className="text-white">Botão Direito</strong> para mirar e{' '}
                   <strong className="text-white">Botão Esquerdo</strong> para soprar.
                 </p>
                 <p>
-                  <strong className="text-amber-300">3 Slots, Karambit &amp; Inspecionar [J]:</strong>{' '}
-                  Pressione <strong className="text-white">1</strong> para equipar a{' '}
-                  <strong className="text-amber-200">Karambit de Papelão</strong> (+14% velocidade
-                  de corrida), <strong className="text-white">2</strong> para sua zarabatana
-                  primária e <strong className="text-white">3</strong> para a secundária. Aperte{' '}
-                  <strong className="text-white">
-                    {formatKeyCodeLabel(hud.settings.inspectKey)}
-                  </strong>{' '}
-                  para girar a Karambit ou inspecionar sua arma! Pressione{' '}
-                  <strong className="text-white">
-                    {formatKeyCodeLabel(hud.settings.inventoryKey)}
-                  </strong>{' '}
-                  para ver seus itens e mover acessórios entre suas zarabatanas.
+                  <strong className="text-amber-300">Armas, Corpo a Corpo &amp; Inventário:</strong> O{' '}
+                  <strong className="text-white">Scroll do Mouse</strong> alterna apenas entre seus canos
+                  (Primária e Secundária). Pressione{' '}
+                  <strong className="text-amber-200">{formatKeyCodeLabel(hud.settings.meleeKey)}</strong>{' '}
+                  para sacar a <strong className="text-white">Karambit</strong> (+14% velocidade). Aperte{' '}
+                  <strong className="text-white">{formatKeyCodeLabel(hud.settings.inventoryKey)}</strong>{' '}
+                  para gerenciar armas, transferir acessórios ou{' '}
+                  <strong className="text-red-300">desequipar e dropar</strong> bocais/suportes.
                 </p>
                 <p>
-                  <strong className="text-amber-300">Dois Modos:</strong> No{' '}
-                  <strong className="text-amber-200">Modo Tempo</strong>, destrua os 15 alvos no
-                  menor tempo abrindo baús únicos e recolhendo dardos (30% nos alvos, sem craft). No{' '}
-                  <strong className="text-emerald-300">Modo Livre</strong>, treine sem limite no
-                  pátio de tijolos vermelhos com alvos que reaparecem, balões móveis com caretas,
-                  craft nos caixotes e baús que reaparecem.
+                  <strong className="text-amber-300">Craft na Mesa de Bar &amp; Itens:</strong> Colete{' '}
+                  <strong className="text-white">Folhas A4</strong> e{' '}
+                  <strong className="text-white">Tesouras (Nv. 1–3)</strong> pelo mapa e interaja com{' '}
+                  <strong className="text-white">{formatKeyCodeLabel(hud.settings.interactKey)}</strong>{' '}
+                  em qualquer <strong className="text-amber-200">Mesa de Bar</strong> para cortar folhas em
+                  4 tiras e enrolar dardos. Dardos atravessam até{' '}
+                  <strong className="text-cyan-200">2 balões</strong> (ou 1 balão + 1 alvo)!
+                </p>
+                <p>
+                  <strong className="text-amber-300">Inimigos, Furtividade &amp; Radar:</strong> Na{' '}
+                  <strong className="text-red-300">Invasão Robótica</strong>, os robôs ouvem seus ruídos
+                  (agachado 1m, tiro 3m, craft 4m, andar 5m, pular 6m, corrida 8m e estouro de balão a 15m).
+                  A borda do radar indica seu status:{' '}
+                  <strong className="text-cyan-300">Azul (Oculto)</strong>,{' '}
+                  <strong className="text-yellow-300">Amarelo (Percebendo)</strong> e{' '}
+                  <strong className="text-red-400">Vermelho (Localizado)</strong>.
+                </p>
+                <p>
+                  <strong className="text-amber-300">Modos, Configurações &amp; Acessibilidade:</strong> Jogue{' '}
+                  <strong className="text-amber-200">Modo Tempo</strong>,{' '}
+                  <strong className="text-emerald-300">Modo Livre</strong>,{' '}
+                  <strong className="text-cyan-300">Estande de Tiro</strong> ou{' '}
+                  <strong className="text-red-300">Invasão Robótica</strong>. Pressione{' '}
+                  <strong className="text-white">ESC</strong> para ajustar sensibilidade de Mira/Sniper,
+                  perfil de som (<strong className="text-cyan-200">Real</strong> ou{' '}
+                  <strong className="text-cyan-200">Digital Suave</strong>),{' '}
+                  <strong className="text-emerald-300">Recarga Automática</strong> e{' '}
+                  <strong className="text-white">Ponto Central Fixo</strong>.
                 </p>
               </div>
 

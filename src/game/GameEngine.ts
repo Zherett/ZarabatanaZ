@@ -225,6 +225,9 @@ function loadSavedSettings(): GameSettings {
         typeof parsed.sniperAdsSensitivity === 'number'
           ? THREE.MathUtils.clamp(parsed.sniperAdsSensitivity, 0.15, 1.5)
           : DEFAULT_GAME_SETTINGS.sniperAdsSensitivity,
+      soundProfile: parsed.soundProfile === 'digital' ? 'digital' : 'real',
+      autoReload: typeof parsed.autoReload === 'boolean' ? parsed.autoReload : false,
+      centerDot: typeof parsed.centerDot === 'boolean' ? parsed.centerDot : false,
       showTelemetry: typeof parsed.showTelemetry === 'boolean' ? parsed.showTelemetry : false,
       autoLootPaper: typeof parsed.autoLootPaper === 'boolean' ? parsed.autoLootPaper : true,
       autoLootAttachments:
@@ -233,6 +236,7 @@ function loadSavedSettings(): GameSettings {
       interactKey: typeof parsed.interactKey === 'string' && parsed.interactKey ? parsed.interactKey : 'KeyE',
       inventoryKey: typeof parsed.inventoryKey === 'string' && parsed.inventoryKey ? parsed.inventoryKey : 'KeyI',
       inspectKey: typeof parsed.inspectKey === 'string' && parsed.inspectKey ? parsed.inspectKey : 'KeyJ',
+      meleeKey: typeof parsed.meleeKey === 'string' && parsed.meleeKey ? parsed.meleeKey : 'KeyV',
       nextWeaponBind:
         typeof parsed.nextWeaponBind === 'string' && parsed.nextWeaponBind
           ? parsed.nextWeaponBind
@@ -379,6 +383,8 @@ interface FlyingDart {
   trailTimer: number;
   bounced: boolean;
   isSniper: boolean;
+  pierceRemaining: number;
+  hitBalloonIds: Set<number>;
 }
 
 interface EnemyDart {
@@ -406,7 +412,15 @@ interface ActiveRobot {
   moveSpeed: number;
   visionRange: number;
   proximityRange: number;
-  state: 'patrol' | 'chase';
+  state: 'patrol' | 'investigate' | 'chase';
+  awareness: number; // 0..1 stealth detection progress
+  investigateX: number;
+  investigateZ: number;
+  investigateTimer: number;
+  speedBoostTimer: number; // 4s burst when hearing a balloon pop
+  recentPlayerTimer: number; // remembers spotting/bumping player nearby so distant balloon is ignored
+  spottedReactionTimer: number; // 0.8s tanks, 0.6s spider, 0.4s boss before firing 1st shot
+  hadVisualLastFrame: boolean;
   waypoints: Array<{ x: number; z: number }>;
   repathTimer: number;
   stuckTimer: number;
@@ -629,6 +643,7 @@ export class GameEngine {
   private gpNavRepeatTimer = 0;
 
   // Player preferences & chest-exclusive temporary boosts
+  private stealthNoiseThrottle = 0;
   private settings: GameSettings = loadSavedSettings();
   private boostTimers: Record<BoostKind, number> = {
     stamina: 0,
@@ -862,11 +877,29 @@ export class GameEngine {
     this.scene.add(this.worldDynamicGroup);
     this.scene.add(this.remotePlayersGroup);
 
-    // Foreground wooden crate diorama shown exclusively in the Main Menu scene
-    this.menuDioramaGroup = createMenuCrateDiorama(this.textures.crateMap, this.weaponMats);
+    // Foreground Bar Table diorama + Spider Robot & Boss Tank peeking from maze wall (Main Menu Wallpaper)
+    this.menuDioramaGroup = new THREE.Group();
     const menuSpawn = cellToWorld(PLAYER_SPAWN.col, PLAYER_SPAWN.row);
-    this.menuDioramaGroup.position.set(menuSpawn.x + 1.18, 0, menuSpawn.z - 0.86);
-    this.menuDioramaGroup.rotation.y = 0.44;
+
+    const barTableDiorama = createMenuCrateDiorama(this.textures.crateMap, this.weaponMats);
+    barTableDiorama.position.set(menuSpawn.x + 1.12, 0, menuSpawn.z - 0.92);
+    barTableDiorama.rotation.y = 0.44;
+    this.menuDioramaGroup.add(barTableDiorama);
+
+    // Spider Robot closer in the foreground corridor
+    const menuSpider = createCardboardRobotModel('spider', this.textures);
+    menuSpider.group.position.set(menuSpawn.x + 0.45, 0, menuSpawn.z - 2.65);
+    menuSpider.group.rotation.y = -0.35;
+    menuSpider.headPivot.rotation.y = 0.25;
+    this.menuDioramaGroup.add(menuSpider.group);
+
+    // Boss Tank Robot peeking menacingly from behind a maze wall corner further back
+    const menuBoss = createCardboardRobotModel('boss', this.textures);
+    menuBoss.group.position.set(menuSpawn.x - 1.35, 0, menuSpawn.z - 4.9);
+    menuBoss.group.rotation.y = 0.52;
+    menuBoss.headPivot.rotation.y = 0.18;
+    this.menuDioramaGroup.add(menuBoss.group);
+
     this.scene.add(this.menuDioramaGroup);
 
     // Setup first-person weapon rig + sculpted hands + animated reload dart + 3D crafting rig
@@ -878,6 +911,7 @@ export class GameEngine {
     this.reloadDartMesh.visible = false;
     this.weaponPivot.add(this.reloadDartMesh);
 
+    this.sound.setSoundProfile(this.settings.soundProfile);
     this.craftingRig = new CraftingBenchRig(this.weaponMats);
     this.camera.add(this.craftingRig.group);
 
@@ -2504,6 +2538,47 @@ export class GameEngine {
     this.emitHud();
   }
 
+  /** Unequips a Bocal or Ammo Holder from the chosen weapon slot and drops it in front of the player */
+  public unequipAttachment(slotIndex: 0 | 1, kind: AttachmentKind) {
+    const weapon = this.weaponSlots[slotIndex];
+    if (!weapon) return;
+
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+    const dropX = this.playerPos.x + fwdX * 1.15;
+    const dropZ = this.playerPos.z + fwdZ * 1.15;
+
+    if (kind === 'mouthpiece') {
+      if (weapon.mouthpieceLevel === 0) return;
+      const lvl = weapon.mouthpieceLevel;
+      weapon.mouthpieceLevel = 0;
+      this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
+        mouthpieceLevel: lvl,
+        popFromX: this.playerPos.x,
+        popFromZ: this.playerPos.z,
+        label: MOUTHPIECE_SPECS[lvl].name,
+      });
+      this.sound.playAimShift();
+    } else if (kind === 'ammoHolder') {
+      if (weapon.ammoHolder === 'none') return;
+      const oldKind = weapon.ammoHolder;
+      const oldDarts = weapon.holderDarts;
+      weapon.ammoHolder = 'none';
+      weapon.holderDarts = 0;
+      const spec = AMMO_HOLDER_SPECS[oldKind];
+      this.spawnDynamicPickup(oldKind, dropX, dropZ, {
+        holderDarts: oldDarts,
+        popFromX: this.playerPos.x,
+        popFromZ: this.playerPos.z,
+        label: `${spec.name} (${oldDarts}/${spec.capacity})`,
+      });
+      this.sound.playAimShift();
+    }
+
+    this.rebuildEquippedWeaponMesh();
+    this.emitHud();
+  }
+
   /** Switches active weapon between Slot 1 (Karambit Melee), Slot 2 (Primary Blowgun), and Slot 3 (Secondary Blowgun) */
   public selectSlot(slot: ActiveSlotNumber) {
     if (slot === this.activeSlot && this.pendingSwapSlot === null) return;
@@ -2608,10 +2683,24 @@ export class GameEngine {
   }
 
   private cycleWeaponSlot(dir: 1 | -1) {
-    const order: ActiveSlotNumber[] = this.weaponSlots[1] ? [1, 2, 3] : [1, 2];
+    // Scroll / swap cycles ONLY between equipped blowguns (Slot 2 & Slot 3) — NEVER Karambit!
+    const order: ActiveSlotNumber[] = this.weaponSlots[1] ? [2, 3] : [2];
+    if (this.activeSlot === 1) {
+      this.selectSlot(this.activeSlotIndex === 1 && this.weaponSlots[1] ? 3 : 2);
+      return;
+    }
+    if (order.length <= 1) return;
     const idx = order.indexOf(this.activeSlot);
     const next = order[(idx + dir + order.length) % order.length];
     this.selectSlot(next);
+  }
+
+  private toggleMeleeSlot() {
+    if (this.activeSlot === 1) {
+      this.selectSlot(this.activeSlotIndex === 1 && this.weaponSlots[1] ? 3 : 2);
+    } else {
+      this.selectSlot(1);
+    }
   }
 
   private tryStartInspect() {
@@ -2679,6 +2768,8 @@ export class GameEngine {
             trailTimer: 0,
             bounced: false,
             isSniper: false,
+            pierceRemaining: 1,
+            hitBalloonIds: new Set<number>(),
           };
           this.handleBalloonPop(b, fakeDart);
           return;
@@ -2866,6 +2957,7 @@ export class GameEngine {
         ? { ...this.settings.gamepadBindings, ...partial.gamepadBindings }
         : this.settings.gamepadBindings,
     };
+    this.sound.setSoundProfile(this.settings.soundProfile);
     if (this.settings.sprintMode === 'hold') {
       this.sprintToggledOn = false;
     }
@@ -2976,6 +3068,7 @@ export class GameEngine {
         this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 6.0, 'player');
       }
     } else if (e.code === 'KeyC' && !e.repeat) {
       if (!this.isGrounded) {
@@ -2995,6 +3088,8 @@ export class GameEngine {
       }
     } else if (e.code === this.settings.inspectKey && !e.repeat) {
       this.tryStartInspect();
+    } else if (e.code === this.settings.meleeKey && !e.repeat) {
+      this.toggleMeleeSlot();
     } else if (e.code === 'KeyM' && !e.repeat) {
       e.preventDefault();
       this.mapOpen = !this.mapOpen;
@@ -3438,6 +3533,7 @@ export class GameEngine {
     );
 
     this.sound.playBlow(spec.hasScope, spec.isDoubleBarrel || spec.isFiveBarrel);
+    this.emitNoise(this.playerPos.x, this.playerPos.z, 3.0, 'player');
     this.triggerGamepadRumble(spec.hasScope ? 140 : 75, spec.hasScope ? 0.5 : 0.25, spec.hasScope ? 0.45 : 0.15);
 
     this.camera.updateMatrixWorld(true);
@@ -3521,6 +3617,8 @@ export class GameEngine {
       trailTimer: 0,
       bounced: false,
       isSniper: spec.hasScope,
+      pierceRemaining: 2,
+      hitBalloonIds: new Set<number>(),
     });
 
     if (this.multiplayerMode !== null) {
@@ -4556,6 +4654,7 @@ export class GameEngine {
         this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 6.0, 'player');
       }
       if (justPressed('slide')) {
         if (!this.isGrounded) {
@@ -4577,6 +4676,9 @@ export class GameEngine {
       }
       if (justPressed('swapWeapon')) {
         this.cycleWeaponSlot(1);
+      }
+      if (justPressed('melee')) {
+        this.toggleMeleeSlot();
       }
       if (justPressed('reload') && this.activeSlot !== 1) {
         if (this.posture === 'inspecting') {
@@ -5776,6 +5878,18 @@ export class GameEngine {
       this.posture = wantAim ? 'aiming' : 'idle';
     }
 
+    // Accessibility: Auto-Reload when chamber is empty and ammo is available
+    if (
+      this.settings.autoReload &&
+      this.phase === 'playing' &&
+      this.posture === 'idle' &&
+      this.weaponSwapTimer <= 0 &&
+      active.loadedDarts === 0 &&
+      this.getActiveAvailableReloadDarts() > 0
+    ) {
+      this.tryStartReload();
+    }
+
     const combatBoostAdsMult = this.hasBoost('combat') ? 1.35 : 1.0;
     // Reduced aim-down-sights speed while sliding (-55%)
     const slideAimMult = this.isSliding ? 0.45 : 1.0;
@@ -6795,27 +6909,31 @@ export class GameEngine {
       }
 
       // 1b. Check swept hit against roaming goofy-face balloons (Modo Livre) BEFORE wallHitT
-      let hitBalloon: RoamingBalloon | null = null;
-      let bestBalloonT = wallHitT;
+      //     Darts PIERCE through balloons (up to 2 balloons, or 1 balloon + 1 solid target/robot!)
       if (!dart.bounced && this.balloons.length > 0 && segLen > 1e-4) {
         const segLenSq = segLen * segLen;
+        let dartExhausted = false;
         for (const b of this.balloons) {
-          if (b.state !== 'alive') continue;
+          if (b.state !== 'alive' || dart.hitBalloonIds.has(b.id)) continue;
           const toCenter = _v3.subVectors(b.group.position, prevPos);
           const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
-          if (proj > bestBalloonT + 0.04) continue;
+          if (proj > wallHitT + 0.04) continue;
           const closest = prevPos.clone().addScaledVector(segVec, proj);
           if (closest.distanceTo(b.group.position) <= b.radius + 0.095) {
-            bestBalloonT = proj;
-            hitBalloon = b;
+            dart.hitBalloonIds.add(b.id);
+            dart.pierceRemaining -= 1;
+            const keepFlying = dart.pierceRemaining > 0;
+            this.handleBalloonPop(b, dart, keepFlying);
+            if (keepFlying) {
+              dart.vel.multiplyScalar(0.9);
+            } else {
+              this.flyingDarts.splice(i, 1);
+              dartExhausted = true;
+              break;
+            }
           }
         }
-      }
-
-      if (hitBalloon) {
-        this.handleBalloonPop(hitBalloon, dart);
-        this.flyingDarts.splice(i, 1);
-        continue;
+        if (dartExhausted) continue;
       }
 
       // 1c. Check swept hit against patrolling flying drones BEFORE wallHitT
@@ -6925,6 +7043,20 @@ export class GameEngine {
           }
         }
 
+        // Near-miss shot detection: if a dart zips within 2.2m of a robot without hitting it, robot investigates origin!
+        if (!hitRobot) {
+          for (const r of this.robots) {
+            const centerY = r.y + r.model.bodyHeight * 0.6;
+            _v3.set(r.x - prevPos.x, centerY - prevPos.y, r.z - prevPos.z);
+            const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+            if (proj > wallHitT) continue;
+            const closest = prevPos.clone().addScaledVector(segVec, proj);
+            if (Math.hypot(closest.x - r.x, closest.z - r.z) <= 2.2 && Math.abs(closest.y - centerY) <= 1.8) {
+              this.alertRobotToNoise(r, dart.originPos.x, dart.originPos.z, 'near_miss');
+            }
+          }
+        }
+
         if (hitRobot && hitRobotPoint) {
           if (hitRobotHeadTarget) {
             this.handleRobotTargetHit(hitRobot, dart, hitRobotPoint);
@@ -6989,7 +7121,7 @@ export class GameEngine {
     }
   }
 
-  private handleBalloonPop(balloon: RoamingBalloon, dart: FlyingDart) {
+  private handleBalloonPop(balloon: RoamingBalloon, dart: FlyingDart, keepDartFlying = false) {
     this.shotsHit += 1;
     this.targetsDestroyedCount += 1;
     const shotDist = dart.originPos.distanceTo(balloon.group.position);
@@ -7006,10 +7138,15 @@ export class GameEngine {
     this.triggerGamepadRumble(120, 0.4, 0.35);
     this.spawnImpactBurst(balloon.group.position, true, balloon.colorHex);
 
-    this.worldDynamicGroup.remove(dart.mesh);
+    if (!keepDartFlying) {
+      this.worldDynamicGroup.remove(dart.mesh);
+    }
     balloon.state = 'popped';
     balloon.group.visible = false;
     balloon.respawnTimer = BALLOON_RESPAWN_SECONDS;
+
+    // Notify robots within 15m of the balloon pop (+4s speed boost & investigation unless player was spotted closer!)
+    this.emitNoise(balloon.x, balloon.z, 15.0, 'balloon');
 
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
@@ -7458,9 +7595,9 @@ export class GameEngine {
           const dist = Math.hypot(this.playerPos.x - c.x, this.playerPos.z - c.z);
           if (dist <= 2.45) {
             if (this.paperSheets > 0 || this.paperStrips > 0) {
-              prompt = `[${keyLbl}] Usar Caixote — Bancada de Dardos (${this.paperSheets} folha${this.paperSheets === 1 ? '' : 's'}, ${this.paperStrips} tira${this.paperStrips === 1 ? '' : 's'})`;
+              prompt = `[${keyLbl}] Usar Mesa de Bar — Bancada de Dardos (${this.paperSheets} folha${this.paperSheets === 1 ? '' : 's'}, ${this.paperStrips} tira${this.paperStrips === 1 ? '' : 's'})`;
             } else {
-              prompt = `[${keyLbl}] Usar Caixote — Bancada de Dardos (Procure folhas pelo chão)`;
+              prompt = `[${keyLbl}] Usar Mesa de Bar — Bancada de Dardos`;
             }
             promptTone = 'crate';
             break;
@@ -8074,6 +8211,14 @@ export class GameEngine {
       visionRange: isBoss ? 15.0 : isSpider ? 11.0 : 10.0,
       proximityRange: 5.0,
       state: 'patrol',
+      awareness: 0,
+      investigateX: spawn.x,
+      investigateZ: spawn.z,
+      investigateTimer: 0,
+      speedBoostTimer: 0,
+      recentPlayerTimer: 0,
+      spottedReactionTimer: isBoss ? 0.4 : isSpider ? 0.6 : 0.8,
+      hadVisualLastFrame: false,
       waypoints,
       repathTimer: 0.6,
       stuckTimer: 0,
@@ -8104,9 +8249,86 @@ export class GameEngine {
     this.emitHud();
   }
 
-  /** Updates dynamic wave/boss spawn timers & AI movement, vision, ±45° head aim, and firing for all robots */
+  /** Emits an acoustic event to all active robots within `radius` meters */
+  private emitNoise(x: number, z: number, radius: number, kind: 'player' | 'balloon' | 'near_miss') {
+    if (this.robots.length === 0) return;
+    for (const r of this.robots) {
+      const dist = Math.hypot(x - r.x, z - r.z);
+      if (dist <= radius) {
+        this.alertRobotToNoise(r, x, z, kind);
+      }
+    }
+  }
+
+  /** Evaluates how an individual robot reacts to a sound event (with balloon-vs-nearby-player priority!) */
+  private alertRobotToNoise(
+    r: ActiveRobot,
+    srcX: number,
+    srcZ: number,
+    kind: 'player' | 'balloon' | 'near_miss',
+  ) {
+    const distToNoise = Math.hypot(srcX - r.x, srcZ - r.z);
+    if (kind === 'balloon') {
+      // Momentary 4-second speed boost when hearing a balloon pop within 15m!
+      r.speedBoostTimer = Math.max(r.speedBoostTimer, 4.0);
+      // Priority check: if robot recently spotted/bumped the player closer than the distant balloon, ignore the balloon and patrol near the player!
+      const distToLastPlayer = Math.hypot(r.lastSeenX - r.x, r.lastSeenZ - r.z);
+      if (r.recentPlayerTimer > 0 && distToLastPlayer + 2.0 < distToNoise) {
+        if (r.state === 'patrol') {
+          r.state = 'investigate';
+          r.investigateX = r.lastSeenX;
+          r.investigateZ = r.lastSeenZ;
+          r.investigateTimer = 5.5;
+          r.repathTimer = 0;
+        }
+        return;
+      }
+    }
+
+    if (r.state === 'chase') {
+      // Already actively engaging the player; near-miss/player noise refreshes last known position
+      if (kind !== 'balloon') {
+        r.lastSeenX = srcX;
+        r.lastSeenZ = srcZ;
+        r.lostSightTimer = 0;
+      }
+      return;
+    }
+
+    r.state = 'investigate';
+    r.investigateX = srcX;
+    r.investigateZ = srcZ;
+    r.investigateTimer = kind === 'balloon' ? 6.0 : 5.5;
+    r.repathTimer = 0;
+    // Raise yellow perception bar proportionally to closeness of the sound
+    const noiseAwareness = kind === 'near_miss' ? 0.65 : kind === 'balloon' ? 0.45 : Math.max(0.32, 0.72 - distToNoise * 0.05);
+    r.awareness = Math.min(0.95, Math.max(r.awareness, noiseAwareness));
+  }
+
+  /** Updates dynamic wave/boss spawn timers & AI movement, vision, stealth perception, ±45° head aim, and firing for all robots */
   private updateRobots(dt: number) {
     if (this.gameMode !== 'robot_invasion') return;
+
+    // Emit periodic player movement / crafting acoustic ripples (crouch 1m, craft 4m, walk 5m, slide 7m, sprint 8m)
+    this.stealthNoiseThrottle -= dt;
+    if (this.stealthNoiseThrottle <= 0) {
+      this.stealthNoiseThrottle = 0.25;
+      if (this.phase === 'crafting' && this.craftingStage !== 'idle') {
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 4.0, 'player');
+      } else if (this.phase === 'playing') {
+        const horizSpeed = Math.hypot(this.lastHorizVelX, this.lastHorizVelZ);
+        if (horizSpeed > 0.45 && this.isGrounded) {
+          const radius = this.isSliding
+            ? 7.0
+            : this.isSprinting
+              ? 8.0
+              : this.isCrouching
+                ? 1.0
+                : 5.0;
+          this.emitNoise(this.playerPos.x, this.playerPos.z, radius, 'player');
+        }
+      }
+    }
 
     // 1. Dynamic Spawn & Boss Countdown Logic
     const commonRemainingToSpawn = Math.max(0, 9 - this.robotsSpawnedCommon);
@@ -8204,18 +8426,85 @@ export class GameEngine {
         }
       }
 
+      if (r.speedBoostTimer > 0) r.speedBoostTimer = Math.max(0, r.speedBoostTimer - dt);
+      if (r.recentPlayerTimer > 0) r.recentPlayerTimer = Math.max(0, r.recentPlayerTimer - dt);
+
+      const reactionBase = r.variant === 'boss' ? 0.4 : r.variant === 'spider' ? 0.6 : 0.8;
+
       if (canSeePlayer) {
-        r.state = 'chase';
         r.lastSeenX = this.playerPos.x;
         r.lastSeenZ = this.playerPos.z;
         r.lostSightTimer = 0;
-      } else if (r.state === 'chase') {
-        r.lostSightTimer += dt;
-        if (r.lostSightTimer > 3.2) {
-          r.state = 'patrol';
-          const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
-          r.patrolTargetX = nextP.x;
-          r.patrolTargetZ = nextP.z;
+        r.recentPlayerTimer = 8.0;
+
+        if (!r.hadVisualLastFrame && r.state !== 'chase') {
+          r.spottedReactionTimer = reactionBase;
+        }
+        r.hadVisualLastFrame = true;
+
+        // Fill stealth detection progress based on distance (faster up close, smooth ramp at mid/far range)
+        const fillRate = distToPlayer <= 5.5 ? 2.4 : distToPlayer <= 9.5 ? 1.35 : 0.95;
+        r.awareness = Math.min(1, r.awareness + fillRate * dt);
+        if (r.awareness >= 1) {
+          if (r.state !== 'chase') {
+            r.state = 'chase';
+            r.spottedReactionTimer = reactionBase;
+            // Short 6m chain alert to nearby allies when locating the player
+            for (const ally of this.robots) {
+              if (ally.id === r.id || ally.state === 'chase') continue;
+              if (Math.hypot(ally.x - r.x, ally.z - r.z) <= 6.0) {
+                this.alertRobotToNoise(ally, this.playerPos.x, this.playerPos.z, 'near_miss');
+              }
+            }
+          }
+        } else if (r.state === 'patrol') {
+          r.state = 'investigate';
+          r.investigateX = this.playerPos.x;
+          r.investigateZ = this.playerPos.z;
+          r.investigateTimer = 5.0;
+        }
+      } else {
+        r.hadVisualLastFrame = false;
+        if (r.state === 'chase') {
+          r.lostSightTimer += dt;
+          // Move to last seen location; after losing sight for 2.6s switch to investigating the area around lastSeen
+          if (r.lostSightTimer > 2.6) {
+            r.state = 'investigate';
+            r.investigateX = r.lastSeenX;
+            r.investigateZ = r.lastSeenZ;
+            r.investigateTimer = 5.5;
+            r.awareness = 0.72;
+            r.repathTimer = 0;
+          }
+        } else if (r.state === 'investigate') {
+          r.investigateTimer -= dt;
+          r.awareness = Math.max(0.2, r.awareness - 0.14 * dt);
+          if (r.investigateTimer <= 0) {
+            r.state = 'patrol';
+            const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
+            r.patrolTargetX = nextP.x;
+            r.patrolTargetZ = nextP.z;
+            r.repathTimer = 0;
+          }
+        } else {
+          r.awareness = Math.max(0, r.awareness - 0.35 * dt);
+        }
+      }
+
+      // Update subtle head status LED (red = detected/chase, yellow = investigating/perceiving, off = patrol)
+      if (r.model.alertLedMat) {
+        if (r.state === 'chase') {
+          r.model.alertLedMat.color.setHex(0xef4444);
+          r.model.alertLedMat.emissive.setHex(0xdc2626);
+          r.model.alertLedMat.emissiveIntensity = 1.1;
+        } else if (r.state === 'investigate' || r.awareness > 0.08) {
+          r.model.alertLedMat.color.setHex(0xfacc15);
+          r.model.alertLedMat.emissive.setHex(0xeab308);
+          r.model.alertLedMat.emissiveIntensity = 0.85;
+        } else {
+          r.model.alertLedMat.color.setHex(0x38bdf8);
+          r.model.alertLedMat.emissive.setHex(0x000000);
+          r.model.alertLedMat.emissiveIntensity = 0;
         }
       }
 
@@ -8230,6 +8519,15 @@ export class GameEngine {
         } else if (r.repathTimer <= 0 || r.waypoints.length === 0) {
           r.waypoints = this.computeRobotWaypoints(r.x, r.z, r.lastSeenX, r.lastSeenZ, grid, isSpider);
           r.repathTimer = 0.55;
+        }
+      } else if (r.state === 'investigate') {
+        const distToInv = Math.hypot(r.investigateX - r.x, r.investigateZ - r.z);
+        if (distToInv < 1.15) {
+          // Arrived at noise/last-seen spot: patrol/scan nearby before resuming normal patrol
+          shouldDrive = false;
+        } else if (r.repathTimer <= 0 || r.waypoints.length === 0) {
+          r.waypoints = this.computeRobotWaypoints(r.x, r.z, r.investigateX, r.investigateZ, grid, isSpider);
+          r.repathTimer = 0.7;
         }
       } else {
         if (r.waypoints.length === 0) {
@@ -8253,20 +8551,23 @@ export class GameEngine {
         r.waypoints[0] ??
         (r.state === 'chase'
           ? { x: r.lastSeenX, z: r.lastSeenZ }
-          : { x: r.patrolTargetX, z: r.patrolTargetZ });
+          : r.state === 'investigate'
+            ? { x: r.investigateX, z: r.investigateZ }
+            : { x: r.patrolTargetX, z: r.patrolTargetZ });
 
       const desiredBodyYaw = Math.atan2(activeWp.x - r.x, activeWp.z - r.z);
       let bodyDiff = desiredBodyYaw - r.bodyYaw;
       while (bodyDiff > Math.PI) bodyDiff -= Math.PI * 2;
       while (bodyDiff < -Math.PI) bodyDiff += Math.PI * 2;
-      const maxTurn = (r.state === 'chase' ? 2.6 : 2.1) * dt;
+      const maxTurn = (r.state === 'chase' ? 2.8 : r.state === 'investigate' ? 2.4 : 2.1) * dt;
       r.bodyYaw += THREE.MathUtils.clamp(bodyDiff, -maxTurn, maxTurn);
 
-      // Drive smoothly along corridor (pause forward push if turning sharply around a 90° corner!)
+      // Drive smoothly along corridor (+35% temporary speed boost for 4s when hearing a balloon pop!)
       let actualMoved = 0;
       if (shouldDrive) {
         const turnSlowdown = Math.max(0.2, 1 - Math.abs(bodyDiff) / (Math.PI * 0.75));
-        const step = r.moveSpeed * turnSlowdown * dt;
+        const speedMult = r.speedBoostTimer > 0 ? 1.35 : 1.0;
+        const step = r.moveSpeed * speedMult * turnSlowdown * dt;
         const nx = r.x + Math.sin(r.bodyYaw) * step;
         const nz = r.z + Math.cos(r.bodyYaw) * step;
         const colRad = isSpider ? 0.52 : 0.62;
@@ -8374,14 +8675,18 @@ export class GameEngine {
         if (r.shotCooldown > 0) {
           r.shotCooldown = Math.max(0, r.shotCooldown - dt);
         }
-        if (canSeePlayer && r.shotCooldown <= 0 && r.shotsInClip > 0 && Math.abs(diffFromHead) < 0.36) {
-          this.fireRobotDart(r, playerEyeY);
-          r.shotsInClip -= 1;
-          if (r.shotsInClip <= 0) {
-            r.reloadTimer = r.reloadDuration;
-          } else {
-            // 5-barrel & Boss fluctuate smoothly in the shorter part of the 0.45s..0.75s window!
-            r.shotCooldown = 0.45 + Math.random() * 0.14;
+        if (canSeePlayer && r.state === 'chase') {
+          if (r.spottedReactionTimer > 0) {
+            r.spottedReactionTimer = Math.max(0, r.spottedReactionTimer - dt);
+          } else if (r.shotCooldown <= 0 && r.shotsInClip > 0 && Math.abs(diffFromHead) < 0.36) {
+            this.fireRobotDart(r, playerEyeY);
+            r.shotsInClip -= 1;
+            if (r.shotsInClip <= 0) {
+              r.reloadTimer = r.reloadDuration;
+            } else {
+              // 5-barrel & Boss fluctuate smoothly in the shorter part of the 0.45s..0.75s window!
+              r.shotCooldown = 0.45 + Math.random() * 0.14;
+            }
           }
         }
       }
@@ -8509,11 +8814,15 @@ export class GameEngine {
     r.hitsRemaining -= 1;
     r.hitFlashTimer = 0.22;
 
-    // Alert robot immediately if shot from afar!
+    // Robot knows exact direction of incoming hit: turns immediately toward origin and advances!
     r.state = 'chase';
-    r.lastSeenX = this.playerPos.x;
-    r.lastSeenZ = this.playerPos.z;
+    r.awareness = 1.0;
+    r.lastSeenX = dart.originPos.x;
+    r.lastSeenZ = dart.originPos.z;
     r.lostSightTimer = 0;
+    r.recentPlayerTimer = 10.0;
+    r.repathTimer = 0;
+    r.bodyYaw = Math.atan2(dart.originPos.x - r.x, dart.originPos.z - r.z);
 
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.22;
@@ -9205,6 +9514,18 @@ export class GameEngine {
       }
     }
 
+    let maxAwareness = 0;
+    let anyDetected = false;
+    for (const r of this.robots) {
+      if (r.awareness > maxAwareness) maxAwareness = r.awareness;
+      if (r.state === 'chase') anyDetected = true;
+    }
+    const stealthState: 'hidden' | 'suspicious' | 'detected' = anyDetected
+      ? 'detected'
+      : maxAwareness > 0.05
+        ? 'suspicious'
+        : 'hidden';
+
     const snapshot: RadarSnapshot = {
       playerX: this.playerPos.x,
       playerZ: this.playerPos.z,
@@ -9220,6 +9541,8 @@ export class GameEngine {
             : this.gameMode === 'free_play'
               ? 'PÁTIO DE TIJOLOS · LIVRE'
               : 'LABIRINTO · MODO TEMPO',
+      stealthState,
+      stealthLevel: anyDetected ? 1 : maxAwareness,
     };
     if (this.radarDrawCallback) {
       this.radarDrawCallback(snapshot);

@@ -8,6 +8,7 @@ export interface RobotModelInstance {
   headPivot: THREE.Group;
   targetMesh: THREE.Mesh;
   targetMat: THREE.MeshStandardMaterial;
+  alertLedMat?: THREE.MeshStandardMaterial;
   wheelMeshes: THREE.Mesh[];
   legPivots?: THREE.Group[];
   muzzleLocalPos: THREE.Vector3; // Local to headPivot (+Z forward)
@@ -424,6 +425,20 @@ export function createCardboardRobotModel(
   headPivot.add(frontTarget, backTarget);
   disposables.push(stemGeo, rimGeo, faceGeo);
 
+  // Subtle stealth/alert status LED bulb on the upper front head bezel (dim = patrol, yellow = investigate, red = detected)
+  const alertLedMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const alertLedGeo = new THREE.SphereGeometry(0.048, 12, 10);
+  const alertLed = new THREE.Mesh(alertLedGeo, alertLedMat);
+  alertLed.position.set(0, targetCenterY + targetRadius + 0.055, 0.02);
+  headPivot.add(alertLed);
+  disposables.push(alertLedMat, alertLedGeo);
+
   if (scale !== 1.0) {
     group.scale.setScalar(scale);
   }
@@ -433,6 +448,7 @@ export function createCardboardRobotModel(
     headPivot,
     targetMesh: frontTarget,
     targetMat,
+    alertLedMat,
     wheelMeshes,
     muzzleLocalPos: new THREE.Vector3(0, barrelOriginY, barrelStartZ + barrelLen + 0.05),
     targetLocalCenter: new THREE.Vector3(0, targetCenterY, 0),
@@ -645,11 +661,25 @@ function createCardboardSpiderModel(textures: ProceduralTextures): RobotModelIns
     }
   }
 
+  const spiderLedMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const spiderLedGeo = new THREE.SphereGeometry(0.036, 10, 8);
+  const spiderLed = new THREE.Mesh(spiderLedGeo, spiderLedMat);
+  spiderLed.position.set(0, targetCenterY + targetRadius + 0.042, 0.0);
+  headPivot.add(spiderLed);
+  disposables.push(spiderLedMat, spiderLedGeo);
+
   return {
     group,
     headPivot,
     targetMesh: frontTarget,
     targetMat,
+    alertLedMat: spiderLedMat,
     wheelMeshes: [],
     legPivots,
     muzzleLocalPos: new THREE.Vector3(0, 0.415, 1.12),

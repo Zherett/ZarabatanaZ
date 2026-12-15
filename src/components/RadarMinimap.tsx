@@ -235,8 +235,48 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
       ctx.fill();
       ctx.restore();
 
-      // 3. Static outer bezel + ticks (1 blit)
+      // 3. Static outer bezel + dynamic stealth perception border (Blue=Oculto, Yellow Arc=Percebendo, Red=Localizado)
       ctx.drawImage(bezel, 0, 0);
+      const st = radar.stealthState ?? 'hidden';
+      const stLvl = Math.max(0, Math.min(1, radar.stealthLevel ?? 0));
+      if (st === 'detected') {
+        ctx.save();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(HALF, HALF, HALF - 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (st === 'suspicious' && stLvl > 0.01) {
+        ctx.save();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(HALF, HALF, HALF - 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * stLvl);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (labelRef.current) {
+        if (radar.areaLabel.includes('INVASÃO')) {
+          if (st === 'detected') {
+            labelRef.current.textContent = 'LOCALIZADO';
+            labelRef.current.className =
+              'px-2.5 py-0.5 bg-[rgba(48,8,10,0.88)] border border-red-400 text-[11px] font-display font-extrabold tracking-widest text-red-300';
+          } else if (st === 'suspicious') {
+            labelRef.current.textContent = `PERCEBENDO · ${Math.round(stLvl * 100)}%`;
+            labelRef.current.className =
+              'px-2.5 py-0.5 bg-[rgba(42,32,6,0.88)] border border-yellow-400 text-[11px] font-display font-extrabold tracking-widest text-yellow-300';
+          } else {
+            labelRef.current.textContent = 'OCULTO';
+            labelRef.current.className =
+              'px-2.5 py-0.5 bg-[rgba(4,22,34,0.82)] border border-cyan-400/65 text-[11px] font-display font-extrabold tracking-widest text-cyan-200';
+          }
+        } else {
+          labelRef.current.textContent = radar.areaLabel;
+        }
+      }
     };
 
     onRegisterDraw(draw);

@@ -5,7 +5,7 @@ import { ProceduralTextures } from './textures';
 import { GameMode, MouthpieceLevel, ScissorsLevel, WeaponLevel } from './types';
 
 let cachedBarTablePromise: Promise<THREE.Object3D | null> | null = null;
-function loadBarTableTemplate(): Promise<THREE.Object3D | null> {
+export function loadBarTableTemplate(): Promise<THREE.Object3D | null> {
   if (!cachedBarTablePromise) {
     const loader = new GLTFLoader();
     const baseUrl =
