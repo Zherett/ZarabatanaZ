@@ -3179,7 +3179,23 @@ export class GameEngine {
   };
 
   private onMouseDown = (e: MouseEvent) => {
+    if (this.phase === 'inventory') {
+      const mouseCode = `Mouse${e.button}`;
+      if (e.button === 3 || e.button === 4) e.preventDefault();
+      if (e.button !== 0 && e.button !== 2 && mouseCode === this.settings.inventoryKey) {
+        e.preventDefault();
+        this.closeInventory(true);
+      }
+      return;
+    }
     if (this.phase === 'crafting') {
+      const mouseCode = `Mouse${e.button}`;
+      if (e.button === 3 || e.button === 4) e.preventDefault();
+      if (e.button !== 0 && e.button !== 2 && mouseCode === this.settings.interactKey) {
+        e.preventDefault();
+        this.exitCrafting(false);
+        return;
+      }
       if (
         e.button === 0 &&
         e.target === this.renderer.domElement &&
@@ -3209,9 +3225,31 @@ export class GameEngine {
       // Never let Mouse Back/Forward side buttons navigate away or reload the game!
       e.preventDefault();
     }
-    if (e.button !== 0 && e.button !== 2 && this.handleWeaponCycleInput(mouseCode)) {
-      e.preventDefault();
-      return;
+    if (e.button !== 0 && e.button !== 2) {
+      if (this.handleWeaponCycleInput(mouseCode)) {
+        e.preventDefault();
+        return;
+      }
+      if (mouseCode === this.settings.meleeKey) {
+        e.preventDefault();
+        this.toggleMeleeSlot();
+        return;
+      }
+      if (mouseCode === this.settings.interactKey) {
+        e.preventDefault();
+        this.tryManualCollectOrSwap();
+        return;
+      }
+      if (mouseCode === this.settings.inventoryKey) {
+        e.preventDefault();
+        this.openInventory();
+        return;
+      }
+      if (mouseCode === this.settings.inspectKey) {
+        e.preventDefault();
+        this.tryStartInspect();
+        return;
+      }
     }
 
     if (e.button === 2) {

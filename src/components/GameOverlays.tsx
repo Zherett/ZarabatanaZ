@@ -196,7 +196,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.11.1 BETA
+          ZARABATANAZ · v0.11.2 BETA
         </span>
       </div>
     </div>
@@ -1228,7 +1228,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       'Digit2',
       'Digit3',
     ]);
-    const isMouseCapable = capturingBind === 'nextWeaponBind' || capturingBind === 'prevWeaponBind';
+    const isWheelCapable = capturingBind === 'nextWeaponBind' || capturingBind === 'prevWeaponBind';
     const handleCapture = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1241,7 +1241,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       setCapturingBind(null);
     };
     const handleWheelCapture = (e: WheelEvent) => {
-      if (!isMouseCapable) return;
+      if (!isWheelCapable) return;
       e.preventDefault();
       e.stopPropagation();
       const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
@@ -1249,24 +1249,33 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       setCapturingBind(null);
     };
     const handleMouseCapture = (e: MouseEvent) => {
-      if (!isMouseCapable) return;
-      // Ignore standard left/right click so user can still click Cancel or another button; capture middle/side mouse buttons!
+      // Allow middle/side extra mouse buttons (Mouse1, Mouse3, Mouse4, etc.) on ALL remappable bindings!
       if (e.button === 0 || e.button === 2) return;
       e.preventDefault();
       e.stopPropagation();
       onUpdateSettings({ [capturingBind]: `Mouse${e.button}` });
       setCapturingBind(null);
     };
+    const preventSideMouseNav = (e: MouseEvent) => {
+      if (e.button !== 0 && e.button !== 2) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     window.addEventListener('keydown', handleCapture, true);
-    if (isMouseCapable) {
+    window.addEventListener('mousedown', handleMouseCapture, true);
+    window.addEventListener('mouseup', preventSideMouseNav, true);
+    window.addEventListener('auxclick', preventSideMouseNav, true);
+    if (isWheelCapable) {
       window.addEventListener('wheel', handleWheelCapture, { capture: true, passive: false });
-      window.addEventListener('mousedown', handleMouseCapture, true);
     }
     return () => {
       window.removeEventListener('keydown', handleCapture, true);
-      if (isMouseCapable) {
+      window.removeEventListener('mousedown', handleMouseCapture, true);
+      window.removeEventListener('mouseup', preventSideMouseNav, true);
+      window.removeEventListener('auxclick', preventSideMouseNav, true);
+      if (isWheelCapable) {
         window.removeEventListener('wheel', handleWheelCapture, true);
-        window.removeEventListener('mousedown', handleMouseCapture, true);
       }
     };
   }, [capturingBind, onUpdateSettings]);
