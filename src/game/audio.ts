@@ -1363,5 +1363,105 @@ export class SoundEngine {
       osc.stop(t0 + p.dur + 0.02);
     }
   }
+
+  /** Procedural aluminum can crack + fizzy gulp sequence (~2.5s) for Brown Capy Energy Drink */
+  public playDrinkEnergy() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Metallic tab snap + brief carbonation hiss (0.0s .. 0.35s)
+    const snapOsc = ctx.createOscillator();
+    const snapG = ctx.createGain();
+    snapOsc.type = 'triangle';
+    snapOsc.frequency.setValueAtTime(2200, now);
+    snapOsc.frequency.exponentialRampToValueAtTime(640, now + 0.045);
+    snapG.gain.setValueAtTime(0.18, now);
+    snapG.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    snapOsc.connect(snapG);
+    snapG.connect(ctx.destination);
+    snapOsc.start(now);
+    snapOsc.stop(now + 0.06);
+
+    const fizz = ctx.createBufferSource();
+    fizz.buffer = this.noiseBuffer;
+    const fizzHp = ctx.createBiquadFilter();
+    fizzHp.type = 'highpass';
+    fizzHp.frequency.setValueAtTime(3400, now + 0.03);
+    const fizzG = ctx.createGain();
+    fizzG.gain.setValueAtTime(0.001, now + 0.03);
+    fizzG.gain.linearRampToValueAtTime(0.11, now + 0.08);
+    fizzG.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    fizz.connect(fizzHp);
+    fizzHp.connect(fizzG);
+    fizzG.connect(ctx.destination);
+    fizz.start(now + 0.03);
+    fizz.stop(now + 0.38);
+
+    // 2. 4 rhythmic liquid gulps from 0.55s to 2.25s
+    const gulpTimes = [0.55, 1.02, 1.48, 1.94];
+    gulpTimes.forEach((delay, idx) => {
+      const t0 = now + delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const baseF = 165 + idx * 14;
+      osc.frequency.setValueAtTime(baseF, t0);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 1.95, t0 + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 0.78, t0 + 0.24);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.16, t0 + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.28);
+    });
+  }
+
+  /** Procedural foil crinkle + 2 crisp chocolate/peanut bites (~1.5s) for POBRICKERS */
+  public playEatChocolate() {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // 1. Brief foil crinkle (0.0s .. 0.22s)
+    const foil = ctx.createBufferSource();
+    foil.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2800, now);
+    bp.Q.value = 1.6;
+    const fg = ctx.createGain();
+    fg.gain.setValueAtTime(0.001, now);
+    fg.gain.linearRampToValueAtTime(0.09, now + 0.04);
+    fg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    foil.connect(bp);
+    bp.connect(fg);
+    fg.connect(ctx.destination);
+    foil.start(now);
+    foil.stop(now + 0.24);
+
+    // 2. Two crisp crunchy chocolate-peanut bites (0.45s and 0.98s)
+    for (const delay of [0.45, 0.98]) {
+      const t0 = now + delay;
+      const crunch = ctx.createBufferSource();
+      crunch.buffer = this.noiseBuffer;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1250, t0);
+      filt.frequency.exponentialRampToValueAtTime(620, t0 + 0.16);
+      filt.Q.value = 1.1;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.24, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.19);
+      crunch.connect(filt);
+      filt.connect(g);
+      g.connect(ctx.destination);
+      crunch.start(t0);
+      crunch.stop(t0 + 0.21);
+    }
+  }
 }
 

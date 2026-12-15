@@ -63,6 +63,20 @@ export interface MultiplayerSnapshot {
 
 export function getDefaultWsUrl(): string {
   if (typeof window === 'undefined') return 'ws://localhost:3000/ws';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const paramServer = params.get('server');
+    if (paramServer && paramServer.trim().length > 0) {
+      return normalizeWsUrl(paramServer);
+    }
+  } catch {
+    // ignore URL parse errors
+  }
+  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_MP_WS_URL;
+  if (envUrl && envUrl.trim().length > 0) {
+    return normalizeWsUrl(envUrl);
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws`;
 }

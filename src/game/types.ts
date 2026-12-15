@@ -30,7 +30,9 @@ export type WorkshopItemId =
   | 'item_boost_stamina'
   | 'item_boost_combat'
   | 'item_boost_craft'
-  | 'item_health_pack';
+  | 'item_health_pack'
+  | 'item_brown_capy'
+  | 'item_pobrickers';
 
 export type GameMode = 'time_attack' | 'free_play' | 'can_range' | 'robot_invasion';
 
@@ -425,6 +427,7 @@ export interface BagSpec {
   maxDarts: number;
   maxSheets: number;
   maxStrips: number;
+  maxConsumables: number; // Max POBRICKERS and max Brown Capy (each)
   description: string;
 }
 
@@ -436,7 +439,8 @@ export const BAG_SPECS: Record<BagLevel, BagSpec> = {
     maxDarts: 5,
     maxSheets: 5,
     maxStrips: 12,
-    description: 'Bolsos comuns: até 5 dardos, 5 folhas e 12 tiras.',
+    maxConsumables: 1,
+    description: 'Bolsos comuns: até 5 dardos, 5 folhas, 12 tiras e 1 de cada consumível.',
   },
   1: {
     level: 1,
@@ -445,7 +449,8 @@ export const BAG_SPECS: Record<BagLevel, BagSpec> = {
     maxDarts: 15,
     maxSheets: 10,
     maxStrips: 20,
-    description: 'Expande o limite para 15 dardos, 10 folhas e 20 tiras.',
+    maxConsumables: 2,
+    description: 'Expande o limite para 15 dardos, 10 folhas, 20 tiras e 2 de cada consumível.',
   },
   2: {
     level: 2,
@@ -454,7 +459,8 @@ export const BAG_SPECS: Record<BagLevel, BagSpec> = {
     maxDarts: 18,
     maxSheets: 12,
     maxStrips: 24,
-    description: 'Expande o limite para 18 dardos, 12 folhas e 24 tiras.',
+    maxConsumables: 3,
+    description: 'Expande o limite para 18 dardos, 12 folhas, 24 tiras e 3 de cada consumível.',
   },
   3: {
     level: 3,
@@ -463,7 +469,8 @@ export const BAG_SPECS: Record<BagLevel, BagSpec> = {
     maxDarts: 21,
     maxSheets: 14,
     maxStrips: 28,
-    description: 'Capacidade máxima: 21 dardos, 14 folhas e 28 tiras.',
+    maxConsumables: 3,
+    description: 'Capacidade máxima: 21 dardos, 14 folhas, 28 tiras e 3 de cada consumível.',
   },
 };
 
@@ -611,7 +618,9 @@ export type WeaponPosture =
   | 'reloading'
   | 'refilling_holder'
   | 'inspecting'
-  | 'attaching';
+  | 'attaching'
+  | 'quick_firing'
+  | 'consuming';
 
 export type ActiveSlotNumber = 1 | 2 | 3; // 1 = Karambit Melee, 2 = Primary Blowgun (slot 0), 3 = Secondary Blowgun (slot 1)
 
@@ -750,6 +759,8 @@ export interface GameSettings {
   inventoryKey: string; // KeyboardEvent.code (e.g. 'KeyI')
   inspectKey: string; // KeyboardEvent.code (e.g. 'KeyJ')
   meleeKey: string; // KeyboardEvent.code (e.g. 'KeyV')
+  chocolateKey: string; // KeyboardEvent.code (default 'Digit4')
+  energyKey: string; // KeyboardEvent.code (default 'Digit5')
   nextWeaponBind: string; // 'WheelUp' | 'WheelDown' | 'Mouse1'..'Mouse4' | KeyboardEvent.code
   prevWeaponBind: string; // 'WheelUp' | 'WheelDown' | 'Mouse1'..'Mouse4' | KeyboardEvent.code
   gamepadEnabled: boolean;
@@ -781,6 +792,8 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   inventoryKey: 'KeyI',
   inspectKey: 'KeyJ',
   meleeKey: 'KeyV',
+  chocolateKey: 'Digit4',
+  energyKey: 'Digit5',
   nextWeaponBind: 'WheelUp',
   prevWeaponBind: 'WheelDown',
   gamepadEnabled: true,
@@ -808,7 +821,7 @@ export function formatKeyCodeLabel(code: string): string {
   return code.replace(/^(Key|Digit|Arrow)/, '').toUpperCase();
 }
 
-export type BoostKind = 'stamina' | 'combat' | 'craft';
+export type BoostKind = 'stamina' | 'combat' | 'craft' | 'brown_capy' | 'pobrickers';
 
 export interface BoostSpec {
   kind: BoostKind;
@@ -843,6 +856,24 @@ export const BOOST_SPECS: Record<BoostKind, BoostSpec> = {
     durationSeconds: 120, // 2 min
     colorHex: 0xfbbf24,
     description: 'Acelera o recorte de papel em tiras e a produção de dardos na bancada de craft.',
+  },
+  brown_capy: {
+    kind: 'brown_capy',
+    name: 'BROWN CAPY · ENERGÉTICO',
+    shortName: 'BROWN CAPY',
+    durationSeconds: 120, // 2 min
+    colorHex: 0x16a34a,
+    description:
+      'Congela o gasto de estamina, aumenta a força e distância do tiro (+25%) e acelera a recarga (-30%) por 2 minutos.',
+  },
+  pobrickers: {
+    kind: 'pobrickers',
+    name: 'POBRICKERS · CHOCOLATE',
+    shortName: 'POBRICKERS',
+    durationSeconds: 120, // 2 min
+    colorHex: 0xb45309,
+    description:
+      'Recupera instantaneamente +25 de vida e regenera progressivamente +2 de vida a cada 1 segundo durante 2 minutos.',
   },
 };
 
@@ -921,6 +952,11 @@ export interface GameHudState {
   paperSheetsMax: number;
   paperStrips: number;
   paperStripsMax: number;
+  pobrickersCount: number;
+  brownCapyCount: number;
+  consumablesMax: number;
+  consumingKind: 'pobrickers' | 'brown_capy' | null;
+  consumingProgress: number; // 0..1
   craftingStage: CraftingStage;
   craftingProgress: number; // 0..1
   ammoPulseId: number;

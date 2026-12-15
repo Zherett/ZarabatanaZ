@@ -346,6 +346,24 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
       'Item vermelho que dropa nos modos com mecânica de vida (Invasão Robótica) e restaura +20 HP imediatamente.',
     highlightTag: '+20 HP INSTANTÂNEO',
   },
+  {
+    id: 'item_brown_capy',
+    badge: 'CONSUMÍVEL · 2 MIN',
+    shortLabel: 'BROWN CAPY',
+    title: BOOST_SPECS.brown_capy.name,
+    subtitle: 'BEBIDA ENERGÉTICA 355 ML · COM TAURINA',
+    description: BOOST_SPECS.brown_capy.description,
+    highlightTag: 'ESTAMINA CONGELADA · +25% FORÇA/ALCANCE · -30% RECARGA',
+  },
+  {
+    id: 'item_pobrickers',
+    badge: 'CONSUMÍVEL · 2 MIN',
+    shortLabel: 'POBRICKERS',
+    title: BOOST_SPECS.pobrickers.name,
+    subtitle: 'BARRA DE CHOCOLATE 45 G · CARAMELO E AMENDOIM',
+    description: BOOST_SPECS.pobrickers.description,
+    highlightTag: '+25 HP INSTANTÂNEO · +2 HP/S POR 2 MIN',
+  },
 ];
 
 const WEAPON_ITEMS = buildWeaponItems();

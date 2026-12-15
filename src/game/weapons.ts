@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createBrownCapyCanModel, createPobrickersBarModel } from './consumableModels';
 import { applyHandPose, buildArticulatedHand, HandPoseName } from './characterModels';
 import { loadBarTableTemplate } from './maze';
 import { createScissorsPickupMesh } from './scissorsModels';
@@ -2049,7 +2050,9 @@ export type PickupVisualKind =
   | 'paper_strip'
   | 'boost_stamina'
   | 'boost_combat'
-  | 'boost_craft';
+  | 'boost_craft'
+  | 'brown_capy'
+  | 'pobrickers';
 
 /**
  * Builds just the floating 3D showcase prop for a given item kind (used both in floor pickups and chest reveals!).
@@ -2120,6 +2123,15 @@ export function createItemShowcaseMesh(
     boostMesh.scale.setScalar(1.45);
     boostMesh.rotation.set(0.16, 0.3, 0.12);
     holder.add(boostMesh);
+  } else if (kind === 'brown_capy') {
+    const can = createBrownCapyCanModel();
+    can.scale.setScalar(2.35);
+    can.rotation.set(0.12, 0.3, 0.08);
+    holder.add(can);
+  } else if (kind === 'pobrickers') {
+    const bar = createPobrickersBarModel();
+    bar.scale.setScalar(2.45);
+    holder.add(bar);
   } else {
     // Pure white rolled paper cone darts bundle
     for (let i = 0; i < 3; i++) {
@@ -2193,7 +2205,11 @@ export function createPickupDisplay(
             ? 0xf59e0b
             : kind === 'paper_strip'
               ? 0xfde68a
-              : 0xe2e8f0;
+              : kind === 'brown_capy'
+                ? 0x22c55e
+                : kind === 'pobrickers'
+                  ? 0xd97706
+                  : 0xe2e8f0;
   const ringGeo = new THREE.RingGeometry(0.3, 0.39, 28);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({

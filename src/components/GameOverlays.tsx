@@ -196,7 +196,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.13.2 BETA
+          ZARABATANAZ · v0.15.0 BETA
         </span>
       </div>
     </div>
@@ -838,7 +838,14 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const [workshopHubOpen, setWorkshopHubOpen] = useState(false);
   const [workshopCategory, setWorkshopCategory] = useState<WorkshopCategory>('weapons');
   const [arsenalOpen, setArsenalOpen] = useState(false);
-  const [multiplayerOpen, setMultiplayerOpen] = useState(false);
+  const [multiplayerOpen, setMultiplayerOpen] = useState<boolean>(() => {
+    if (!MULTIPLAYER_ENABLED || typeof window === 'undefined') return false;
+    try {
+      return Boolean(new URLSearchParams(window.location.search).get('room'));
+    } catch {
+      return false;
+    }
+  });
   const [mpSelectedMode, setMpSelectedMode] = useState<MultiplayerMode>('coop');
   const [mpNickname, setMpNickname] = useState<string>(() => {
     try {
@@ -847,10 +854,20 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       return 'Jogador';
     }
   });
-  const [mpJoinCode, setMpJoinCode] = useState('');
+  const [mpJoinCode, setMpJoinCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return (new URLSearchParams(window.location.search).get('room') || '')
+        .toUpperCase()
+        .slice(0, 6);
+    } catch {
+      return '';
+    }
+  });
   const [mpServerUrl, setMpServerUrl] = useState(mpSnapshot.serverUrl);
   const [mpShowServerField, setMpShowServerField] = useState(false);
   const [mpCopied, setMpCopied] = useState(false);
+  const [mpLinkCopied, setMpLinkCopied] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<
@@ -861,6 +878,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
     | 'inventoryKey'
     | 'inspectKey'
     | 'meleeKey'
+    | 'chocolateKey'
+    | 'energyKey'
     | 'nextWeaponBind'
     | 'prevWeaponBind'
     | null
@@ -1910,6 +1929,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                                 inventoryKey: DEFAULT_GAME_SETTINGS.inventoryKey,
                                 inspectKey: DEFAULT_GAME_SETTINGS.inspectKey,
                                 meleeKey: DEFAULT_GAME_SETTINGS.meleeKey,
+                                chocolateKey: DEFAULT_GAME_SETTINGS.chocolateKey,
+                                energyKey: DEFAULT_GAME_SETTINGS.energyKey,
                                 nextWeaponBind: DEFAULT_GAME_SETTINGS.nextWeaponBind,
                                 prevWeaponBind: DEFAULT_GAME_SETTINGS.prevWeaponBind,
                               });
@@ -1926,6 +1947,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                             { field: 'inventoryKey' as const, label: 'Abrir Inventário', hint: 'TECLA...' },
                             { field: 'inspectKey' as const, label: 'Inspecionar / Girar Arma', hint: 'TECLA...' },
                             { field: 'meleeKey' as const, label: 'Arma Corpo a Corpo (Karambit)', hint: 'TECLA...' },
+                            { field: 'chocolateKey' as const, label: 'Consumir POBRICKERS (Chocolate)', hint: 'TECLA...' },
+                            { field: 'energyKey' as const, label: 'Consumir Brown Capy (Energético)', hint: 'TECLA...' },
                             { field: 'nextWeaponBind' as const, label: 'Próxima Arma', hint: 'SCROLL / BOTÃO...' },
                             { field: 'prevWeaponBind' as const, label: 'Arma Anterior', hint: 'SCROLL / BOTÃO...' },
                           ] as const
@@ -3497,27 +3520,52 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           {mpSnapshot.room.code}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(mpSnapshot.room?.code || '');
-                          setMpCopied(true);
-                          window.setTimeout(() => setMpCopied(false), 1800);
-                        }}
-                        className="px-3.5 py-2 bg-white/10 hover:bg-white/18 border border-white/25 text-xs font-display font-bold tracking-wider text-white rounded-sm cursor-pointer flex items-center gap-1.5"
-                      >
-                        {mpCopied ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-300" />
-                            <span className="text-emerald-300">COPIADO</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>COPIAR CÓDIGO</span>
-                          </>
-                        )}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = mpSnapshot.room?.code || '';
+                            const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+                            navigator.clipboard?.writeText(inviteUrl);
+                            setMpLinkCopied(true);
+                            window.setTimeout(() => setMpLinkCopied(false), 1800);
+                          }}
+                          className="px-3.5 py-2 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-xs font-display font-bold tracking-wider text-sky-200 rounded-sm cursor-pointer flex items-center gap-1.5"
+                        >
+                          {mpLinkCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-300" />
+                              <span className="text-emerald-300">LINK COPIADO</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>COPIAR LINK</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(mpSnapshot.room?.code || '');
+                            setMpCopied(true);
+                            window.setTimeout(() => setMpCopied(false), 1800);
+                          }}
+                          className="px-3.5 py-2 bg-white/10 hover:bg-white/18 border border-white/25 text-xs font-display font-bold tracking-wider text-white rounded-sm cursor-pointer flex items-center gap-1.5"
+                        >
+                          {mpCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-300" />
+                              <span className="text-emerald-300">COPIADO</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>COPIAR CÓDIGO</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     <div>

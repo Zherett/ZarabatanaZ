@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
 import { createGlassBottleModel } from './bottleModel';
+import { createBrownCapyCanModel, createPobrickersBarModel } from './consumableModels';
 import { createCanModel } from './canModel';
 import { createScissorsPickupMesh } from './scissorsModels';
 import {
@@ -238,6 +239,10 @@ function loadSavedSettings(): GameSettings {
       inventoryKey: typeof parsed.inventoryKey === 'string' && parsed.inventoryKey ? parsed.inventoryKey : 'KeyI',
       inspectKey: typeof parsed.inspectKey === 'string' && parsed.inspectKey ? parsed.inspectKey : 'KeyJ',
       meleeKey: typeof parsed.meleeKey === 'string' && parsed.meleeKey ? parsed.meleeKey : 'KeyV',
+      chocolateKey:
+        typeof parsed.chocolateKey === 'string' && parsed.chocolateKey ? parsed.chocolateKey : 'Digit4',
+      energyKey:
+        typeof parsed.energyKey === 'string' && parsed.energyKey ? parsed.energyKey : 'Digit5',
       nextWeaponBind:
         typeof parsed.nextWeaponBind === 'string' && parsed.nextWeaponBind
           ? parsed.nextWeaponBind
@@ -658,8 +663,25 @@ export class GameEngine {
     stamina: 0,
     combat: 0,
     craft: 0,
+    brown_capy: 0,
+    pobrickers: 0,
   };
   private boostOrder: BoostKind[] = [];
+  private pobrickersRegenAccum = 0;
+
+  // Stored consumable counts (POBRICKERS & Brown Capy) + 1st-person consume animation state
+  private pobrickersCount = 0;
+  private brownCapyCount = 0;
+  private consumeKind: 'pobrickers' | 'brown_capy' | null = null;
+  private consumeTimer = 0;
+  private consumeDuration = 1.5;
+  private consumePropMesh: THREE.Group | null = null;
+
+  // Quick-Shot / No-Scope state (firing without holding ADS)
+  private quickFireTimer = 0;
+  private quickFireRaiseDuration = 0.13;
+  private quickFireTotalDuration = 0.26;
+  private quickFireFired = false;
 
   // Input flags
   private keys = new Set<string>();
@@ -1021,6 +1043,69 @@ export class GameEngine {
     return BAG_SPECS[this.bagLevel].maxStrips;
   }
 
+  private getConsumablesMax(): number {
+    return BAG_SPECS[this.bagLevel].maxConsumables;
+  }
+
+  private clearConsumeAnimation() {
+    if (this.consumePropMesh) {
+      this.weaponPivot.remove(this.consumePropMesh);
+      this.consumePropMesh = null;
+    }
+    this.consumeKind = null;
+    this.consumeTimer = 0;
+    if (this.posture === 'consuming') {
+      this.posture = 'idle';
+      this.hands.resetToRestPose();
+    }
+  }
+
+  public useConsumable(kind: 'pobrickers' | 'brown_capy') {
+    if (this.phase !== 'playing') return;
+    if (
+      this.posture === 'reloading' ||
+      this.posture === 'refilling_holder' ||
+      this.posture === 'consuming' ||
+      this.posture === 'quick_firing'
+    ) {
+      return;
+    }
+    if (kind === 'pobrickers' && this.pobrickersCount <= 0) {
+      this.showHint('Sem POBRICKERS na bolsa!', 1.5);
+      return;
+    }
+    if (kind === 'brown_capy' && this.brownCapyCount <= 0) {
+      this.showHint('Sem Brown Capy na bolsa!', 1.5);
+      return;
+    }
+
+    if (this.posture === 'attaching') {
+      this.clearAttachAnimation(true);
+    }
+    if (this.posture === 'inspecting') {
+      this.inspectTimer = 0;
+    }
+
+    this.aimToggle = false;
+    this.clearConsumeAnimation();
+    this.consumeKind = kind;
+    this.consumeTimer = 0;
+    this.consumeDuration = kind === 'brown_capy' ? 2.5 : 1.5;
+    this.posture = 'consuming';
+
+    const mesh = kind === 'brown_capy' ? createBrownCapyCanModel() : createPobrickersBarModel();
+    mesh.scale.setScalar(kind === 'brown_capy' ? 1.0 : 1.08);
+    this.consumePropMesh = mesh;
+    this.weaponPivot.add(mesh);
+
+    if (kind === 'brown_capy') {
+      this.sound.playDrinkEnergy();
+    } else {
+      this.sound.playEatChocolate();
+    }
+    this.emitHud();
+  }
+
   private getActiveAvailableReloadDarts(): number {
     const active = this.getActiveWeapon();
     return active.holderDarts + this.reserveDarts;
@@ -1037,7 +1122,15 @@ export class GameEngine {
   private grantBoost(kind: BoostKind) {
     if (kind === 'craft' && !this.isCraftingEnabled()) return;
     if (kind === 'stamina' && !this.hasMovementStamina()) return;
+    if (kind === 'pobrickers' && !this.hasHealthMechanic()) return;
     this.boostTimers[kind] = BOOST_SPECS[kind].durationSeconds;
+    if (kind === 'brown_capy') {
+      this.staminaExhausted = false;
+    }
+    if (kind === 'pobrickers') {
+      this.pobrickersRegenAccum = 0;
+      this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 25);
+    }
     if (!this.boostOrder.includes(kind)) {
       this.boostOrder.push(kind);
     }
@@ -1301,8 +1394,14 @@ export class GameEngine {
     this.isHoldingBreath = false;
     this.wasHoldingBreath = false;
     this.mapOpen = false;
-    this.boostTimers = { stamina: 0, combat: 0, craft: 0 };
+    this.boostTimers = { stamina: 0, combat: 0, craft: 0, brown_capy: 0, pobrickers: 0 };
     this.boostOrder = [];
+    this.pobrickersRegenAccum = 0;
+    this.clearConsumeAnimation();
+    this.pobrickersCount = mode === 'robot_invasion' ? 1 : 0;
+    this.brownCapyCount = mode === 'robot_invasion' ? 1 : 0;
+    this.quickFireTimer = 0;
+    this.quickFireFired = false;
     this.reloadKeyDown = false;
     this.reloadKeyHoldTime = 0;
     this.reloadKeyHandled = false;
@@ -1918,6 +2017,10 @@ export class GameEngine {
         return { raw: createBoostPickupMesh('craft', this.weaponMats), fitSize: 0.58, initRot: [0.1, 0.3, 0] };
       case 'item_health_pack':
         return { raw: createHealthBoostPickupMesh(), fitSize: 0.58, initRot: [0.14, 0.35, 0] };
+      case 'item_brown_capy':
+        return { raw: createBrownCapyCanModel(), fitSize: 0.62, initRot: [0.08, 0.25, 0] };
+      case 'item_pobrickers':
+        return { raw: createPobrickersBarModel(), fitSize: 0.66, initRot: [0.15, 0.25, 0] };
     }
   }
 
@@ -2663,6 +2766,14 @@ export class GameEngine {
     if (this.posture === 'attaching') {
       this.clearAttachAnimation(true);
     }
+    if (this.posture === 'consuming') {
+      this.clearConsumeAnimation();
+    }
+    if (this.posture === 'quick_firing') {
+      this.posture = 'idle';
+      this.quickFireTimer = 0;
+      this.quickFireFired = false;
+    }
     if (
       this.posture === 'reloading' ||
       this.posture === 'refilling_holder' ||
@@ -3170,6 +3281,10 @@ export class GameEngine {
       this.tryStartInspect();
     } else if (e.code === this.settings.meleeKey && !e.repeat) {
       this.toggleMeleeSlot();
+    } else if (e.code === this.settings.chocolateKey && !e.repeat) {
+      this.useConsumable('pobrickers');
+    } else if (e.code === this.settings.energyKey && !e.repeat) {
+      this.useConsumable('brown_capy');
     } else if (e.code === 'KeyM' && !e.repeat) {
       e.preventDefault();
       this.mapOpen = !this.mapOpen;
@@ -3308,6 +3423,16 @@ export class GameEngine {
       if (mouseCode === this.settings.meleeKey) {
         e.preventDefault();
         this.toggleMeleeSlot();
+        return;
+      }
+      if (mouseCode === this.settings.chocolateKey) {
+        e.preventDefault();
+        this.useConsumable('pobrickers');
+        return;
+      }
+      if (mouseCode === this.settings.energyKey) {
+        e.preventDefault();
+        this.useConsumable('brown_capy');
         return;
       }
       if (mouseCode === this.settings.interactKey) {
@@ -3546,7 +3671,12 @@ export class GameEngine {
     const baseDur =
       needed <= 1 ? spec.reloadTime : spec.reloadTime * (1 + (needed - 1) * 0.42);
     const holderMult = pullingFromHolder ? holderSpec.reloadTimeMult : 1.0;
-    const boostMult = this.hasBoost('combat') ? 0.7 : 1.0;
+    const boostMult =
+      this.hasBoost('combat') && this.hasBoost('brown_capy')
+        ? 0.55
+        : this.hasBoost('combat') || this.hasBoost('brown_capy')
+          ? 0.7
+          : 1.0;
 
     this.posture = 'reloading';
     this.reloadDartsTarget = needed;
@@ -3574,7 +3704,13 @@ export class GameEngine {
 
     this.posture = 'refilling_holder';
     this.holderRefillTimer = 0;
-    this.holderRefillDuration = 0.52 * (this.hasBoost('combat') ? 0.7 : 1.0);
+    const holderBoostMult =
+      this.hasBoost('combat') && this.hasBoost('brown_capy')
+        ? 0.55
+        : this.hasBoost('combat') || this.hasBoost('brown_capy')
+          ? 0.7
+          : 1.0;
+    this.holderRefillDuration = 0.52 * holderBoostMult;
     this.holderRefillSoundPlayed = false;
     this.reloadDartMesh.visible = false;
     this.emitHud();
@@ -3586,7 +3722,14 @@ export class GameEngine {
       this.tryMeleeSlash();
       return;
     }
-    if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
+    if (
+      this.posture === 'reloading' ||
+      this.posture === 'refilling_holder' ||
+      this.posture === 'consuming' ||
+      this.posture === 'quick_firing'
+    ) {
+      return;
+    }
     if (this.posture === 'attaching') {
       this.clearAttachAnimation(true);
     }
@@ -3594,15 +3737,6 @@ export class GameEngine {
       this.posture = 'idle';
       this.inspectTimer = 0;
       this.hands.resetToRestPose();
-    }
-
-    const isAimingIntent = this.rightMouseDown || this.aimToggle || this.gpAimHeld;
-    if (!isAimingIntent || this.aimProgress < 0.52) {
-      this.showHint(
-        'Segure o Botão Direito (ou F) para levar a zarabatana à boca antes de soprar!',
-        2.0,
-      );
-      return;
     }
 
     const active = this.getActiveWeapon();
@@ -3618,11 +3752,30 @@ export class GameEngine {
     }
 
     const spec = WEAPON_SPECS[active.level];
+    const isAimingIntent = this.rightMouseDown || this.aimToggle || this.gpAimHeld;
+    if (!isAimingIntent || this.aimProgress < 0.52) {
+      // Quick-Shot / No-Scope: swiftly snap weapon up toward aim line, fire with slight spread, and lower!
+      this.posture = 'quick_firing';
+      this.quickFireTimer = 0;
+      this.quickFireFired = false;
+      this.quickFireRaiseDuration = spec.hasScope ? 0.18 : 0.13;
+      this.quickFireTotalDuration = spec.hasScope ? 0.34 : 0.26;
+      this.sound.playAimShift();
+      return;
+    }
+
+    this.executeDartShot(false);
+  }
+
+  private executeDartShot(isQuickShot: boolean) {
+    const active = this.getActiveWeapon();
+    if (active.loadedDarts <= 0) return;
+    const spec = WEAPON_SPECS[active.level];
     active.loadedDarts -= 1;
     this.shotsFired += 1;
     this.recoilKick = 1.0;
 
-    if (spec.hasScope) {
+    if (spec.hasScope && !isQuickShot) {
       // Tactile optical scope kick + gentle vertical camera punch on 70cm Sniper!
       this.sniperKick = 1.0;
       this.sniperPitchRecoil = 0.022;
@@ -3671,7 +3824,17 @@ export class GameEngine {
       (spec.hasScope && this.aimProgress > 0.62) ||
       (this.settings.aimStyle === 'weapon_sight' && this.aimProgress > 0.65);
     const launchDir = _forward.clone();
-    if (spec.hasScope && this.aimProgress > 0.58) {
+    if (isQuickShot) {
+      // Quick-shot trades a bit of accuracy for instant reaction speed
+      const baseSpreadRad = spec.hasScope ? 0.042 : 0.031; // ~2.4° Sniper / ~1.8° normal
+      const movePenalty = this.isSprinting || this.playerY > 0.05 ? 1.45 : 1.0;
+      const spread = baseSpreadRad * movePenalty;
+      const rightAxis = new THREE.Vector3().crossVectors(_forward, _up).normalize();
+      const upAxis = new THREE.Vector3().crossVectors(rightAxis, _forward).normalize();
+      launchDir.addScaledVector(rightAxis, (Math.random() - 0.5) * 2 * spread);
+      launchDir.addScaledVector(upAxis, (Math.random() - 0.5) * 2 * spread);
+      launchDir.normalize();
+    } else if (spec.hasScope && this.aimProgress > 0.58) {
       // Sniper follows the live visible breathing scope sway (steadied ~88% while holding [SHIFT]!)
       const rightAxis = new THREE.Vector3().crossVectors(_forward, _up).normalize();
       const upAxis = new THREE.Vector3().crossVectors(rightAxis, _forward).normalize();
@@ -3721,9 +3884,12 @@ export class GameEngine {
     this.worldDynamicGroup.add(dartMesh);
 
     const bocal = MOUTHPIECE_SPECS[active.mouthpieceLevel];
-    const dartVel = launchDir.multiplyScalar(spec.dartSpeed * bocal.speedMult);
-    const dartGrav = 9.81 * spec.gravityScale * bocal.gravityMult;
-    const dartDrag = spec.airDrag * bocal.dragMult;
+    const capySpeedMult = this.hasBoost('brown_capy') ? 1.25 : 1.0;
+    const capyGravMult = this.hasBoost('brown_capy') ? 0.72 : 1.0;
+    const capyDragMult = this.hasBoost('brown_capy') ? 0.75 : 1.0;
+    const dartVel = launchDir.multiplyScalar(spec.dartSpeed * bocal.speedMult * capySpeedMult);
+    const dartGrav = 9.81 * spec.gravityScale * bocal.gravityMult * capyGravMult;
+    const dartDrag = spec.airDrag * bocal.dragMult * capyDragMult;
     this.flyingDarts.push({
       mesh: dartMesh,
       originPos: this.camera.position.clone(),
@@ -3964,6 +4130,29 @@ export class GameEngine {
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
+  private spawnConsumablePickup(
+    kind: 'pobrickers' | 'brown_capy',
+    x: number,
+    z: number,
+    popFromX?: number,
+    popFromZ?: number,
+  ) {
+    const bSpec = BOOST_SPECS[kind];
+    this.spawnDynamicPickup(kind, x, z, {
+      label: bSpec.name,
+      popFromX,
+      popFromZ,
+    });
+  }
+
+  private boostKindToVisual(kind: BoostKind): PickupVisualKind {
+    if (kind === 'stamina') return 'boost_stamina';
+    if (kind === 'combat') return 'boost_combat';
+    if (kind === 'brown_capy') return 'brown_capy';
+    if (kind === 'pobrickers') return 'pobrickers';
+    return 'boost_craft';
+  }
+
   private spawnBoostPickup(
     x: number,
     z: number,
@@ -3974,16 +4163,12 @@ export class GameEngine {
     const requested = forcedKind ?? this.pickRandomBoostKind();
     const kind: BoostKind =
       (requested === 'craft' && !this.isCraftingEnabled()) ||
-      (requested === 'stamina' && !this.hasMovementStamina())
+      (requested === 'stamina' && !this.hasMovementStamina()) ||
+      (requested === 'pobrickers' && !this.hasHealthMechanic())
         ? this.pickRandomBoostKind()
         : requested;
     const bSpec = BOOST_SPECS[kind];
-    const visualKind: PickupVisualKind =
-      kind === 'stamina'
-        ? 'boost_stamina'
-        : kind === 'combat'
-          ? 'boost_combat'
-          : 'boost_craft';
+    const visualKind = this.boostKindToVisual(kind);
     const mins = Math.round(bSpec.durationSeconds / 60);
     this.spawnDynamicPickup(visualKind, x, z, {
       label: `${bSpec.name} (${mins} min)`,
@@ -4035,21 +4220,23 @@ export class GameEngine {
 
     const ammoThreshold = this.gameMode === 'robot_invasion' ? 0.44 : 0.48;
     if (this.hasHealthMechanic() && roll < 0.05) {
-      // Exclusive Red Health Pack (+20 HP) drop from Supply Chest (5% chance in Invasão Robótica!)
-      this.spawnHealthPackPickup(dropX, dropZ, chest.x, chest.z);
-      this.showToast('Baú aberto! Buff de Vida (+20 HP) encontrado!', 'red');
+      // 5% chance: POBRICKERS Chocolate bar!
+      this.spawnConsumablePickup('pobrickers', dropX, dropZ, chest.x, chest.z);
+      this.showToast('Baú aberto! POBRICKERS encontrado!', 'gold');
+    } else if (roll < 0.09) {
+      // 4% chance: Brown Capy Energy Drink!
+      this.spawnConsumablePickup('brown_capy', dropX, dropZ, chest.x, chest.z);
+      this.showToast('Baú aberto! Brown Capy encontrado!', 'cyan');
     } else if (roll < 0.26) {
       // Loot Type 0: Temporary Boost (Stamina, Combat Agility, or Craft)
       const chosen = this.pickRandomBoostKind();
       this.grantBoost(chosen);
       const bSpec = BOOST_SPECS[chosen];
-      const visualKind: PickupVisualKind =
-        chosen === 'stamina'
-          ? 'boost_stamina'
-          : chosen === 'combat'
-            ? 'boost_combat'
-            : 'boost_craft';
+      const visualKind = this.boostKindToVisual(chosen);
       this.spawnChestReveal(chest, visualKind);
+      if (chosen === 'pobrickers') {
+        this.sound.playHealthHeal();
+      }
       const mins = Math.round(bSpec.durationSeconds / 60);
       this.showToast(`Baú aberto! ${bSpec.name} ativado (${mins} min)!`, 'cyan');
     } else if (this.bagLevel < 3 && this.gameMode !== 'robot_invasion' && roll < 0.34) {
@@ -4551,6 +4738,28 @@ export class GameEngine {
       const healed = this.playerHealth - before;
       this.sound.playHealthHeal();
       this.showToast(`+${healed} de Vida recuperada (${this.playerHealth}/${this.playerMaxHealth})`, 'red');
+    } else if (p.kind === 'brown_capy' || p.kind === 'pobrickers') {
+      const maxCap = this.getConsumablesMax();
+      const cur = p.kind === 'pobrickers' ? this.pobrickersCount : this.brownCapyCount;
+      if (cur >= maxCap) {
+        this.showHint(
+          `Bolsa cheia de ${p.kind === 'pobrickers' ? 'POBRICKERS' : 'Brown Capy'} (${cur}/${maxCap})!`,
+          1.8,
+        );
+        return;
+      }
+      if (p.kind === 'pobrickers') {
+        this.pobrickersCount += 1;
+      } else {
+        this.brownCapyCount += 1;
+      }
+      p.collected = true;
+      p.group.visible = false;
+      if (this.multiplayerMode !== null) {
+        this.mpCallbacks?.onPickupTaken(p.id);
+      }
+      this.sound.playPickup('quiver');
+      this.emitHud();
     } else if (
       p.kind === 'boost_stamina' ||
       p.kind === 'boost_combat' ||
@@ -4961,7 +5170,7 @@ export class GameEngine {
 
     // Lighter initial slide stamina cost (-6 base; -45% with Stamina Boost) so chaining slides feels fluid!
     if (this.hasMovementStamina()) {
-      const staminaCostMult = this.hasBoost('stamina') ? 0.55 : 1.0;
+      const staminaCostMult = this.hasBoost('brown_capy') ? 0 : this.hasBoost('stamina') ? 0.55 : 1.0;
       this.stamina = Math.max(0, this.stamina - 6 * staminaCostMult);
       this.staminaRegenDelay = 0.42;
       if (this.stamina <= 0.1) {
@@ -5035,8 +5244,8 @@ export class GameEngine {
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.gpSprintHeld;
     const aiming = this.aimProgress > 0.35;
     const useMovementStamina = this.hasMovementStamina();
-    const staminaDrainMult = this.hasBoost('stamina') ? 0.55 : 1.0;
-    const staminaRegenMult = this.hasBoost('stamina') ? 1.35 : 1.0;
+    const staminaDrainMult = this.hasBoost('brown_capy') ? 0 : this.hasBoost('stamina') ? 0.55 : 1.0;
+    const staminaRegenMult = this.hasBoost('brown_capy') ? 1.5 : this.hasBoost('stamina') ? 1.35 : 1.0;
     const meleeSpeedMult = this.activeSlot === 1 ? 1.14 : 1.0;
     const grid = this.getCurrentGrid();
     const climbBoxes = this.getClimbableBoxes();
@@ -5802,7 +6011,13 @@ export class GameEngine {
           active.holderDarts = Math.min(holderSpec.capacity, active.holderDarts + 1);
           this.rebuildEquippedWeaponMesh();
           this.holderRefillTimer = 0;
-          this.holderRefillDuration = 0.52 * (this.hasBoost('combat') ? 0.7 : 1.0);
+          const holderBoostMult =
+      this.hasBoost('combat') && this.hasBoost('brown_capy')
+        ? 0.55
+        : this.hasBoost('combat') || this.hasBoost('brown_capy')
+          ? 0.7
+          : 1.0;
+    this.holderRefillDuration = 0.52 * holderBoostMult;
           this.holderRefillSoundPlayed = false;
 
           if (active.holderDarts >= holderSpec.capacity || this.reserveDarts <= 0) {
@@ -5976,6 +6191,101 @@ export class GameEngine {
       if (p >= 1) {
         this.clearAttachAnimation(true);
       }
+    } else if (this.posture === 'quick_firing') {
+      this.reloadDartMesh.visible = false;
+      this.hands.resetToRestPose();
+      this.quickFireTimer += dt;
+      if (this.quickFireTimer < this.quickFireRaiseDuration) {
+        const u = this.quickFireTimer / Math.max(0.01, this.quickFireRaiseDuration);
+        const ease = u * u * (3 - 2 * u);
+        this.aimProgress = ease * 0.72;
+      } else {
+        if (!this.quickFireFired) {
+          this.quickFireFired = true;
+          this.executeDartShot(true);
+        }
+        const downDur = Math.max(0.01, this.quickFireTotalDuration - this.quickFireRaiseDuration);
+        const u = Math.min(1, (this.quickFireTimer - this.quickFireRaiseDuration) / downDur);
+        const ease = 1 - u * u * (3 - 2 * u);
+        this.aimProgress = ease * 0.72;
+      }
+      if (this.quickFireTimer >= this.quickFireTotalDuration) {
+        this.posture = 'idle';
+        this.quickFireTimer = 0;
+        this.quickFireFired = false;
+        this.aimProgress = 0;
+      }
+    } else if (this.posture === 'consuming') {
+      this.reloadDartMesh.visible = false;
+      this.aimProgress = THREE.MathUtils.damp(this.aimProgress, 0, 12, dt);
+      this.consumeTimer += dt;
+      const p = Math.min(1, this.consumeTimer / Math.max(0.1, this.consumeDuration));
+
+      const isDrink = this.consumeKind === 'brown_capy';
+      const raiseEnd = isDrink ? 0.2 : 0.24;
+      const lowerStart = isDrink ? 0.82 : 0.78;
+      let reach = 1;
+      if (p < raiseEnd) {
+        const u = p / raiseEnd;
+        reach = u * u * (3 - 2 * u);
+      } else if (p > lowerStart) {
+        const u = (p - lowerStart) / (1 - lowerStart);
+        reach = 1 - u * u * (3 - 2 * u);
+      }
+
+      if (this.consumePropMesh) {
+        if (isDrink) {
+          const drinkU =
+            p > raiseEnd && p < lowerStart
+              ? (p - raiseEnd) / Math.max(0.01, lowerStart - raiseEnd)
+              : p >= lowerStart
+                ? 1
+                : 0;
+          const gulpBob =
+            p > raiseEnd && p < lowerStart ? Math.sin(drinkU * Math.PI * 8) * 0.014 : 0;
+          const tiltBack =
+            p > raiseEnd && p < lowerStart
+              ? Math.sin(Math.min(1, drinkU * 1.4) * (Math.PI / 2)) * 0.92
+              : 0;
+          const lx = THREE.MathUtils.lerp(-0.34, -0.09, reach);
+          const ly = THREE.MathUtils.lerp(-0.26, 0.05 + gulpBob, reach);
+          const lz = THREE.MathUtils.lerp(-0.08, -0.13, reach);
+          this.consumePropMesh.position.set(lx, ly, lz);
+          this.consumePropMesh.rotation.set(0.2 + tiltBack, 0.35, -0.22 - tiltBack * 0.25);
+          _reloadHandPos.set(lx - 0.025, ly - 0.032, lz + 0.02);
+          _reloadHandRot.set(0.32 + tiltBack * 0.65, 0.48, 0.62);
+          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
+        } else {
+          const eatU =
+            p > raiseEnd && p < lowerStart
+              ? (p - raiseEnd) / Math.max(0.01, lowerStart - raiseEnd)
+              : 0;
+          const bitePulse =
+            p > raiseEnd && p < lowerStart ? Math.abs(Math.sin(eatU * Math.PI * 2)) * 0.032 : 0;
+          const lx = THREE.MathUtils.lerp(-0.34, -0.07 + bitePulse * 0.4, reach);
+          const ly = THREE.MathUtils.lerp(-0.26, 0.04 + bitePulse * 0.6, reach);
+          const lz = THREE.MathUtils.lerp(-0.08, -0.12 + bitePulse, reach);
+          this.consumePropMesh.position.set(lx, ly, lz);
+          this.consumePropMesh.rotation.set(0.38, -0.65, 0.28 + bitePulse * 3.5);
+          _reloadHandPos.set(lx - 0.03, ly - 0.022, lz + 0.025);
+          _reloadHandRot.set(0.28, 0.55, 0.58);
+          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
+        }
+      }
+
+      if (p >= 1) {
+        const finishedKind = this.consumeKind;
+        this.clearConsumeAnimation();
+        if (finishedKind === 'brown_capy') {
+          this.brownCapyCount = Math.max(0, this.brownCapyCount - 1);
+          this.grantBoost('brown_capy');
+        } else if (finishedKind === 'pobrickers') {
+          this.pobrickersCount = Math.max(0, this.pobrickersCount - 1);
+          this.grantBoost('pobrickers');
+          this.sound.playHealthHeal();
+        }
+        this.emitHud();
+      }
     } else if (this.posture === 'inspecting') {
       this.reloadDartMesh.visible = false;
       this.inspectTimer += dt;
@@ -6110,6 +6420,16 @@ export class GameEngine {
         ry = THREE.MathUtils.lerp(ry, 0.52 + inspWave * 0.38, ease);
         rz = THREE.MathUtils.lerp(rz, -0.22 - inspWave * 0.24, ease);
       }
+    } else if (this.posture === 'consuming') {
+      const p = Math.min(1, this.consumeTimer / Math.max(0.1, this.consumeDuration));
+      const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
+      const ease = inOut * inOut * (3 - 2 * inOut);
+      px = THREE.MathUtils.lerp(px, 0.19, ease);
+      py = THREE.MathUtils.lerp(py, -0.25, ease);
+      pz = THREE.MathUtils.lerp(pz, -0.2, ease);
+      rx = THREE.MathUtils.lerp(rx, -0.18, ease);
+      ry = THREE.MathUtils.lerp(ry, -0.16, ease);
+      rz = THREE.MathUtils.lerp(rz, -0.28, ease);
     } else if (this.posture === 'inspecting') {
       const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
       const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
@@ -6177,7 +6497,9 @@ export class GameEngine {
         spec.hasScope &&
         this.aimProgress > 0.78 &&
         this.posture !== 'reloading' &&
-        this.posture !== 'refilling_holder';
+        this.posture !== 'refilling_holder' &&
+        this.posture !== 'quick_firing' &&
+        this.posture !== 'consuming';
       this.currentWeaponGroup.visible = !hideForScope;
       this.hands.group.visible = !hideForScope;
     }
@@ -7301,6 +7623,20 @@ export class GameEngine {
       return;
     }
 
+    // 0.4% chance on common balloons to drop POBRICKERS or Brown Capy!
+    if (Math.random() < 0.004) {
+      const cKind: 'pobrickers' | 'brown_capy' =
+        this.hasHealthMechanic() && Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
+      const cAngle = Math.random() * Math.PI * 2;
+      const cSpot = resolveMazeCollision(
+        balloon.x + Math.cos(cAngle) * 0.78,
+        balloon.z + Math.sin(cAngle) * 0.78,
+        0.38,
+        this.getCurrentGrid(),
+      );
+      this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, balloon.x, balloon.z);
+    }
+
     // Independent chance for popped balloons to drop Red Health Pack (10% in Invasão Robótica) or regular Boost (28%)
     let boostDropName: string | null = null;
     if (this.hasHealthMechanic() && Math.random() < 0.10) {
@@ -7683,6 +8019,18 @@ export class GameEngine {
               ? `[${keyLbl}] ou passe por cima: ${p.label}`
               : 'Vida já está cheia (100/100)';
           promptTone = this.playerHealth < this.playerMaxHealth ? 'better' : 'default';
+        }
+      } else if (p.kind === 'brown_capy' || p.kind === 'pobrickers') {
+        const maxCap = this.getConsumablesMax();
+        const cur = p.kind === 'pobrickers' ? this.pobrickersCount : this.brownCapyCount;
+        if (popSettled && dist <= 1.32 && cur < maxCap) {
+          this.collectNonWeaponPickup(p);
+        } else if (dist <= 2.9 && !prompt) {
+          prompt =
+            cur < maxCap
+              ? `[${keyLbl}] ou passe por cima: ${p.label} (${cur}/${maxCap})`
+              : `Bolsa cheia de ${p.kind === 'pobrickers' ? 'POBRICKERS' : 'Brown Capy'} (${cur}/${maxCap})`;
+          promptTone = cur < maxCap ? 'better' : 'worse';
         }
       } else if (
         p.kind === 'boost_stamina' ||
@@ -9017,6 +9365,12 @@ export class GameEngine {
       this.score += 350;
       const order = r.spiderOrder ?? this.spidersDefeated;
       const dropSummary = this.spawnFixedSpiderDrops(order, r.x, r.z);
+      // 0.5% bonus chance on spiders to drop POBRICKERS or Brown Capy!
+      if (Math.random() < 0.005) {
+        const cKind: 'pobrickers' | 'brown_capy' = Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
+        const cSpot = resolveMazeCollision(r.x + 0.7, r.z + 0.7, 0.35, this.getCurrentGrid(), 0);
+        this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
+      }
       this.showToast(`Aranha #${order}/5 derrotada! Drops: ${dropSummary}`, 'gold');
       this.emitHud();
       return;
@@ -9027,6 +9381,13 @@ export class GameEngine {
 
     // Fixed scripted drop table per defeated tank robot (1st through 9th)!
     const dropSummary = isBoss ? '' : this.spawnFixedRobotDrops(this.robotsDefeated, r.x, r.z);
+
+    // 1% bonus chance on any defeated tank robot to drop POBRICKERS or Brown Capy!
+    if (!isBoss && Math.random() < 0.01) {
+      const cKind: 'pobrickers' | 'brown_capy' = Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
+      const cSpot = resolveMazeCollision(r.x + 0.85, r.z - 0.65, 0.35, this.getCurrentGrid());
+      this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
+    }
 
     // Recompute dynamic spawn timer if we dropped below 3 active common tank robots
     const remainingActiveTanks = this.robots.filter((x) => x.variant !== 'spider').length;
@@ -9142,11 +9503,14 @@ export class GameEngine {
         dropNormalAmmo(1, 4);
         dropMouthpiece3(2);
         return 'Tesoura Nv.2 · +4 Balas · Bocal Nv.3';
-      case 4:
+      case 4: {
         dropNormalAmmo(0, 4);
         dropHealth(1);
         dropDrum(2);
-        return '+4 Balas · Buff Vida · Tambor +6';
+        const chocSpot = resolveMazeCollision(rx - 0.9, rz, 0.35, grid);
+        this.spawnConsumablePickup('pobrickers', chocSpot.x, chocSpot.z, rx, rz);
+        return '+4 Balas · Buff Vida · Tambor +6 · POBRICKERS';
+      }
       case 5: {
         dropHealth(0);
         dropStrips(1, 10);
@@ -9160,11 +9524,14 @@ export class GameEngine {
         });
         return 'Buff Vida · 10 Tiras · Arma 5 Tiros · Bolsa Nv.2';
       }
-      case 6:
+      case 6: {
         dropScissors(0, 3);
         dropAmmoBox(1);
         dropMouthpiece3(2);
-        return 'Tesoura Nv.3 · Caixa +15 Balas · Bocal Nv.3';
+        const capySpot = resolveMazeCollision(rx - 0.9, rz, 0.35, grid);
+        this.spawnConsumablePickup('brown_capy', capySpot.x, capySpot.z, rx, rz);
+        return 'Tesoura Nv.3 · Caixa +15 Balas · Bocal Nv.3 · Brown Capy';
+      }
       case 7:
         dropNormalAmmo(0, 4);
         dropHealth(1);
@@ -9499,7 +9866,7 @@ export class GameEngine {
   }
 
   private tickBoostTimers(dt: number) {
-    (['stamina', 'combat', 'craft'] as BoostKind[]).forEach((k) => {
+    (['stamina', 'combat', 'craft', 'brown_capy', 'pobrickers'] as BoostKind[]).forEach((k) => {
       if (this.boostTimers[k] > 0) {
         this.boostTimers[k] = Math.max(0, this.boostTimers[k] - dt);
         if (this.boostTimers[k] <= 0) {
@@ -9507,6 +9874,17 @@ export class GameEngine {
         }
       }
     });
+    if (this.boostTimers.pobrickers > 0 && this.hasHealthMechanic()) {
+      this.pobrickersRegenAccum += dt;
+      while (this.pobrickersRegenAccum >= 1.0) {
+        this.pobrickersRegenAccum -= 1.0;
+        if (this.playerHealth > 0 && this.playerHealth < this.playerMaxHealth) {
+          this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 2);
+        }
+      }
+    } else {
+      this.pobrickersRegenAccum = 0;
+    }
   }
 
   private emitHud() {
@@ -9577,6 +9955,14 @@ export class GameEngine {
       paperSheetsMax: this.getPaperSheetsMax(),
       paperStrips: this.paperStrips,
       paperStripsMax: this.getPaperStripsMax(),
+      pobrickersCount: this.pobrickersCount,
+      brownCapyCount: this.brownCapyCount,
+      consumablesMax: this.getConsumablesMax(),
+      consumingKind: this.consumeKind,
+      consumingProgress:
+        this.posture === 'consuming'
+          ? Math.min(1, this.consumeTimer / Math.max(0.01, this.consumeDuration))
+          : 0,
       craftingStage: this.craftingStage,
       craftingProgress:
         this.craftingStage === 'idle'

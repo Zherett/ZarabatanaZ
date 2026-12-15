@@ -3,6 +3,8 @@ import {
   Backpack,
   ChevronLeft,
   Crosshair,
+  Flame,
+  Heart,
   Home,
   Layers,
   Scissors,
@@ -296,6 +298,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const inventoryKeyLbl = formatKeyCodeLabel(hud.settings.inventoryKey);
   const inspectKeyLbl = formatKeyCodeLabel(hud.settings.inspectKey);
   const hasStaminaBoost = hud.activeBoosts.some((b) => b.kind === 'stamina');
+  const hasBrownCapyBoost = hud.activeBoosts.some((b) => b.kind === 'brown_capy');
   const hasCraftBoost = hud.activeBoosts.some((b) => b.kind === 'craft');
 
   return (
@@ -838,9 +841,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <>
             {/* 3 CIRCULAR ANALOG-CLOCK BUFF SLOTS (LEFT) + CLEAN COMPACT WEAPON CARD (RIGHT) */}
             <div className="flex items-start gap-2.5">
-              {/* 3 vertical buff orb slots stacked in collection order with analog pie/clock sweep */}
+              {/* Vertical buff orb slots stacked in collection order with analog pie/clock sweep */}
               <div className="flex flex-col gap-2 pt-0.5">
-                {[0, 1, 2].map((slotIdx) => {
+                {Array.from({ length: Math.max(3, hud.activeBoosts.length) }, (_, slotIdx) => {
                   const b = hud.activeBoosts[slotIdx];
                   if (!b) {
                     return (
@@ -857,13 +860,21 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       ? '#22c55e'
                       : b.kind === 'combat'
                         ? '#38bdf8'
-                        : '#fbbf24';
+                        : b.kind === 'brown_capy'
+                          ? '#10b981'
+                          : b.kind === 'pobrickers'
+                            ? '#d97706'
+                            : '#fbbf24';
                   const glowClass =
                     b.kind === 'stamina'
                       ? 'border-emerald-300 shadow-[0_0_10px_rgba(34,197,94,0.55)] text-white'
                       : b.kind === 'combat'
                         ? 'border-cyan-300 shadow-[0_0_10px_rgba(56,189,248,0.55)] text-white'
-                        : 'border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.55)] text-white';
+                        : b.kind === 'brown_capy'
+                          ? 'border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.65)] text-white'
+                          : b.kind === 'pobrickers'
+                            ? 'border-amber-400 shadow-[0_0_12px_rgba(217,119,6,0.65)] text-white'
+                            : 'border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.55)] text-white';
 
                   return (
                     <div
@@ -879,6 +890,10 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                           <Zap className="w-3.5 h-3.5 text-emerald-300" />
                         ) : b.kind === 'combat' ? (
                           <Crosshair className="w-3.5 h-3.5 text-cyan-300" />
+                        ) : b.kind === 'brown_capy' ? (
+                          <Flame className="w-3.5 h-3.5 text-emerald-300" />
+                        ) : b.kind === 'pobrickers' ? (
+                          <Heart className="w-3.5 h-3.5 text-amber-400" />
                         ) : (
                           <Scissors className="w-3.5 h-3.5 text-amber-300" />
                         )}
@@ -1006,6 +1021,68 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               )}
               </div>
             </div>
+
+            {/* Compact Consumables Quick-Bar ([4] POBRICKERS & [5] Brown Capy) */}
+            {(hud.pobrickersCount > 0 ||
+              hud.brownCapyCount > 0 ||
+              hud.gameMode === 'robot_invasion') && (
+              <div className="w-[284px] grid grid-cols-2 gap-1.5">
+                <div
+                  className={`px-2.5 py-1.5 bg-[rgba(8,10,12,0.76)] border flex items-center justify-between text-[10px] font-display tracking-wider ${
+                    hud.pobrickersCount > 0
+                      ? 'border-amber-500/55 text-amber-200'
+                      : 'border-white/12 text-white/35'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Heart className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span>[{formatKeyCodeLabel(hud.settings.chocolateKey)}] CHOC</span>
+                  </span>
+                  <span className="font-mono-num font-bold text-xs">
+                    {hud.pobrickersCount}/{hud.consumablesMax}
+                  </span>
+                </div>
+                <div
+                  className={`px-2.5 py-1.5 bg-[rgba(8,10,12,0.76)] border flex items-center justify-between text-[10px] font-display tracking-wider ${
+                    hud.brownCapyCount > 0
+                      ? 'border-emerald-500/55 text-emerald-200'
+                      : 'border-white/12 text-white/35'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Flame className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span>[{formatKeyCodeLabel(hud.settings.energyKey)}] CAPY</span>
+                  </span>
+                  <span className="font-mono-num font-bold text-xs">
+                    {hud.brownCapyCount}/{hud.consumablesMax}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Consuming progress bar (POBRICKERS 1.5s / Brown Capy 2.5s) */}
+            {hud.posture === 'consuming' && hud.consumingKind && (
+              <div className="w-[284px] px-3 py-1.5 bg-[rgba(8,10,12,0.82)] border border-emerald-400/45">
+                <div className="flex items-center justify-between text-[11px] text-white/90 mb-1">
+                  <span>
+                    {hud.consumingKind === 'brown_capy'
+                      ? 'Bebendo Brown Capy...'
+                      : 'Comendo POBRICKERS...'}
+                  </span>
+                  <span className="font-mono-num text-emerald-300">
+                    {Math.round(hud.consumingProgress * 100)}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-white/15 overflow-hidden">
+                  <div
+                    className={`h-full transition-[width] duration-75 ${
+                      hud.consumingKind === 'brown_capy' ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                    style={{ width: `${Math.round(hud.consumingProgress * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Reload progress indicator & Hold-R holder refill bar */}
             {hud.posture === 'reloading' ? (
@@ -1247,7 +1324,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           {(hud.gameMode !== 'free_play' || hud.multiplayerMode !== null || isSniperScoped) && (
             <div
               className={`w-[238px] px-2.5 py-1.5 bg-[rgba(8,12,14,0.72)] border ${
-                hasStaminaBoost ? 'border-emerald-400/75 shadow-[0_0_12px_rgba(34,197,94,0.28)]' : 'border-white/15'
+                hasBrownCapyBoost || hasStaminaBoost
+                  ? 'border-emerald-400/75 shadow-[0_0_12px_rgba(34,197,94,0.28)]'
+                  : 'border-white/15'
               }`}
             >
               <div className="flex items-center justify-between text-[10px] font-display tracking-[0.12em] mb-1">
@@ -1274,9 +1353,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       ? 'ESTAMINA · RECUPERANDO'
                       : hud.isSliding
                         ? 'DESLIZANDO'
-                        : hasStaminaBoost
-                          ? 'ESTAMINA · BOOST'
-                          : 'ESTAMINA'}
+                        : hasBrownCapyBoost
+                          ? 'ESTAMINA · BROWN CAPY'
+                          : hasStaminaBoost
+                            ? 'ESTAMINA · BOOST'
+                            : 'ESTAMINA'}
                 </span>
                 <span className="font-mono-num text-[10px] text-white/65 inline-flex items-center gap-1">
                   {hud.settings.inputDisplayMode === 'gamepad' ? (
