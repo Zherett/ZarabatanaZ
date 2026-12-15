@@ -1046,6 +1046,10 @@ export class GameEngine {
   }
 
   private rebuildEquippedWeaponMesh() {
+    if (this.posture !== 'attaching' && (this.attachAnimPropMesh || this.attachAnimOldPropMesh)) {
+      this.clearAttachAnimation(true);
+    }
+
     if (this.currentWeaponGroup) {
       this.weaponPivot.remove(this.currentWeaponGroup);
       disposeObject3D(this.currentWeaponGroup, this.weaponMats.sharedSet);
@@ -1823,10 +1827,20 @@ export class GameEngine {
     heroPivot: THREE.Group,
     opts: { maxHeight: number; maxWidth: number; initRot: [number, number, number] },
   ): boolean {
+    // Measure strictly in local space (reset wrapper & pivot transforms first so async GLB refits never offset by world position!)
+    const prevPos = wrapper.position.clone();
+    const prevRot = wrapper.rotation.clone();
+    wrapper.position.set(0, 0, 0);
+    wrapper.rotation.set(0, 0, 0);
+    heroPivot.scale.setScalar(1);
+    heroPivot.rotation.set(0, 0, 0);
     raw.position.set(0, 0, 0);
-    raw.updateMatrixWorld(true);
+    wrapper.updateMatrixWorld(true);
+
     const box = new THREE.Box3().setFromObject(raw);
     if (box.isEmpty()) {
+      wrapper.position.copy(prevPos);
+      wrapper.rotation.copy(prevRot);
       wrapper.userData.needsRefit = true;
       wrapper.userData.refitArgs = { raw, heroPivot, opts };
       return false;
@@ -1850,6 +1864,8 @@ export class GameEngine {
     const scale = Math.min(opts.maxWidth / horizMax, opts.maxHeight / vertMax);
     heroPivot.scale.setScalar(scale);
     heroPivot.rotation.set(opts.initRot[0], opts.initRot[1], opts.initRot[2]);
+    wrapper.position.copy(prevPos);
+    wrapper.rotation.copy(prevRot);
     wrapper.userData.needsRefit = false;
     return true;
   }
@@ -1896,10 +1912,12 @@ export class GameEngine {
         id === 'item_scissors_1' ||
         id === 'item_scissors_2' ||
         id === 'item_scissors_3';
+      const isScissors =
+        id === 'item_scissors_1' || id === 'item_scissors_2' || id === 'item_scissors_3';
       const maxHeight = isCompact ? 0.30 : 0.36;
       const maxWidth = isCompact ? 0.46 : 0.56;
       const initRot = built.initRot ?? [0.08, 0.35, 0];
-      wrapper.userData.baseY = 0.19;
+      wrapper.userData.baseY = isScissors ? 0.24 : 0.19;
       this.fitWorkshopWrapper(wrapper, raw, heroPivot, { maxHeight, maxWidth, initRot });
     }
     wrapper.add(heroPivot);
@@ -3284,6 +3302,9 @@ export class GameEngine {
     const active = this.getActiveWeapon();
     const spec = WEAPON_SPECS[active.level];
     if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
+    if (this.posture === 'attaching') {
+      this.clearAttachAnimation(true);
+    }
     if (active.loadedDarts >= spec.capacity) {
       const holderCap = AMMO_HOLDER_SPECS[active.ammoHolder].capacity;
       if (active.ammoHolder !== 'none' && active.holderDarts < holderCap && this.reserveDarts > 0) {
@@ -3329,6 +3350,9 @@ export class GameEngine {
   private tryStartHolderRefill() {
     const active = this.getActiveWeapon();
     if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
+    if (this.posture === 'attaching') {
+      this.clearAttachAnimation(true);
+    }
     const holderSpec = AMMO_HOLDER_SPECS[active.ammoHolder];
     if (active.ammoHolder === 'none' || active.holderDarts >= holderSpec.capacity || this.reserveDarts <= 0) {
       this.tryStartReload();
@@ -3350,6 +3374,9 @@ export class GameEngine {
       return;
     }
     if (this.posture === 'reloading' || this.posture === 'refilling_holder') return;
+    if (this.posture === 'attaching') {
+      this.clearAttachAnimation(true);
+    }
     if (this.posture === 'inspecting') {
       this.posture = 'idle';
       this.inspectTimer = 0;
@@ -5903,6 +5930,10 @@ export class GameEngine {
         ry = THREE.MathUtils.lerp(ry, 1.18, ease);
         rz = THREE.MathUtils.lerp(rz, -0.12, ease);
       }
+    }
+
+    if (this.posture !== 'attaching' && (this.attachAnimPropMesh || this.attachAnimOldPropMesh)) {
+      this.clearAttachAnimation(true);
     }
 
     if (this.currentWeaponGroup) {

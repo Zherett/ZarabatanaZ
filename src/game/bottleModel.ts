@@ -79,12 +79,20 @@ function getSharedBottleResources(): SharedBottleResources {
   const baseGlassGeo = new THREE.CylinderGeometry(r * 0.96, r * 0.88, h * 0.042, 28);
   baseGlassGeo.translate(0, h * 0.021, 0);
 
-  // Wrapped front/back label cylinder covering the cylindrical lower-mid body (y = 9%..47% of height)
-  const labelH = h * 0.38;
-  const labelGeo = new THREE.CylinderGeometry(r + 0.0014, r + 0.0014, labelH, 32, 1, true);
-  // Rotate so the front artwork faces +Z
-  labelGeo.rotateY(Math.PI);
-  labelGeo.translate(0, h * 0.28, 0);
+  // Two opposite curved square labels (front +Z and back -Z), leaving left & right sides pure bare amber glass!
+  const labelH = h * 0.37;
+  const labelArc = Math.PI * 0.62; // ~112 deg per side -> true square proportions with zero wrap seam
+  const labelGeo = new THREE.CylinderGeometry(
+    r + 0.0014,
+    r + 0.0014,
+    labelH,
+    24,
+    1,
+    true,
+    -labelArc * 0.5,
+    labelArc,
+  );
+  labelGeo.translate(0, h * 0.275, 0);
 
   // Translucent EMPTY amber glass (light passes cleanly through — clearly no liquid inside!)
   const glassOuterMat = new THREE.MeshPhysicalMaterial({
@@ -136,7 +144,7 @@ function getSharedBottleResources(): SharedBottleResources {
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   const labelTex = texLoader.load(`${normalizedBase}assets/bottle-label.jpg`, (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.anisotropy = 4;
     tex.needsUpdate = true;
@@ -205,12 +213,19 @@ export function createGlassBottleModel(options: BottleModelOptions = {}): Bottle
   lipMesh.renderOrder = 3;
   group.add(lipMesh);
 
-  // "J HOME GUARAÁ" vintage paper label wrapped around cylindrical body
-  const labelMesh = new THREE.Mesh(res.labelGeo, res.labelMat);
-  labelMesh.castShadow = false;
-  labelMesh.receiveShadow = receiveShadow;
-  labelMesh.renderOrder = 3;
-  group.add(labelMesh);
+  // Two opposite square "J HOME GUARAÁ" labels (front +Z & back -Z), bare glass on the sides
+  const frontLabel = new THREE.Mesh(res.labelGeo, res.labelMat);
+  frontLabel.castShadow = false;
+  frontLabel.receiveShadow = receiveShadow;
+  frontLabel.renderOrder = 3;
+  group.add(frontLabel);
+
+  const backLabel = new THREE.Mesh(res.labelGeo, res.labelMat);
+  backLabel.rotation.y = Math.PI;
+  backLabel.castShadow = false;
+  backLabel.receiveShadow = receiveShadow;
+  backLabel.renderOrder = 3;
+  group.add(backLabel);
 
   group.scale.setScalar(scale);
 
