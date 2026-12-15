@@ -123,6 +123,15 @@ try {
     $gameUrl = "$publicBaseUrl/ZarabatanaZ/"
     try { Set-Clipboard -Value $gameUrl } catch {}
 
+    Write-Host '[...] Aguardando propagacao do DNS da Cloudflare...' -ForegroundColor Yellow
+    for ($w = 0; $w -lt 20; $w++) {
+      try {
+        $pubCheck = Invoke-RestMethod -Uri "$publicBaseUrl/api/health" -TimeoutSec 2
+        if ($pubCheck.ok) { break }
+      } catch {}
+      Start-Sleep -Seconds 1
+    }
+
     Write-Host ''
     Write-Host '======================================================' -ForegroundColor Green
     Write-Host '   MULTIPLAYER ONLINE PRONTO PARA JOGAR!              ' -ForegroundColor Green
