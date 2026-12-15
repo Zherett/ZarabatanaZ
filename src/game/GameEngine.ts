@@ -228,6 +228,7 @@ function loadSavedSettings(): GameSettings {
       soundProfile: parsed.soundProfile === 'digital' ? 'digital' : 'real',
       autoReload: typeof parsed.autoReload === 'boolean' ? parsed.autoReload : false,
       centerDot: typeof parsed.centerDot === 'boolean' ? parsed.centerDot : false,
+      leftHandedMode: typeof parsed.leftHandedMode === 'boolean' ? parsed.leftHandedMode : false,
       showTelemetry: typeof parsed.showTelemetry === 'boolean' ? parsed.showTelemetry : false,
       autoLootPaper: typeof parsed.autoLootPaper === 'boolean' ? parsed.autoLootPaper : true,
       autoLootAttachments:
@@ -308,6 +309,7 @@ interface RoamingBalloon {
   colorHex: number;
   state: 'alive' | 'popped';
   respawnTimer: number;
+  isVant?: boolean;
 }
 
 interface FlyingDrone {
@@ -368,6 +370,7 @@ interface ActivePickup {
   popFromX?: number;
   popFromZ?: number;
   popProgress?: number;
+  noAutoLootUntil?: number;
   group: THREE.Group;
   collected: boolean;
 }
@@ -494,7 +497,8 @@ export class GameEngine {
   private weaponMats: WeaponMaterials;
   private sound = new SoundEngine();
 
-  // First-person weapon rig & crate crafting workbench rig attached to camera
+  // First-person viewmodel root (mirrored along X in left-handed mode) + weapon rig & crafting rig
+  private viewModelRoot = new THREE.Group();
   private weaponPivot = new THREE.Group();
   private currentWeaponGroup: THREE.Group | null = null;
   private hands: FirstPersonHands;
@@ -517,6 +521,11 @@ export class GameEngine {
   private robotSpawnTimer = 60;
   private robotSpawnDuration = 60;
   private bossPhase: 'none' | 'countdown' | 'active' = 'none';
+  // Reusable VANT special green crazy-face balloon system (1 active max, 50-90s respawn, 10s enemy reveal)
+  private vantRevealTimer = 0;
+  private readonly vantRevealDuration = 10.0;
+  private readonly vantMinSpawnSeconds = 50;
+  private readonly vantMaxSpawnSeconds = 90;
   private canTargets: Array<{
     id: number;
     group: THREE.Group;
@@ -903,8 +912,9 @@ export class GameEngine {
 
     this.scene.add(this.menuDioramaGroup);
 
-    // Setup first-person weapon rig + sculpted hands + animated reload dart + 3D crafting rig
-    this.camera.add(this.weaponPivot);
+    // Setup first-person viewmodel root (supports left-handed mirroring) + weapon rig + sculpted hands + crafting rig
+    this.camera.add(this.viewModelRoot);
+    this.viewModelRoot.add(this.weaponPivot);
     this.hands = createFirstPersonHands(this.weaponMats);
     this.weaponPivot.add(this.hands.group);
 
@@ -914,7 +924,8 @@ export class GameEngine {
 
     this.sound.setSoundProfile(this.settings.soundProfile);
     this.craftingRig = new CraftingBenchRig(this.weaponMats);
-    this.camera.add(this.craftingRig.group);
+    this.viewModelRoot.add(this.craftingRig.group);
+    this.applyLeftHandedMode();
 
     this.resetWorldEntities('time_attack');
     this.rebuildEquippedWeaponMesh();
@@ -943,6 +954,54 @@ export class GameEngine {
 
   private hasHealthMechanic(): boolean {
     return this.gameMode === 'robot_invasion' || this.multiplayerMode === 'arena';
+  }
+
+  /** Reusable gate for the VANT enemy-reveal green balloon (easy to enable in future modes) */
+  private supportsVantBalloon(): boolean {
+    return this.gameMode === 'robot_invasion' || this.multiplayerMode === 'arena';
+  }
+
+  private getNextVantSpawnDelay(): number {
+    return (
+      this.vantMinSpawnSeconds +
+      Math.random() * (this.vantMaxSpawnSeconds - this.vantMinSpawnSeconds)
+    );
+  }
+
+  private ensureVantBalloon() {
+    if (!this.supportsVantBalloon()) return;
+    if (this.balloons.some((b) => b.isVant)) return;
+
+    const startCell = BALLOON_ROAM_CELLS[Math.floor(Math.random() * BALLOON_ROAM_CELLS.length)];
+    const nextCell = BALLOON_ROAM_CELLS[Math.floor(Math.random() * BALLOON_ROAM_CELLS.length)];
+    const pos = cellToWorld(startCell.col, startCell.row);
+    const dest = cellToWorld(nextCell.col, nextCell.row);
+    const baseY = 2.25;
+
+    const built = createBalloonTargetMesh(this.textures.vantBalloonFaceMap, 0x22c55e);
+    built.group.position.set(pos.x, baseY, pos.z);
+    built.group.visible = false;
+    this.worldDynamicGroup.add(built.group);
+
+    this.balloons.push({
+      id: 999,
+      group: built.group,
+      mat: built.mat,
+      dispose: built.dispose,
+      x: pos.x,
+      y: baseY,
+      z: pos.z,
+      baseY,
+      targetX: dest.x,
+      targetZ: dest.z,
+      speed: 2.05,
+      radius: 0.56,
+      phaseOffset: 2.7,
+      colorHex: 0x22c55e,
+      state: 'popped',
+      respawnTimer: this.getNextVantSpawnDelay(),
+      isVant: true,
+    });
   }
 
   private hasMovementStamina(): boolean {
@@ -1161,6 +1220,7 @@ export class GameEngine {
     this.targets = [];
     this.balloons.forEach((b) => b.dispose());
     this.balloons = [];
+    this.vantRevealTimer = 0;
     this.drones.forEach((d) => d.dispose());
     this.drones = [];
     this.chests.forEach((c) => c.dispose());
@@ -1471,7 +1531,7 @@ export class GameEngine {
 
     // 2. Spawn 4 roaming goofy-face balloons in Modo Livre & Invasão Robótica
     if (mode === 'free_play' || mode === 'robot_invasion') {
-      const knotColors = [0xdc2626, 0xd97706, 0x16a34a, 0x2563eb];
+      const knotColors = [0xdc2626, 0xd97706, 0x9333ea, 0x2563eb];
       const startIndices = [0, 4, 8, 12];
       for (let i = 0; i < 4; i++) {
         const startCell = BALLOON_ROAM_CELLS[startIndices[i] % BALLOON_ROAM_CELLS.length];
@@ -1506,6 +1566,7 @@ export class GameEngine {
           respawnTimer: 0,
         });
       }
+      this.ensureVantBalloon();
     }
 
     // 2b. Spawn flying tactical drones (2 in Modo Livre, 1 bonus drone in Modo Tempo) with wall-free corridor pathfinding!
@@ -2550,8 +2611,15 @@ export class GameEngine {
 
     const fwdX = -Math.sin(this.playerYaw);
     const fwdZ = -Math.cos(this.playerYaw);
-    const dropX = this.playerPos.x + fwdX * 1.15;
-    const dropZ = this.playerPos.z + fwdZ * 1.15;
+    const rightX = Math.cos(this.playerYaw);
+    const rightZ = -Math.sin(this.playerYaw);
+    const sideOffset = kind === 'mouthpiece' ? 0.28 : -0.28;
+    const rawDropX = this.playerPos.x + fwdX * 2.25 + rightX * sideOffset;
+    const rawDropZ = this.playerPos.z + fwdZ * 2.25 + rightZ * sideOffset;
+    const dropSpot = resolveMazeCollision(rawDropX, rawDropZ, 0.35, this.getCurrentGrid());
+    const dropX = dropSpot.x;
+    const dropZ = dropSpot.z;
+    const noAutoLootUntil = this.elapsedSeconds + 3.5;
 
     if (kind === 'mouthpiece') {
       if (weapon.mouthpieceLevel === 0) return;
@@ -2561,6 +2629,7 @@ export class GameEngine {
         mouthpieceLevel: lvl,
         popFromX: this.playerPos.x,
         popFromZ: this.playerPos.z,
+        noAutoLootUntil,
         label: MOUTHPIECE_SPECS[lvl].name,
       });
       this.sound.playAimShift();
@@ -2575,6 +2644,7 @@ export class GameEngine {
         holderDarts: oldDarts,
         popFromX: this.playerPos.x,
         popFromZ: this.playerPos.z,
+        noAutoLootUntil,
         label: `${spec.name} (${oldDarts}/${spec.capacity})`,
       });
       this.sound.playAimShift();
@@ -2954,6 +3024,10 @@ export class GameEngine {
     this.emitHud();
   }
 
+  private applyLeftHandedMode() {
+    this.viewModelRoot.scale.set(this.settings.leftHandedMode ? -1 : 1, 1, 1);
+  }
+
   public updateSettings(partial: Partial<GameSettings>) {
     this.settings = {
       ...this.settings,
@@ -2963,6 +3037,7 @@ export class GameEngine {
         : this.settings.gamepadBindings,
     };
     this.sound.setSoundProfile(this.settings.soundProfile);
+    this.applyLeftHandedMode();
     if (this.settings.sprintMode === 'hold') {
       this.sprintToggledOn = false;
     }
@@ -4141,6 +4216,7 @@ export class GameEngine {
       sheetAmount?: number;
       popFromX?: number;
       popFromZ?: number;
+      noAutoLootUntil?: number;
       label: string;
     },
   ) {
@@ -4183,6 +4259,7 @@ export class GameEngine {
       popFromX: opts.popFromX,
       popFromZ: opts.popFromZ,
       popProgress: hasPop ? 0 : 1,
+      noAutoLootUntil: opts.noAutoLootUntil,
       group: mesh,
       collected: false,
     });
@@ -5840,17 +5917,18 @@ export class GameEngine {
             this.weaponPivot.remove(this.attachAnimOldPropMesh);
             this.attachAnimOldPropMesh = null;
           }
+          // Step 1: Bring mouthpiece all the way up until it TOUCHES/SEATS onto the back of the weapon
           const u = (p - removeEndT) / Math.max(0.01, approachEndT - removeEndT);
           const ease = u * u * (3 - 2 * u);
           const mx = THREE.MathUtils.lerp(0.14, 0.0, ease);
           const my = THREE.MathUtils.lerp(-0.15, 0.0, ease);
-          const mz = THREE.MathUtils.lerp(0.13, 0.072, ease);
+          const mz = THREE.MathUtils.lerp(0.13, 0.018, ease);
           if (this.attachAnimPropMesh) {
             this.attachAnimPropMesh.visible = true;
             this.attachAnimPropMesh.position.set(mx, my, mz);
             this.attachAnimPropMesh.rotation.set(0, 0, 0);
           }
-          _reloadHandPos.set(mx + 0.025, my - 0.015, mz + 0.025);
+          _reloadHandPos.set(mx + 0.025, my - 0.015, mz + 0.024);
           _reloadHandRot.set(0.28, -0.45, 0.35);
           this.hands.applyReloadPose(
             0,
@@ -5859,12 +5937,13 @@ export class GameEngine {
             _reloadHandRot,
           );
         } else if (p < screwEndT) {
+          // Step 2: Now seated against the barrel -> twist/screw ("enroscar") it firmly in place!
           if (!this.attachAnimSoundPlayed) {
             this.attachAnimSoundPlayed = true;
             this.sound.playMouthpieceScrew();
           }
           const screwU = (p - approachEndT) / Math.max(0.01, screwEndT - approachEndT);
-          const mz = THREE.MathUtils.lerp(0.072, 0.008, screwU);
+          const mz = THREE.MathUtils.lerp(0.018, 0.004, screwU);
           const twistAngle = screwU * Math.PI * 4.0;
           const handWristTwist = Math.sin(screwU * Math.PI * 4) * 0.56;
           if (this.attachAnimPropMesh) {
@@ -6350,10 +6429,27 @@ export class GameEngine {
   }
 
   private updateBalloons(dt: number, elapsed: number) {
-    if (this.gameMode !== 'free_play' && this.gameMode !== 'robot_invasion') return;
+    if (
+      this.gameMode !== 'free_play' &&
+      this.gameMode !== 'robot_invasion' &&
+      !this.supportsVantBalloon()
+    ) {
+      return;
+    }
+    if (this.supportsVantBalloon()) {
+      this.ensureVantBalloon();
+    }
+    if (this.vantRevealTimer > 0) {
+      this.vantRevealTimer = Math.max(0, this.vantRevealTimer - dt);
+    }
     const grid = this.getCurrentGrid();
 
     for (const b of this.balloons) {
+      if (b.isVant && !this.supportsVantBalloon()) {
+        b.state = 'popped';
+        b.group.visible = false;
+        continue;
+      }
       if (b.state === 'popped') {
         b.respawnTimer -= dt;
         if (b.respawnTimer <= 0) {
@@ -6406,14 +6502,16 @@ export class GameEngine {
         }
       }
 
-      const bob = Math.sin(elapsed * 2.4 + b.phaseOffset) * 0.22;
+      const bob = Math.sin(elapsed * (b.isVant ? 3.6 : 2.4) + b.phaseOffset) * (b.isVant ? 0.28 : 0.22);
       b.y = b.baseY + bob;
       b.group.position.set(b.x, b.y, b.z);
 
-      // Face playfully toward the player with gentle goofy sway so the funny faces are always hilarious to spot!
+      // Face playfully toward the player with gentle goofy sway (VANT wobbles extra crazy!)
       const toPlayerYaw = Math.atan2(this.camera.position.x - b.x, this.camera.position.z - b.z);
-      b.group.rotation.y = toPlayerYaw + Math.sin(elapsed * 1.7 + b.phaseOffset) * 0.25;
-      b.group.rotation.z = Math.sin(elapsed * 2.1 + b.phaseOffset) * 0.08;
+      b.group.rotation.y =
+        toPlayerYaw + Math.sin(elapsed * (b.isVant ? 3.2 : 1.7) + b.phaseOffset) * (b.isVant ? 0.38 : 0.25);
+      b.group.rotation.z =
+        Math.sin(elapsed * (b.isVant ? 4.4 : 2.1) + b.phaseOffset) * (b.isVant ? 0.16 : 0.08);
     }
   }
 
@@ -7186,13 +7284,22 @@ export class GameEngine {
     }
     balloon.state = 'popped';
     balloon.group.visible = false;
-    balloon.respawnTimer = BALLOON_RESPAWN_SECONDS;
+    balloon.respawnTimer = balloon.isVant ? this.getNextVantSpawnDelay() : BALLOON_RESPAWN_SECONDS;
 
     // Notify robots within 15m of the balloon pop (+4s speed boost & investigation unless player was spotted closer!)
     this.emitNoise(balloon.x, balloon.z, 15.0, 'balloon');
 
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
+
+    // Special VANT green crazy-face balloon: activates 10-second live enemy radar!
+    if (balloon.isVant) {
+      this.vantRevealTimer = this.vantRevealDuration;
+      this.sound.playVantRadarPulse();
+      this.emitRadar();
+      this.emitHud();
+      return;
+    }
 
     // Independent chance for popped balloons to drop Red Health Pack (10% in Invasão Robótica) or regular Boost (28%)
     let boostDropName: string | null = null;
@@ -7461,9 +7568,11 @@ export class GameEngine {
       } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
         const supports = WEAPON_SPECS[active.level].supportsMouthpiece;
         const isUpgrade = p.mouthpieceLevel > active.mouthpieceLevel;
+        const canAutoLoot = !p.noAutoLootUntil || this.elapsedSeconds >= p.noAutoLootUntil;
         if (
           supports &&
           this.settings.autoLootAttachments &&
+          canAutoLoot &&
           popSettled &&
           dist <= 1.25 &&
           isUpgrade
@@ -7484,9 +7593,11 @@ export class GameEngine {
         const isHolderUpgrade =
           active.ammoHolder === 'none' ||
           (active.ammoHolder === 'quiver' && targetHolder === 'drum');
+        const canAutoLoot = !p.noAutoLootUntil || this.elapsedSeconds >= p.noAutoLootUntil;
         if (
           supports &&
           this.settings.autoLootAttachments &&
+          canAutoLoot &&
           popSettled &&
           dist <= 1.25 &&
           isHolderUpgrade
@@ -8831,7 +8942,7 @@ export class GameEngine {
   }
 
   private applyPlayerDamage(amount: number) {
-    if (!this.hasHealthMechanic() || this.phase !== 'playing') return;
+    if (!this.hasHealthMechanic() || (this.phase !== 'playing' && this.phase !== 'crafting')) return;
     this.playerHealth = Math.max(0, this.playerHealth - amount);
     this.damageFlash = 1.0;
     this.recoilKick = Math.min(1, this.recoilKick + 0.35);
@@ -8840,6 +8951,8 @@ export class GameEngine {
 
     if (this.playerHealth <= 0) {
       this.phase = 'defeated';
+      this.craftingRig.group.visible = false;
+      this.activeCrate = null;
       this.wasPointerLocked = false;
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock?.();
@@ -9560,6 +9673,18 @@ export class GameEngine {
       }
     }
 
+    // VANT active (10s): reveal live enemy positions (robots in Invasão Robótica & opponents in Arena!)
+    if (this.vantRevealTimer > 0) {
+      for (const r of this.robots) {
+        blips.push({ x: r.x, z: r.z, type: r.variant === 'boss' ? 'boss' : 'enemy' });
+      }
+      if (this.multiplayerMode === 'arena') {
+        for (const av of this.remoteAvatars.values()) {
+          blips.push({ x: av.targetPos.x, z: av.targetPos.z, type: 'enemy' });
+        }
+      }
+    }
+
     let maxAwareness = 0;
     let anyDetected = false;
     for (const r of this.robots) {
@@ -9589,6 +9714,7 @@ export class GameEngine {
               : 'LABIRINTO · MODO TEMPO',
       stealthState,
       stealthLevel: anyDetected ? 1 : maxAwareness,
+      vantRemainingSeconds: this.vantRevealTimer > 0 ? Math.ceil(this.vantRevealTimer) : 0,
     };
     if (this.radarDrawCallback) {
       this.radarDrawCallback(snapshot);
@@ -9699,6 +9825,9 @@ export class GameEngine {
       this.updateChests(dt, this.elapsedSeconds);
       this.updateParticles(dt);
 
+      if (this.damageFlash > 0) {
+        this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
+      }
       if (this.toastTimer > 0) {
         this.toastTimer -= dt;
         if (this.toastTimer <= 0) this.toast = null;

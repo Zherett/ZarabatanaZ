@@ -196,7 +196,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.11.2 BETA
+          ZARABATANAZ · v0.13.2 BETA
         </span>
       </div>
     </div>
@@ -376,8 +376,8 @@ const InventoryModal: React.FC<{
         <TapeStrip
           className={
             slotIndex === 0
-              ? '-top-1.5 -left-2 -rotate-[24deg]'
-              : '-top-1.5 -right-2 rotate-[24deg]'
+              ? 'top-[2px] -left-[14px] -rotate-45'
+              : 'top-[2px] -right-[14px] rotate-45'
           }
         />
 
@@ -659,8 +659,8 @@ const InventoryModal: React.FC<{
         ref={modalRef}
         className="relative w-full max-w-4xl bg-[rgba(12,15,18,0.97)] border border-white/25 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto"
       >
-        <TapeStrip className="-top-1.5 left-8 -rotate-[20deg]" />
-        <TapeStrip className="-bottom-1.5 right-8 rotate-[20deg]" />
+        <TapeStrip className="top-[2px] -left-[14px] -rotate-45" />
+        <TapeStrip className="bottom-[2px] -right-[14px] -rotate-45" />
 
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/15">
@@ -1414,7 +1414,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
               ref={settingsModalRef}
               className="relative w-full max-w-3xl h-[min(660px,86vh)] flex flex-col bg-[rgba(14,17,20,0.98)] border border-white/25 text-white shadow-2xl overflow-hidden"
             >
-              <TapeStrip className="-top-1.5 right-6 rotate-[24deg]" />
+              <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
               <div className="flex items-center justify-between px-5 md:px-6 py-4 border-b border-white/15 shrink-0">
                 <div>
                   <div className="font-display text-sm md:text-base font-extrabold tracking-[0.16em] text-amber-300">
@@ -1628,6 +1628,31 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           }`}
                         >
                           {hud.settings.centerDot ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-gp-item="acc-left-handed"
+                        onClick={() =>
+                          onUpdateSettings({ leftHandedMode: !hud.settings.leftHandedMode })
+                        }
+                        className="w-full py-2.5 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                      >
+                        <div className="text-left">
+                          <div className="text-white/90 font-medium">Modo Canhoto</div>
+                          <div className="text-[10px] text-white/45 mt-0.5">
+                            Inverte a posição das armas, mãos, animações de recarga/encaixe e bancada de craft.
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                            hud.settings.leftHandedMode
+                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                              : 'bg-white/10 border border-white/20 text-white/50'
+                          }`}
+                        >
+                          {hud.settings.leftHandedMode ? 'ON' : 'OFF'}
                         </span>
                       </button>
 
@@ -2332,7 +2357,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       }}
                       className="group relative w-full text-left px-5 py-4 bg-[rgba(14,28,38,0.9)] hover:bg-[rgba(20,42,56,0.96)] border-2 border-cyan-400/90 shadow-[0_0_22px_rgba(34,211,238,0.24)] rounded-sm transition-all cursor-pointer"
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <Crosshair className="w-5 h-5 text-cyan-300 shrink-0" />
@@ -2399,7 +2424,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     }}
                     className="group relative w-full text-left px-6 py-5 bg-[rgba(48,36,18,0.9)] hover:bg-[rgba(68,49,22,0.96)] border-2 border-amber-400/95 shadow-[0_0_26px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
                   >
-                    <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
+                    <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2.5">
                         <span className="font-display text-2xl font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
@@ -2433,7 +2458,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       }}
                       className="group relative text-left px-4 py-4 bg-[rgba(36,15,17,0.88)] hover:bg-[rgba(54,20,24,0.95)] border border-red-400/75 hover:border-red-300 rounded-sm transition-all cursor-pointer"
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[22deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Swords className="w-4 h-4 text-red-300 shrink-0" />
@@ -2461,7 +2486,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       }}
                       className="group relative text-left px-4 py-4 bg-[rgba(14,26,34,0.88)] hover:bg-[rgba(20,38,50,0.95)] border border-cyan-400/75 hover:border-cyan-300 rounded-sm transition-all cursor-pointer"
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[22deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Crosshair className="w-4 h-4 text-cyan-300 shrink-0" />
@@ -2489,7 +2514,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       }}
                       className="group relative text-left px-4 py-4 bg-[rgba(18,30,24,0.88)] hover:bg-[rgba(24,44,34,0.95)] border border-emerald-400/75 hover:border-emerald-300 rounded-sm transition-all cursor-pointer"
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[22deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Backpack className="w-4 h-4 text-emerald-300 shrink-0" />
@@ -2552,7 +2577,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         modeFocusIdx === 0 ? 'ring-2 ring-amber-300/80' : ''
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <Clock className="w-5 h-5 text-amber-300 shrink-0" />
@@ -2594,7 +2619,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         modeFocusIdx === 1 ? 'ring-2 ring-emerald-300/80' : ''
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <Compass className="w-5 h-5 text-emerald-300 shrink-0" />
@@ -2636,7 +2661,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         modeFocusIdx === 2 ? 'ring-2 ring-cyan-300/80' : ''
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <Crosshair className="w-5 h-5 text-cyan-300 shrink-0" />
@@ -2678,7 +2703,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         modeFocusIdx === 3 ? 'ring-2 ring-red-300/80' : ''
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[28deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <Swords className="w-5 h-5 text-red-300 shrink-0" />
@@ -2751,7 +2776,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         mainFocusIdx === 0 ? 'ring-2 ring-amber-300/75' : ''
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div>
                         <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
                           [ JOGAR ]
@@ -2859,7 +2884,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           : 'border-amber-300/35 hover:border-amber-300/75'
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-4 rotate-[24deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div>
                         <div className="font-display text-base font-bold tracking-[0.08em] text-amber-200 group-hover:text-amber-100">
                           [ OFICINA ]
@@ -2897,7 +2922,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           : 'border-white/30 hover:border-white/55'
                       }`}
                     >
-                      <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div>
                         <div className="font-display text-base font-bold tracking-[0.08em] text-white">
                           [ CONFIGURAÇÕES ]
@@ -2969,7 +2994,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       pauseFocusIdx === 0 ? 'ring-2 ring-amber-300/75' : ''
                     }`}
                   >
-                    <TapeStrip className="-top-1.5 right-3 rotate-[30deg]" />
+                    <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                     <div>
                       <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
                         [ CONTINUAR ]
@@ -3005,7 +3030,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         : 'border-white/30 hover:border-white/55'
                     }`}
                   >
-                    <TapeStrip className="-top-1.5 right-4 rotate-[26deg]" />
+                    <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                     <div>
                       <div className="font-display text-base font-bold tracking-[0.08em] text-white">
                         [ REINICIAR PARTIDA ]
@@ -3111,7 +3136,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         : 'border-white/30 hover:border-white/55'
                     }`}
                   >
-                    <TapeStrip className="-bottom-1.5 left-4 rotate-[28deg]" />
+                    <TapeStrip className="bottom-[2px] -left-[14px] rotate-45" />
                     <div>
                       <div className="font-display text-base font-bold tracking-[0.08em] text-white">
                         [ MENU PRINCIPAL ]
@@ -3131,13 +3156,12 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           {isPaused && (
             <div className="pointer-events-auto w-full max-w-[360px] bg-[rgba(12,15,18,0.88)] border border-white/22 p-5 text-white shadow-xl">
               <div className="font-display text-xs font-extrabold tracking-[0.16em] text-amber-300 mb-3">
-                BOOSTS ATIVOS (BAÚS)
+                BOOSTS ATIVOS
               </div>
               {hud.activeBoosts.length === 0 ? (
                 <p className="text-xs text-white/60 leading-relaxed">
-                  Nenhum boost ativo no momento. Abra <strong className="text-amber-200">Baús</strong>{' '}
-                  pelo mapa para encontrar boosts temporários de Estamina (5 min), Mira &amp; Recarga
-                  (5 min) e Craft Ágil (3 min).
+                  Nenhum boost ativo no momento. Colete boosts temporários pelo mapa de Estamina,
+                  Mira &amp; Recarga e Craft Ágil (2 min).
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -3182,7 +3206,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         {howToPlayOpen && (
           <div className="fixed inset-0 z-40 pointer-events-auto flex items-center justify-center bg-[rgba(6,8,10,0.78)] p-6">
             <div className="relative w-full max-w-xl bg-[rgba(14,17,20,0.96)] border border-white/25 p-7 text-white shadow-2xl">
-              <TapeStrip className="-top-1.5 right-6 rotate-[24deg]" />
+              <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <div className="text-[11px] font-display font-bold tracking-[0.18em] text-amber-300">
@@ -3570,8 +3594,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-[rgba(7,10,12,0.82)] p-6 select-none">
       <div className="relative w-full max-w-lg bg-[rgba(14,17,20,0.96)] border border-white/25 p-8 text-white shadow-2xl">
-        <TapeStrip className="-top-1.5 right-5 rotate-[28deg]" />
-        <TapeStrip className="-bottom-1.5 left-5 rotate-[28deg]" />
+        <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
+        <TapeStrip className="bottom-[2px] -left-[14px] rotate-45" />
 
         <div
           className={`text-xs font-display font-semibold tracking-[0.18em] mb-1.5 ${

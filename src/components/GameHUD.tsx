@@ -401,8 +401,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         />
       )}
 
-      {/* TOP-CENTER CIRCULAR ROBOT / BOSS STATUS RING (Invasão Robótica) */}
-      {!isCrafting && hud.gameMode === 'robot_invasion' && (
+      {/* TOP-CENTER CIRCULAR ROBOT / BOSS STATUS RING (Invasão Robótica — also visible during Craft!) */}
+      {hud.gameMode === 'robot_invasion' && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
           {(() => {
             const radius = 27;
@@ -733,7 +733,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 : 'border-white/30'
             }`}
           >
-            <TapePatch className="-top-1.5 -left-2 -rotate-[32deg]" />
+            <TapePatch className="top-[2px] -left-[13px] -rotate-45" />
             <ChevronLeft className="w-4 h-4 text-white/80" />
             <span>[ VOLTAR ]</span>
           </button>
@@ -765,8 +765,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     : 'border-white/30'
                 }`}
               >
-                <TapePatch className="-top-1.5 -right-2 rotate-[35deg]" />
-                <TapePatch className="-bottom-1.5 -left-2 rotate-[35deg]" />
+                <TapePatch className="top-[2px] -right-[13px] rotate-45" />
+                <TapePatch className="bottom-[2px] -left-[13px] rotate-45" />
 
                 <div className="space-y-3 font-display text-base font-bold tracking-wider text-white">
                   <div className="flex items-center gap-3.5">
@@ -1098,7 +1098,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     : 'bg-[rgba(18,20,22,0.78)] border-white/22 text-white/40 cursor-not-allowed'
                 } ${hud.gamepadConnected && craftFocusIdx === 0 ? 'ring-2 ring-amber-300 scale-[1.02]' : ''}`}
               >
-                <TapePatch className="-bottom-1.5 -left-2 rotate-[34deg]" />
+                <TapePatch className="bottom-[2px] -left-[13px] rotate-45" />
                 <Scissors
                   className={`w-6 h-6 shrink-0 ${canCutSheet ? 'text-white' : 'text-white/35'}`}
                 />
@@ -1133,7 +1133,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     : 'bg-[rgba(18,20,22,0.78)] border-white/22 text-white/40 cursor-not-allowed'
                 } ${hud.gamepadConnected && craftFocusIdx === 1 ? 'ring-2 ring-amber-300 scale-[1.02]' : ''}`}
               >
-                <TapePatch className="-top-1.5 -right-2 rotate-[34deg]" />
+                <TapePatch className="top-[2px] -right-[13px] rotate-45" />
                 <PaperDartDiagonalIcon
                   className={`w-6 h-6 shrink-0 ${canMakeDart ? 'text-white' : 'text-white/35'}`}
                 />
@@ -1157,6 +1157,32 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             </div>
           </div>
         </>
+      )}
+
+      {/* PLAYER HEALTH BAR DURING CRAFTING (Invasão Robótica / Health modes so player sees enemy damage!) */}
+      {isCrafting && hud.hasHealthMechanic && (
+        <div className="absolute bottom-5 left-6 z-20 w-[220px] px-2.5 py-1.5 bg-[rgba(18,8,10,0.82)] border border-red-400/55 shadow-[0_0_12px_rgba(239,68,68,0.22)]">
+          <div className="flex items-center justify-between text-[10px] font-display tracking-[0.12em] mb-1">
+            <span className="text-red-300 font-bold">♥ VIDA</span>
+            <span className="font-mono-num text-[11px] font-bold text-white">
+              {hud.playerHealth} / {hud.playerMaxHealth}
+            </span>
+          </div>
+          <div className="w-full h-2.5 bg-black/60 border border-white/10 overflow-hidden">
+            <div
+              className={`h-full transition-[width] duration-150 ${
+                hud.playerHealth <= 30
+                  ? 'bg-red-500 animate-pulse'
+                  : hud.playerHealth <= 60
+                    ? 'bg-amber-400'
+                    : 'bg-red-500'
+              }`}
+              style={{
+                width: `${Math.max(0, Math.min(100, (hud.playerHealth / Math.max(1, hud.playerMaxHealth)) * 100))}%`,
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {/* CONTEXTUAL PROMPTS + GREEN STAMINA BAR (Bottom-Center — playing only) */}

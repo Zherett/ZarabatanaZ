@@ -741,6 +741,7 @@ export interface GameSettings {
   soundProfile: SoundProfile; // 'real' (default recorded samples) | 'digital' (pleasant synthesized sounds)
   autoReload: boolean; // Accessibility: auto-reload empty chamber when ammo available (off by default)
   centerDot: boolean; // Accessibility: permanent center white dot to prevent motion sickness (off by default)
+  leftHandedMode: boolean; // Accessibility: mirror hands, weapon viewmodel, animations & crafting rig (off by default)
   showTelemetry: boolean;
   autoLootPaper: boolean;
   autoLootAttachments: boolean;
@@ -771,6 +772,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   soundProfile: 'real',
   autoReload: false,
   centerDot: false,
+  leftHandedMode: false,
   showTelemetry: false,
   autoLootPaper: true,
   autoLootAttachments: true,
@@ -840,7 +842,7 @@ export const BOOST_SPECS: Record<BoostKind, BoostSpec> = {
     shortName: 'CRAFT ÁGIL',
     durationSeconds: 120, // 2 min
     colorHex: 0xfbbf24,
-    description: 'Dobra a folha para cortar mais rápido e faz dardos com palma/torção ágil.',
+    description: 'Acelera o recorte de papel em tiras e a produção de dardos na bancada de craft.',
   },
 };
 
@@ -861,7 +863,7 @@ export interface HudToast {
 export interface RadarBlip {
   x: number;
   z: number;
-  type: 'target' | 'crate' | 'weapon' | 'quiver' | 'ammo' | 'drone';
+  type: 'target' | 'crate' | 'weapon' | 'quiver' | 'ammo' | 'drone' | 'enemy' | 'boss';
 }
 
 export interface RadarSnapshot {
@@ -874,6 +876,7 @@ export interface RadarSnapshot {
   areaLabel: string;
   stealthState?: StealthState;
   stealthLevel?: number; // 0..1 circular yellow fill progress
+  vantRemainingSeconds?: number; // > 0 while VANT enemy-reveal radar is active
 }
 
 export interface GameHudState {

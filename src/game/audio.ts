@@ -1337,5 +1337,31 @@ export class SoundEngine {
       osc.stop(t0 + 0.11);
     });
   }
+
+  /** Tactical sonar double-ping when popping a VANT radar balloon */
+  public playVantRadarPulse() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pings = [
+      { delay: 0, freq: 980, endFreq: 1320, dur: 0.16, gain: 0.16 },
+      { delay: 0.14, freq: 1320, endFreq: 1760, dur: 0.22, gain: 0.14 },
+    ];
+    for (const p of pings) {
+      const t0 = now + p.delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(p.endFreq, t0 + p.dur);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(p.gain, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + p.dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + p.dur + 0.02);
+    }
+  }
 }
 

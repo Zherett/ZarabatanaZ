@@ -20,6 +20,7 @@ export interface ProceduralTextures {
   crateMap: THREE.CanvasTexture;
   chestMap: THREE.CanvasTexture;
   balloonFaceMaps: THREE.CanvasTexture[];
+  vantBalloonFaceMap: THREE.CanvasTexture;
   skyMap: THREE.CanvasTexture;
   puffSprite: THREE.CanvasTexture;
   dispose: () => void;
@@ -738,7 +739,7 @@ function generateBalloonFaceTextures(maxAniso: number): THREE.CanvasTexture[] {
   const palette: { bg: string; variant: number }[] = [
     { bg: '#ef4444', variant: 0 }, // Goofy tongue-out red balloon
     { bg: '#f59e0b', variant: 1 }, // Bucktooth cheeky amber balloon
-    { bg: '#22c55e', variant: 2 }, // Dizzy spiral-eyes green balloon
+    { bg: '#a855f7', variant: 2 }, // Dizzy spiral-eyes purple balloon (reserves green for VANT!)
     { bg: '#3b82f6', variant: 3 }, // Wink & silly grin blue balloon
   ];
 
@@ -886,6 +887,127 @@ function generateBalloonFaceTextures(maxAniso: number): THREE.CanvasTexture[] {
     tex.wrapT = THREE.ClampToEdgeWrapping;
     return tex;
   });
+}
+
+/** Special VANT neon-green balloon with an unmistakable crazy/maniacal cartoon face */
+function generateVantBalloonFaceTexture(maxAniso: number): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(256, 256);
+
+  // Vivid radioactive-green latex base
+  ctx.fillStyle = '#16a34a';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Bright lime radial glow for instant visibility across the maze
+  const sheen = ctx.createRadialGradient(96, 82, 10, 128, 128, 148);
+  sheen.addColorStop(0, '#bef264');
+  sheen.addColorStop(0.32, '#4ade80');
+  sheen.addColorStop(0.72, '#16a34a');
+  sheen.addColorStop(1, '#14532d');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle radar ring accent around the face
+  const cx = 128;
+  const cy = 124;
+  ctx.strokeStyle = 'rgba(220, 252, 231, 0.35)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 74, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Wild asymmetrical crazy eyebrows
+  ctx.strokeStyle = '#052e16';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 46, cy - 42);
+  ctx.lineTo(cx - 10, cy - 28);
+  ctx.moveTo(cx + 46, cy - 30);
+  ctx.lineTo(cx + 12, cy - 44);
+  ctx.stroke();
+
+  // Giant bulging left eye (huge white sclera + bloodshot/crazy spiral + pinpoint pupil)
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.arc(cx - 25, cy - 12, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crazy spiral ring inside left eye
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let a = 0; a < Math.PI * 3.8; a += 0.25) {
+    const r = 3 + a * 1.25;
+    const sx = cx - 25 + Math.cos(a) * r;
+    const sy = cy - 12 + Math.sin(a) * r;
+    if (a === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.arc(cx - 25, cy - 12, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Smaller twitchy wide-open right eye with off-center crazy pupil
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.arc(cx + 25, cy - 16, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.arc(cx + 28, cy - 19, 3.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Huge maniacal jagged toothy grin
+  ctx.fillStyle = '#18181b';
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 44, cy + 12);
+  ctx.quadraticCurveTo(cx, cy + 56, cx + 44, cy + 10);
+  ctx.quadraticCurveTo(cx, cy + 26, cx - 44, cy + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Jagged crazy white teeth inside the grin
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.moveTo(cx - 34, cy + 16);
+  ctx.lineTo(cx - 26, cy + 31);
+  ctx.lineTo(cx - 17, cy + 19);
+  ctx.lineTo(cx - 7, cy + 36);
+  ctx.lineTo(cx + 4, cy + 21);
+  ctx.lineTo(cx + 15, cy + 35);
+  ctx.lineTo(cx + 24, cy + 19);
+  ctx.lineTo(cx + 34, cy + 29);
+  ctx.lineTo(cx + 38, cy + 14);
+  ctx.closePath();
+  ctx.fill();
+
+  // Small bold "VANT" stencil mark on forehead
+  ctx.fillStyle = '#052e16';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('VANT', cx, cy - 52);
+
+  const tex = configureTexture(c, true, maxAniso, 1, 1);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
 }
 
 /** Sunlit open-air daytime sky dome gradient + soft clouds */
@@ -1162,6 +1284,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const crateMap = generateCrateTexture(maxAnisotropy);
   const chestMap = generateChestTexture(maxAnisotropy);
   const balloonFaceMaps = generateBalloonFaceTextures(maxAnisotropy);
+  const vantBalloonFaceMap = generateVantBalloonFaceTexture(maxAnisotropy);
   const skyMap = generateSkyTexture(maxAnisotropy);
   const puffSprite = generatePuffSprite();
 
@@ -1185,6 +1308,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     crateMap,
     chestMap,
     ...balloonFaceMaps,
+    vantBalloonFaceMap,
     skyMap,
     puffSprite,
   ];
@@ -1209,6 +1333,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     crateMap,
     chestMap,
     balloonFaceMaps,
+    vantBalloonFaceMap,
     skyMap,
     puffSprite,
     dispose: () => {

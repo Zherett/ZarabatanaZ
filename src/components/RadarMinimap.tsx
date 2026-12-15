@@ -131,6 +131,7 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
+  const vantBadgeRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const backdrop = buildStaticBackdrop();
@@ -174,17 +175,50 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
 
       const cosY = Math.cos(radar.playerYaw);
       const sinY = Math.sin(radar.playerYaw);
+      const nowSec = performance.now() * 0.001;
+      const vantSec = radar.vantRemainingSeconds ?? 0;
+
+      // Subtle expanding green sonar wave when VANT is active
+      if (vantSec > 0) {
+        const waveFrac = (nowSec * 0.75) % 1;
+        const waveR = 8 + waveFrac * (HALF - 12);
+        ctx.save();
+        ctx.strokeStyle = `rgba(74, 222, 128, ${(1 - waveFrac) * 0.55})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(HALF, HALF, waveR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       for (const blip of radar.blips) {
-        if (blip.type !== 'target' && blip.type !== 'crate' && blip.type !== 'drone') continue;
+        if (
+          blip.type !== 'target' &&
+          blip.type !== 'crate' &&
+          blip.type !== 'drone' &&
+          blip.type !== 'enemy' &&
+          blip.type !== 'boss'
+        ) {
+          continue;
+        }
         const dx = blip.x - radar.playerX;
         const dz = blip.z - radar.playerZ;
         const rx = dx * cosY - dz * sinY;
         const fwd = -dx * sinY - dz * cosY;
-        const px = HALF + rx * SCALE;
-        const py = HALF - fwd * SCALE;
+        let px = HALF + rx * SCALE;
+        let py = HALF - fwd * SCALE;
+        const maxR = HALF - 7;
         const distSq = (px - HALF) * (px - HALF) + (py - HALF) * (py - HALF);
-        if (distSq > (HALF - 7) * (HALF - 7)) continue;
+        if (distSq > maxR * maxR) {
+          if (blip.type === 'enemy' || blip.type === 'boss') {
+            // Clamp VANT-revealed distant enemies to the radar rim so player knows their direction!
+            const d = Math.sqrt(distSq);
+            px = HALF + ((px - HALF) / d) * (maxR - 1);
+            py = HALF + ((py - HALF) / d) * (maxR - 1);
+          } else {
+            continue;
+          }
+        }
 
         if (blip.type === 'crate') {
           const s = 6.6;
@@ -211,6 +245,42 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
           ctx.fill();
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 1;
+          ctx.stroke();
+        } else if (blip.type === 'boss') {
+          // Pulsing crimson diamond with gold core for Boss revealed by VANT
+          const pulse = 1 + Math.sin(nowSec * 8) * 0.2;
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(px, py, 8 * pulse, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#dc2626';
+          ctx.beginPath();
+          ctx.moveTo(px, py - 6.5);
+          ctx.lineTo(px + 6.5, py);
+          ctx.lineTo(px, py + 6.5);
+          ctx.lineTo(px - 6.5, py);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        } else if (blip.type === 'enemy') {
+          // Pulsing bright red dot for VANT-revealed enemy robots / arena opponents
+          const pulse = 1 + Math.sin(nowSec * 9) * 0.25;
+          ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(px, py, 6.2 * pulse, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.1;
           ctx.stroke();
         } else {
           ctx.fillStyle = '#ef4444';
@@ -277,6 +347,14 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
           labelRef.current.textContent = radar.areaLabel;
         }
       }
+      if (vantBadgeRef.current) {
+        if (vantSec > 0) {
+          vantBadgeRef.current.style.display = 'inline-flex';
+          vantBadgeRef.current.textContent = `VANT ATIVO · ${vantSec}s`;
+        } else {
+          vantBadgeRef.current.style.display = 'none';
+        }
+      }
     };
 
     onRegisterDraw(draw);
@@ -301,6 +379,11 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
       >
         {initialLabel}
       </div>
+      <div
+        ref={vantBadgeRef}
+        style={{ display: 'none' }}
+        className="px-2.5 py-0.5 bg-[rgba(6,44,22,0.88)] border border-emerald-400 text-[10px] font-display font-extrabold tracking-widest text-emerald-300 shadow-[0_0_10px_rgba(34,197,94,0.35)]"
+      />
     </div>
   );
 };
@@ -403,6 +486,26 @@ export const FullArenaMapOverlay: React.FC<FullArenaMapOverlayProps> = ({
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 1.2;
           ctx.stroke();
+        } else if (blip.type === 'boss') {
+          ctx.fillStyle = '#dc2626';
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - 8);
+          ctx.lineTo(p.x + 8, p.y);
+          ctx.lineTo(p.x, p.y + 8);
+          ctx.lineTo(p.x - 8, p.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        } else if (blip.type === 'enemy') {
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
         } else if (blip.type === 'target') {
           ctx.fillStyle = '#ef4444';
           ctx.beginPath();
@@ -492,7 +595,7 @@ export const FullArenaMapOverlay: React.FC<FullArenaMapOverlayProps> = ({
             <span className="w-2.5 h-2.5 bg-amber-500 inline-block" /> CAIXOTE
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" /> ALVO
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" /> ALVO / INIMIGO (VANT)
           </span>
         </div>
       </div>
