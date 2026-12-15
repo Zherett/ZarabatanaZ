@@ -195,7 +195,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.10.1 BETA
+          ZARABATANAZ · v0.10.2 BETA
         </span>
       </div>
     </div>
@@ -1346,12 +1346,12 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           </button>
         </div>
 
-        {/* CENTERED SETTINGS MODAL WITH SIDEBAR CATEGORIES (100% Gamepad & Mouse navigable!) */}
+        {/* CENTERED SETTINGS MODAL WITH SIDEBAR CATEGORIES (Fixed height across all tabs!) */}
         {settingsOpen && (
           <div className="fixed inset-0 z-40 pointer-events-auto flex items-center justify-center bg-[rgba(6,8,10,0.82)] p-4 md:p-6">
             <div
               ref={settingsModalRef}
-              className="relative w-full max-w-3xl max-h-[86vh] flex flex-col bg-[rgba(14,17,20,0.98)] border border-white/25 text-white shadow-2xl overflow-hidden"
+              className="relative w-full max-w-3xl h-[min(660px,86vh)] flex flex-col bg-[rgba(14,17,20,0.98)] border border-white/25 text-white shadow-2xl overflow-hidden"
             >
               <TapeStrip className="-top-1.5 right-6 rotate-[24deg]" />
               <div className="flex items-center justify-between px-5 md:px-6 py-4 border-b border-white/15 shrink-0">

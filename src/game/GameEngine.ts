@@ -737,7 +737,7 @@ export class GameEngine {
   private arsenalPedestal: THREE.Group | null = null;
   private arsenalGlowRingMat: THREE.MeshBasicMaterial | null = null;
   private arsenalWeapons = new Map<WorkshopItemId, THREE.Group>();
-  private arsenalWeaponId: WorkshopItemId = 1;
+  private arsenalWeaponId: WorkshopItemId | null = null;
   private arsenalDragging = false;
   private arsenalYaw = 0;
   private arsenalPitch = 0;
@@ -1817,6 +1817,43 @@ export class GameEngine {
     }
   }
 
+  private fitWorkshopWrapper(
+    wrapper: THREE.Group,
+    raw: THREE.Object3D,
+    heroPivot: THREE.Group,
+    opts: { maxHeight: number; maxWidth: number; initRot: [number, number, number] },
+  ): boolean {
+    raw.position.set(0, 0, 0);
+    raw.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(raw);
+    if (box.isEmpty()) {
+      wrapper.userData.needsRefit = true;
+      wrapper.userData.refitArgs = { raw, heroPivot, opts };
+      return false;
+    }
+
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    raw.position.sub(center);
+
+    raw.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = false;
+        o.receiveShadow = false;
+      }
+    });
+
+    const horizMax = Math.max(0.001, size.x, size.z);
+    const vertMax = Math.max(0.001, size.y);
+    const scale = Math.min(opts.maxWidth / horizMax, opts.maxHeight / vertMax);
+    heroPivot.scale.setScalar(scale);
+    heroPivot.rotation.set(opts.initRot[0], opts.initRot[1], opts.initRot[2]);
+    wrapper.userData.needsRefit = false;
+    return true;
+  }
+
   private getOrCreateArsenalWeapon(id: WorkshopItemId): THREE.Group {
     const cached = this.arsenalWeapons.get(id);
     if (cached) return cached;
@@ -1832,18 +1869,13 @@ export class GameEngine {
       }
     });
 
-    const box = new THREE.Box3().setFromObject(raw);
-    const center = new THREE.Vector3();
-    const size = new THREE.Vector3();
-    box.getCenter(center);
-    box.getSize(size);
-    if (!box.isEmpty()) {
-      raw.position.sub(center);
-    }
-
     const heroPivot = new THREE.Group();
     heroPivot.add(raw);
     if (built.keepWeaponSizing) {
+      const box = new THREE.Box3().setFromObject(raw);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      if (!box.isEmpty()) raw.position.sub(center);
       if (id === 'karambit') {
         heroPivot.scale.setScalar(2.05);
         heroPivot.rotation.set(0.15, -0.45, 0.25);
@@ -1852,12 +1884,23 @@ export class GameEngine {
         heroPivot.scale.setScalar(1.22);
         heroPivot.rotation.set(0.08, Math.PI * 0.44, 0.03);
       }
+      wrapper.userData.baseY = 0.25;
+      wrapper.userData.needsRefit = false;
     } else {
-      const maxDim = Math.max(0.001, size.x, size.y, size.z);
-      const targetSize = built.fitSize ?? 0.6;
-      heroPivot.scale.setScalar(targetSize / maxDim);
-      const rot = built.initRot ?? [0.08, 0.35, 0];
-      heroPivot.rotation.set(rot[0], rot[1], rot[2]);
+      const isCompact =
+        id === 'item_bocal_1' ||
+        id === 'item_bocal_2' ||
+        id === 'item_bocal_3' ||
+        id === 'item_quiver' ||
+        id === 'item_drum' ||
+        id === 'item_scissors_1' ||
+        id === 'item_scissors_2' ||
+        id === 'item_scissors_3';
+      const maxHeight = isCompact ? 0.30 : 0.36;
+      const maxWidth = isCompact ? 0.46 : 0.56;
+      const initRot = built.initRot ?? [0.08, 0.35, 0];
+      wrapper.userData.baseY = 0.19;
+      this.fitWorkshopWrapper(wrapper, raw, heroPivot, { maxHeight, maxWidth, initRot });
     }
     wrapper.add(heroPivot);
     wrapper.visible = false;
@@ -1884,7 +1927,17 @@ export class GameEngine {
       this.arsenalTargetPitch = 0;
       this.arsenalIdleSpin = 0;
       this.arsenalSlideAnim = 0;
-      this.setArsenalWeapon(initialWeapon ?? this.menuShowcaseWeapon, 0);
+      if (initialWeapon !== undefined) {
+        this.setArsenalWeapon(initialWeapon, 0);
+      } else if (this.arsenalWeaponId !== null) {
+        this.setArsenalWeapon(this.arsenalWeaponId, 0);
+      }
+    } else {
+      // Clear active showcase item & hide all models when closing any Workshop category
+      this.arsenalWeaponId = null;
+      this.arsenalWeapons.forEach((g) => {
+        g.visible = false;
+      });
     }
   }
 
@@ -1898,7 +1951,7 @@ export class GameEngine {
     if (!this.arsenalScene) return;
     const activeGroup = this.getOrCreateArsenalWeapon(id);
     this.arsenalWeapons.forEach((g) => {
-      g.visible = g === activeGroup;
+      g.visible = g === activeGroup && !activeGroup.userData.needsRefit;
     });
   }
 
@@ -1930,12 +1983,19 @@ export class GameEngine {
       this.arsenalSlideAnim = Math.max(0, this.arsenalSlideAnim - dt * 4.5);
     }
 
-    const activeGroup = this.getOrCreateArsenalWeapon(this.arsenalWeaponId);
-    const slideOffset = this.arsenalSlideAnim * this.arsenalSlideAnim * this.arsenalSlideDir * 0.55;
-    const bob = Math.sin(now * 0.0022) * 0.014;
-    activeGroup.visible = true;
-    activeGroup.position.set(slideOffset, 0.25 + bob, 0.04);
-    activeGroup.rotation.set(this.arsenalPitch, this.arsenalYaw + this.arsenalIdleSpin, 0);
+    if (this.arsenalWeaponId !== null) {
+      const activeGroup = this.getOrCreateArsenalWeapon(this.arsenalWeaponId);
+      if (activeGroup.userData.needsRefit && activeGroup.userData.refitArgs) {
+        const { raw, heroPivot, opts } = activeGroup.userData.refitArgs;
+        this.fitWorkshopWrapper(activeGroup, raw, heroPivot, opts);
+      }
+      const slideOffset = this.arsenalSlideAnim * this.arsenalSlideAnim * this.arsenalSlideDir * 0.55;
+      const bob = Math.sin(now * 0.0022) * 0.014;
+      const baseY = typeof activeGroup.userData.baseY === 'number' ? activeGroup.userData.baseY : 0.22;
+      activeGroup.visible = !activeGroup.userData.needsRefit;
+      activeGroup.position.set(slideOffset, baseY + bob, 0.04);
+      activeGroup.rotation.set(this.arsenalPitch, this.arsenalYaw + this.arsenalIdleSpin, 0);
+    }
 
     if (this.arsenalGlowRingMat) {
       this.arsenalGlowRingMat.opacity = 0.72 + Math.sin(now * 0.003) * 0.16;
@@ -6587,14 +6647,14 @@ export class GameEngine {
         dart.vel.x *= dragFactor;
         dart.vel.z *= dragFactor;
       }
-      // Sniper darts have a subtle natural drop (~0.03m @ 10m, ~0.12m @ 20m, ~0.40m @ 30m)
+      // Sniper darts have a smooth natural drop (~0.03m @ 10m, ~0.09m @ 20m, ~0.22m @ 30m, ~0.43m @ 40m)
       let effectiveGravity = dart.gravity;
       if (dart.isSniper && !dart.bounced) {
         const distFromOrigin = dart.pos.distanceTo(dart.originPos);
         const ramp =
-          distFromOrigin <= 14
+          distFromOrigin <= 20
             ? 1.0
-            : 1.0 + Math.min(9.0, Math.pow((distFromOrigin - 14) / 10, 1.5) * 4.5);
+            : 1.0 + Math.min(2.5, Math.pow((distFromOrigin - 20) / 10, 1.35) * 1.2);
         effectiveGravity = dart.gravity * ramp;
       }
       dart.vel.y -= effectiveGravity * dt;

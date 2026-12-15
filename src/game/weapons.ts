@@ -1849,13 +1849,13 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       restLeftRot.set(0.08, -1.05, 1.35);
       restLeftPose = 'grip_pipe';
     } else if (level === 6) {
-      // Sniper: rear curved handle + left hand cradling the horizontal forend from underneath (same grip style as Level 1)
+      // Sniper: rear curved handle + left hand cradling cleanly UNDER the horizontal forend (clear of Tambor +6 & barrel!)
       restRightPos.set(0.003, -0.07, -0.094);
       restRightRot.set(-0.34, -0.04, 0.03);
       restRightPose = 'grip_handle';
 
-      restLeftPos.set(-0.004, -0.016, -0.415);
-      restLeftRot.set(0.08, -1.05, 1.35);
+      restLeftPos.set(-0.002, -0.036, -0.435);
+      restLeftRot.set(0.06, -0.78, 1.35);
       restLeftPose = 'grip_pipe';
     } else if (level === 7) {
       // 5-Barrel PVC Cluster: rear taped pistol grip (mid y=-0.106, z=-0.084) & front vertical foregrip (y=-0.102, z=-0.365)
