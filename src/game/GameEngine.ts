@@ -115,6 +115,7 @@ import {
   WeaponSlotItem,
   WorkshopItemId,
 } from './types';
+import { preloadKarambitModel } from './karambitModel';
 import {
   createBagPickupMesh,
   createBalloonTargetMesh,
@@ -2194,7 +2195,18 @@ export class GameEngine {
       const box = new THREE.Box3().setFromObject(raw);
       const center = new THREE.Vector3();
       box.getCenter(center);
-      if (!box.isEmpty()) raw.position.sub(center);
+      if (!box.isEmpty()) {
+        raw.position.sub(center);
+      } else if (id === 'karambit') {
+        void preloadKarambitModel().then(() => {
+          const loadedBox = new THREE.Box3().setFromObject(raw);
+          if (!loadedBox.isEmpty()) {
+            const c = new THREE.Vector3();
+            loadedBox.getCenter(c);
+            raw.position.sub(c);
+          }
+        });
+      }
       if (id === 'karambit') {
         heroPivot.scale.setScalar(2.05);
         heroPivot.rotation.set(0.15, -0.45, 0.25);
