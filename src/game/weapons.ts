@@ -51,13 +51,13 @@ export function createWeaponMaterials(textures: ProceduralTextures): WeaponMater
   void preloadKarambitModel();
   preloadBagModels();
 
-  // Smooth satin-matte taupe-brown weldable PVC matching the reference photo (zero stripes or harsh ridges)
+  // Satin-matte brown weldable PVC (slightly darkened tint & softer specular sheen for photographic texture)
   const pvc = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0xd8d2cc,
     map: textures.pvcMap,
-    roughness: 0.78,
+    roughness: 0.86,
     metalness: 0.0,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.18,
   });
 
   const pvcInner = new THREE.MeshStandardMaterial({
