@@ -26,7 +26,16 @@ import { createItemShowcaseMesh, createWeaponModel, WeaponMaterials } from './we
 
 export const GALLERY_RANGE_BOOTH = CAN_RANGE_BOOTH;
 export const GALLERY_RANGE_PLAYER_SPAWN = CAN_RANGE_PLAYER_SPAWN;
-export const GALLERY_RANGE_AMMO_STATION = CAN_RANGE_AMMO_STATION;
+export const GALLERY_RANGE_AMMO_STATION = {
+  x: 29.45,
+  y: CAN_RANGE_BOOTH.counterHeight,
+  z: CAN_RANGE_BOOTH.maxZ - 0.14,
+};
+export const GALLERY_RANGE_NOTEBOOK_POS = {
+  x: 30.28,
+  y: CAN_RANGE_BOOTH.counterHeight,
+  z: CAN_RANGE_BOOTH.maxZ - 0.02,
+};
 
 export const GALLERY_LANE_MIN_X = 21.4;
 export const GALLERY_LANE_MAX_X = 32.6;
@@ -36,11 +45,11 @@ export type GalleryTargetVariant = 'circle' | 'capybara' | 'robot';
 
 export interface GalleryWallInteractable {
   id: string;
-  kind: 'weapon' | 'quiver' | 'drum' | 'mouthpiece' | 'boost' | 'consumable';
+  kind: 'weapon' | 'quiver' | 'drum' | 'mouthpiece' | 'boost' | 'consumable' | 'notebook' | 'ammo_station';
   label: string;
   weaponLevel?: WeaponLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
-  boostKind?: Exclude<BoostKind, 'brown_capy' | 'pobrickers'>;
+  boostKind?: Exclude<BoostKind, 'brown_capy' | 'pobrickers' | 'craft'>;
   consumableKind?: 'brown_capy' | 'pobrickers';
   /** World-space center of the interactable display */
   x: number;
@@ -85,6 +94,7 @@ export interface GalleryRangeBuildResult {
   wallMeshes: THREE.Object3D[];
   interactables: GalleryWallInteractable[];
   railTargets: GalleryRailTarget[];
+  setNotebookMode: (infiniteMode: boolean) => void;
   dispose: () => void;
 }
 
@@ -793,6 +803,181 @@ export function buildGalleryRangeGeometry(
   group.add(ammoGroup);
   disposables.push(ammoBoxGeo, ammoBoxMat, ammoSignTex, ammoSignGeo, ammoSignMat);
 
+  interactables.push({
+    id: 'counter-ammo-station',
+    kind: 'ammo_station',
+    label: 'MUNIÇÃO ILIMITADA',
+    x: GALLERY_RANGE_AMMO_STATION.x,
+    y: GALLERY_RANGE_AMMO_STATION.y + 0.18,
+    z: GALLERY_RANGE_AMMO_STATION.z,
+    hitRadius: 0.36,
+  });
+
+  // 2b. Scribbled Open Spiral Notebook on the counter between the Ammo Box and the Drink Crates!
+  const notebookCanvas = document.createElement('canvas');
+  notebookCanvas.width = 512;
+  notebookCanvas.height = 384;
+  const nbCtx = notebookCanvas.getContext('2d')!;
+  const notebookTex = new THREE.CanvasTexture(notebookCanvas);
+  notebookTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(notebookTex);
+
+  const drawNotebookPages = (infiniteMode: boolean) => {
+    const w = 512;
+    const h = 384;
+    // Aged cream lined paper
+    nbCtx.fillStyle = '#f8f4e8';
+    nbCtx.fillRect(0, 0, w, h);
+
+    // Center fold shadow
+    const fold = nbCtx.createLinearGradient(w * 0.45, 0, w * 0.55, 0);
+    fold.addColorStop(0, 'rgba(0,0,0,0)');
+    fold.addColorStop(0.5, 'rgba(55,40,25,0.28)');
+    fold.addColorStop(1, 'rgba(0,0,0,0)');
+    nbCtx.fillStyle = fold;
+    nbCtx.fillRect(w * 0.45, 0, w * 0.1, h);
+
+    // Light blue horizontal notebook lines
+    nbCtx.strokeStyle = 'rgba(96, 165, 250, 0.32)';
+    nbCtx.lineWidth = 2;
+    for (let y = 44; y < h - 18; y += 26) {
+      nbCtx.beginPath();
+      nbCtx.moveTo(14, y);
+      nbCtx.lineTo(w - 14, y);
+      nbCtx.stroke();
+    }
+    // Red margin line on left page
+    nbCtx.strokeStyle = 'rgba(239, 68, 68, 0.38)';
+    nbCtx.beginPath();
+    nbCtx.moveTo(46, 12);
+    nbCtx.lineTo(46, h - 12);
+    nbCtx.stroke();
+
+    // Left page: Scribbled sketches & notes
+    nbCtx.fillStyle = '#1e3a8a';
+    nbCtx.font = 'bold italic 22px "Segoe Print", "Comic Sans MS", sans-serif';
+    nbCtx.fillText('GALERIA 30m', 58, 42);
+    nbCtx.strokeStyle = '#1e3a8a';
+    nbCtx.lineWidth = 2.5;
+    nbCtx.beginPath();
+    nbCtx.moveTo(56, 48);
+    nbCtx.lineTo(222, 46);
+    nbCtx.stroke();
+
+    // Little scribbled target doodle & capybara notes
+    nbCtx.beginPath();
+    nbCtx.arc(135, 138, 42, 0, Math.PI * 2);
+    nbCtx.stroke();
+    nbCtx.beginPath();
+    nbCtx.arc(135, 138, 22, 0, Math.PI * 2);
+    nbCtx.stroke();
+    nbCtx.beginPath();
+    nbCtx.arc(135, 138, 6, 0, Math.PI * 2);
+    nbCtx.fill();
+
+    nbCtx.font = 'italic 16px "Segoe Print", "Comic Sans MS", sans-serif';
+    nbCtx.fillText('- 6m / 12m / 18m', 58, 226);
+    nbCtx.fillText('- 24m / 30m', 58, 254);
+    nbCtx.fillText('- capivara + robo', 58, 282);
+    nbCtx.fillStyle = '#b91c1c';
+    nbCtx.fillText('anotacoes de mira!', 58, 330);
+
+    // Right page: Mode Selector checkboxes
+    nbCtx.fillStyle = '#1e3a8a';
+    nbCtx.font = 'bold italic 21px "Segoe Print", "Comic Sans MS", sans-serif';
+    nbCtx.fillText('MODO DOS ALVOS:', 278, 46);
+
+    const drawOption = (y: number, label: string, sub: string, checked: boolean) => {
+      nbCtx.strokeStyle = '#1e293b';
+      nbCtx.lineWidth = 3.5;
+      nbCtx.strokeRect(278, y - 20, 26, 26);
+      if (checked) {
+        nbCtx.strokeStyle = '#dc2626';
+        nbCtx.lineWidth = 4.5;
+        nbCtx.beginPath();
+        nbCtx.moveTo(281, y - 17);
+        nbCtx.lineTo(301, y + 3);
+        nbCtx.moveTo(301, y - 17);
+        nbCtx.lineTo(281, y + 3);
+        nbCtx.stroke();
+      }
+      nbCtx.fillStyle = checked ? '#b91c1c' : '#334155';
+      nbCtx.font = 'bold 21px "Segoe Print", "Comic Sans MS", sans-serif';
+      nbCtx.fillText(label, 314, y);
+      nbCtx.fillStyle = '#475569';
+      nbCtx.font = 'italic 14px "Segoe Print", "Comic Sans MS", sans-serif';
+      nbCtx.fillText(sub, 314, y + 22);
+    };
+
+    drawOption(124, 'MODO PADRAO', 'alvos ficam caidos', !infiniteMode);
+    drawOption(224, 'MODO INFINITO', 'reerguem em 10s', infiniteMode);
+
+    nbCtx.fillStyle = '#0f766e';
+    nbCtx.font = 'bold 16px monospace';
+    nbCtx.fillText('[E] ALTERNAR MODO', 284, 334);
+
+    notebookTex.needsUpdate = true;
+  };
+  drawNotebookPages(false);
+
+  const notebookGroup = new THREE.Group();
+  notebookGroup.position.set(
+    GALLERY_RANGE_NOTEBOOK_POS.x,
+    GALLERY_RANGE_NOTEBOOK_POS.y,
+    GALLERY_RANGE_NOTEBOOK_POS.z,
+  );
+  // Rotate so the scribbled pages are readable when the player looks from inside the booth (-Z toward +Z)
+  notebookGroup.rotation.y = Math.PI - 0.14;
+
+  const nbCoverGeo = new THREE.BoxGeometry(0.46, 0.012, 0.34);
+  const nbCoverMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.85 });
+  const nbCover = new THREE.Mesh(nbCoverGeo, nbCoverMat);
+  nbCover.position.y = 0.006;
+
+  const nbPagesGeo = new THREE.BoxGeometry(0.43, 0.014, 0.31);
+  const nbPageSideMat = new THREE.MeshStandardMaterial({ color: 0xe7e0cf, roughness: 0.9 });
+  const nbPageTopMat = new THREE.MeshStandardMaterial({ map: notebookTex, roughness: 0.78 });
+  const nbPages = new THREE.Mesh(nbPagesGeo, [
+    nbPageSideMat,
+    nbPageSideMat,
+    nbPageTopMat,
+    nbPageSideMat,
+    nbPageSideMat,
+    nbPageSideMat,
+  ]);
+  nbPages.position.y = 0.018;
+
+  // Metal spiral rings down the center spine
+  const spiralGeo = new THREE.TorusGeometry(0.012, 0.0022, 6, 12);
+  spiralGeo.rotateY(Math.PI / 2);
+  for (let i = 0; i < 9; i++) {
+    const ring = new THREE.Mesh(spiralGeo, steelMat);
+    ring.position.set(0, 0.024, -0.128 + i * 0.032);
+    notebookGroup.add(ring);
+  }
+
+  // Blue ballpoint pen resting diagonally on the corner of the notebook
+  const penGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.16, 8);
+  penGeo.rotateZ(Math.PI / 2);
+  const penMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35, metalness: 0.1 });
+  const penMesh = new THREE.Mesh(penGeo, penMat);
+  penMesh.position.set(0.14, 0.029, 0.09);
+  penMesh.rotation.y = 0.42;
+
+  notebookGroup.add(nbCover, nbPages, penMesh);
+  group.add(notebookGroup);
+  disposables.push(nbCoverGeo, nbCoverMat, nbPagesGeo, nbPageSideMat, nbPageTopMat, spiralGeo, penGeo, penMat);
+
+  interactables.push({
+    id: 'counter-mode-notebook',
+    kind: 'notebook',
+    label: 'CADERNO DA GALERIA',
+    x: GALLERY_RANGE_NOTEBOOK_POS.x,
+    y: GALLERY_RANGE_NOTEBOOK_POS.y + 0.04,
+    z: GALLERY_RANGE_NOTEBOOK_POS.z,
+    hitRadius: 0.28,
+  });
+
   // =========================================================================
   // 3. BACK WALL (Z = 3.04) — FULL 7-WEAPON SHOWCASE BOARD
   // =========================================================================
@@ -1015,8 +1200,8 @@ export function buildGalleryRangeGeometry(
 
   const buffSpots: Array<{
     id: string;
-    boostKind: Exclude<BoostKind, 'brown_capy' | 'pobrickers'>;
-    visual: 'boost_stamina' | 'boost_combat' | 'boost_craft';
+    boostKind: Exclude<BoostKind, 'brown_capy' | 'pobrickers' | 'craft'>;
+    visual: 'boost_stamina' | 'boost_combat';
     label: string;
     shortTag: string;
     z: number;
@@ -1027,7 +1212,7 @@ export function buildGalleryRangeGeometry(
       visual: 'boost_stamina',
       label: 'BOOST DE ESTAMINA (1 MIN)',
       shortTag: 'ESTAMINA',
-      z: 7.36,
+      z: 7.6,
     },
     {
       id: 'wall-buff-combat',
@@ -1035,15 +1220,7 @@ export function buildGalleryRangeGeometry(
       visual: 'boost_combat',
       label: 'BOOST DE COMBATE (1 MIN)',
       shortTag: 'COMBATE',
-      z: 8.0,
-    },
-    {
-      id: 'wall-buff-craft',
-      boostKind: 'craft',
-      visual: 'boost_craft',
-      label: 'BOOST DE CRAFT (1 MIN)',
-      shortTag: 'CRAFT',
-      z: 8.64,
+      z: 8.42,
     },
   ];
 
@@ -1381,11 +1558,11 @@ export function buildGalleryRangeGeometry(
     variants: [GalleryTargetVariant, GalleryTargetVariant, GalleryTargetVariant];
     scale: number;
   }> = [
-    { distMeters: 6, railY: 0.96, speed: 1.55, variants: ['circle', 'capybara', 'robot'], scale: 0.88 },
-    { distMeters: 12, railY: 1.14, speed: 1.95, variants: ['capybara', 'circle', 'robot'], scale: 0.96 },
-    { distMeters: 18, railY: 1.32, speed: 2.35, variants: ['robot', 'capybara', 'circle'], scale: 1.06 },
-    { distMeters: 24, railY: 1.52, speed: 2.75, variants: ['circle', 'robot', 'capybara'], scale: 1.16 },
-    { distMeters: 29.2, railY: 1.72, speed: 3.1, variants: ['capybara', 'robot', 'circle'], scale: 1.26 },
+    { distMeters: 6, railY: 0.96, speed: 0.65, variants: ['circle', 'capybara', 'robot'], scale: 0.88 },
+    { distMeters: 12, railY: 1.14, speed: 0.8, variants: ['capybara', 'circle', 'robot'], scale: 0.96 },
+    { distMeters: 18, railY: 1.32, speed: 0.95, variants: ['robot', 'capybara', 'circle'], scale: 1.06 },
+    { distMeters: 24, railY: 1.52, speed: 1.1, variants: ['circle', 'robot', 'capybara'], scale: 1.16 },
+    { distMeters: 29.2, railY: 1.72, speed: 1.25, variants: ['capybara', 'robot', 'circle'], scale: 1.26 },
   ];
 
   const railSpan = laneW - 0.5;
@@ -1467,9 +1644,8 @@ export function buildGalleryRangeGeometry(
       if (variant === 'circle') {
         const discGeo = new THREE.CylinderGeometry(boardW * 0.5, boardW * 0.5, 0.035, 24);
         discGeo.rotateX(Math.PI / 2);
-        const disc = new THREE.Mesh(discGeo, [cardboardBackMat, cardboardBackMat, circleFrontMat]);
-        // Rotate so circleFrontMat faces -Z (toward player in booth)
-        disc.rotation.y = Math.PI;
+        // Apply circleFrontMat on BOTH caps so the painted rings always face the player cleanly!
+        const disc = new THREE.Mesh(discGeo, [cardboardBackMat, circleFrontMat, circleFrontMat]);
         disc.position.y = stemH + boardH * 0.48;
         disc.castShadow = true;
         hingePivot.add(disc);
@@ -1530,6 +1706,7 @@ export function buildGalleryRangeGeometry(
     wallMeshes,
     interactables,
     railTargets,
+    setNotebookMode: drawNotebookPages,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

@@ -888,11 +888,12 @@ export function createMouthpieceMesh(
   group.add(outer);
 
   // Dark inner hollow bore lining (BackSide material already on mats.pvcInner)
+  const innerFrontR = Math.max(0.004, frontR - wallT);
   const innerGeo = new THREE.CylinderGeometry(
     rearR - wallT,
-    Math.max(0.004, frontR - wallT),
+    innerFrontR,
     coneLen,
-    22,
+    24,
     1,
     true,
   );
@@ -901,7 +902,14 @@ export function createMouthpieceMesh(
   inner.position.z = coneLen * 0.5 - 0.004;
   group.add(inner);
 
-  // Clean rear lip ring closing wall thickness flush at the 3.5 cm mouth
+  // Clean front lip ring closing wall thickness flush at the barrel-mounting end (-Z)
+  const frontRimGeo = new THREE.RingGeometry(innerFrontR, frontR, 24);
+  const frontRim = new THREE.Mesh(frontRimGeo, outerMat);
+  frontRim.rotation.y = Math.PI;
+  frontRim.position.z = -0.004;
+  group.add(frontRim);
+
+  // Clean rear lip ring closing wall thickness flush at the 3.5 cm mouth (+Z)
   const rearRimGeo = new THREE.RingGeometry(rearR - wallT, rearR, 24);
   const rearRim = new THREE.Mesh(rearRimGeo, outerMat);
   rearRim.position.z = coneLen - 0.004;

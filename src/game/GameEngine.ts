@@ -549,6 +549,8 @@ export class GameEngine {
   private readonly vantMaxSpawnSeconds = 90;
   private galleryInteractables: GalleryWallInteractable[] = [];
   private galleryRailTargets: GalleryRailTarget[] = [];
+  private galleryInfiniteMode = false;
+  private gallerySetNotebookMode: ((infinite: boolean) => void) | null = null;
   private canTargets: Array<{
     id: number;
     group: THREE.Group;
@@ -1250,12 +1252,14 @@ export class GameEngine {
     }
     this.galleryInteractables = [];
     this.galleryRailTargets = [];
+    this.gallerySetNotebookMode = null;
     if (mode === 'gallery_range') {
       const built = buildGalleryRangeGeometry(this.textures, this.weaponMats);
       this.mazeGroup = built.group;
       this.mazeDispose = built.dispose;
       this.galleryInteractables = built.interactables;
       this.galleryRailTargets = built.railTargets;
+      this.gallerySetNotebookMode = built.setNotebookMode;
     } else {
       const built =
         mode === 'can_range'
@@ -1559,6 +1563,8 @@ export class GameEngine {
       this.playerYaw = GALLERY_RANGE_PLAYER_SPAWN.yaw;
       this.bagLevel = 3; // Max bag (21 reserve darts, up to 3 of each consumable)
       this.reserveDarts = this.getReserveMax();
+      this.galleryInfiniteMode = false; // Always starts in Standard Mode (targets stay down!)
+      this.gallerySetNotebookMode?.(false);
       this.weaponSlots = [
         {
           id: `wpn-${this.dynamicIdCounter++}`,
@@ -4098,41 +4104,160 @@ export class GameEngine {
     }
   }
 
-  /** Finds which wall-mounted weapon, accessory, buff, or consumable the crosshair is pointing at in GALERIA DE TIRO */
-  private findTargetedGalleryInteractable(): GalleryWallInteractable | null {
-    if (this.gameMode !== 'gallery_range' || this.galleryInteractables.length === 0) return null;
+  /**
+   * Canonical crosshair-aim scoring used across ALL modes:
+   * returns a lower-is-better score when the camera crosshair ray passes within `hitRadius`
+   * of world point (x, y, z) inside `maxDist` meters, or `null` if not aiming at it.
+   */
+  private getCrosshairAimScore(
+    x: number,
+    y: number,
+    z: number,
+    maxDist: number,
+    hitRadius: number,
+  ): number | null {
     this.camera.getWorldDirection(_forward);
     const ox = this.camera.position.x;
     const oy = this.camera.position.y;
     const oz = this.camera.position.z;
-    const fx = _forward.x;
-    const fy = _forward.y;
-    const fz = _forward.z;
+    const vx = x - ox;
+    const vy = y - oy;
+    const vz = z - oz;
+    const along = vx * _forward.x + vy * _forward.y + vz * _forward.z;
+    if (along < 0.12 || along > maxDist) return null;
+    const px = vx - _forward.x * along;
+    const py = vy - _forward.y * along;
+    const pz = vz - _forward.z * along;
+    const perp = Math.hypot(px, py, pz);
+    if (perp > hitRadius) return null;
+    return perp / Math.max(0.1, hitRadius) + along * 0.03;
+  }
 
-    let best: GalleryWallInteractable | null = null;
+  /**
+   * Unified crosshair-guided interactable resolver canonical across ALL game modes!
+   * Guarantees zero command conflicts between nearby objects (e.g., Notebook vs. Ammo Box).
+   */
+  private findCanonicalInteractable():
+    | { type: 'gallery_item'; item: GalleryWallInteractable }
+    | { type: 'can_ammo' }
+    | { type: 'chest'; chest: ActiveChest }
+    | { type: 'pickup'; pickup: ActivePickup }
+    | { type: 'paper_sheet'; sheet: ActivePaperSheet }
+    | { type: 'workbench'; crate: CrateWorkbenchDef }
+    | { type: 'dropped_dart'; dart: CollectibleDropDart }
+    | null {
     let bestScore = Infinity;
-    for (const item of this.galleryInteractables) {
-      const vx = item.x - ox;
-      const vy = item.y - oy;
-      const vz = item.z - oz;
-      const along = vx * fx + vy * fy + vz * fz;
-      if (along < 0.25 || along > 3.6) continue;
-      const px = vx - fx * along;
-      const py = vy - fy * along;
-      const pz = vz - fz * along;
-      const perp = Math.hypot(px, py, pz);
-      if (perp <= item.hitRadius) {
-        const score = perp + along * 0.04;
-        if (score < bestScore) {
-          bestScore = score;
-          best = item;
+    let best:
+      | { type: 'gallery_item'; item: GalleryWallInteractable }
+      | { type: 'can_ammo' }
+      | { type: 'chest'; chest: ActiveChest }
+      | { type: 'pickup'; pickup: ActivePickup }
+      | { type: 'paper_sheet'; sheet: ActivePaperSheet }
+      | { type: 'workbench'; crate: CrateWorkbenchDef }
+      | { type: 'dropped_dart'; dart: CollectibleDropDart }
+      | null = null;
+
+    if (this.gameMode === 'gallery_range') {
+      for (const item of this.galleryInteractables) {
+        const s = this.getCrosshairAimScore(item.x, item.y, item.z, 3.6, item.hitRadius);
+        if (s !== null && s < bestScore) {
+          bestScore = s;
+          best = { type: 'gallery_item', item };
+        }
+      }
+      return best;
+    }
+
+    if (this.gameMode === 'can_range') {
+      const s = this.getCrosshairAimScore(
+        CAN_RANGE_AMMO_STATION.x,
+        CAN_RANGE_AMMO_STATION.y + 0.2,
+        CAN_RANGE_AMMO_STATION.z,
+        3.2,
+        0.46,
+      );
+      if (s !== null) return { type: 'can_ammo' };
+      return null;
+    }
+
+    for (const ch of this.chests) {
+      if (ch.opened) continue;
+      const s = this.getCrosshairAimScore(ch.x, ch.y + 0.36, ch.z, 3.4, 0.62);
+      if (s !== null && s < bestScore) {
+        bestScore = s;
+        best = { type: 'chest', chest: ch };
+      }
+    }
+
+    for (const p of this.pickups) {
+      if (p.collected) continue;
+      const s = this.getCrosshairAimScore(p.x, 0.56, p.z, 3.4, 0.56);
+      if (s !== null && s < bestScore) {
+        bestScore = s;
+        best = { type: 'pickup', pickup: p };
+      }
+    }
+
+    if (this.isCraftingEnabled()) {
+      for (const sh of this.paperSheetsOnFloor) {
+        if (sh.collected) continue;
+        const s = this.getCrosshairAimScore(sh.x, 0.08, sh.z, 2.9, 0.52);
+        if (s !== null && s < bestScore) {
+          bestScore = s;
+          best = { type: 'paper_sheet', sheet: sh };
+        }
+      }
+      for (const c of CRATE_WORKBENCHES) {
+        const s = this.getCrosshairAimScore(c.x, c.size * 0.65, c.z, 2.9, 0.68);
+        if (s !== null && s < bestScore) {
+          bestScore = s;
+          best = { type: 'workbench', crate: c };
         }
       }
     }
+
+    for (const d of this.collectibleDrops) {
+      if (d.collected) continue;
+      const s = this.getCrosshairAimScore(d.x, Math.max(0.24, d.y), d.z, 2.9, 0.48);
+      if (s !== null && s < bestScore) {
+        bestScore = s;
+        best = { type: 'dropped_dart', dart: d };
+      }
+    }
+
     return best;
   }
 
+  private resetAllGalleryTargetsUpright() {
+    for (const rt of this.galleryRailTargets) {
+      if (rt.state !== 'standing') {
+        rt.state = 'rising';
+        rt.downTimer = 0;
+      }
+    }
+    this.sound.playGalleryTargetReset(10);
+  }
+
   private interactWithGalleryWallItem(item: GalleryWallInteractable) {
+    if (item.kind === 'ammo_station') {
+      this.refillAllCanRangeAmmo();
+      return;
+    }
+
+    if (item.kind === 'notebook') {
+      this.galleryInfiniteMode = !this.galleryInfiniteMode;
+      this.gallerySetNotebookMode?.(this.galleryInfiniteMode);
+      this.resetAllGalleryTargetsUpright();
+      this.sound.playPickup('dart');
+      this.showToast(
+        this.galleryInfiniteMode
+          ? 'Caderno: MODO INFINITO ativado (alvos reerguem em 10s)!'
+          : 'Caderno: MODO PADRÃO ativado (15 alvos — ficam caídos)!',
+        'gold',
+      );
+      this.emitHud();
+      return;
+    }
     if (item.kind === 'weapon' && item.weaponLevel) {
       const lvl = item.weaponLevel;
       const spec = WEAPON_SPECS[lvl];
@@ -4245,112 +4370,35 @@ export class GameEngine {
   }
 
   private tryManualCollectOrSwap() {
-    // 0. GALERIA DE TIRO: Wall-mounted arsenal, accessories, 1-min buffs, consumables & unlimited ammo counter!
-    if (this.gameMode === 'gallery_range') {
-      const wallItem = this.findTargetedGalleryInteractable();
-      if (wallItem) {
-        this.interactWithGalleryWallItem(wallItem);
+    const focused = this.findCanonicalInteractable();
+    if (!focused) return;
+
+    switch (focused.type) {
+      case 'gallery_item':
+        this.interactWithGalleryWallItem(focused.item);
         return;
-      }
-      const distAmmo = Math.hypot(
-        this.playerPos.x - GALLERY_RANGE_AMMO_STATION.x,
-        this.playerPos.z - GALLERY_RANGE_AMMO_STATION.z,
-      );
-      if (distAmmo <= 2.85) {
+      case 'can_ammo':
         this.refillAllCanRangeAmmo();
         return;
-      }
-    }
-
-    // 0b. MODO LATAS: Unlimited Ammo Station inside the shooting booth -> refills 100% of carry capacity!
-    if (this.gameMode === 'can_range') {
-      const distAmmo = Math.hypot(
-        this.playerPos.x - CAN_RANGE_AMMO_STATION.x,
-        this.playerPos.z - CAN_RANGE_AMMO_STATION.z,
-      );
-      if (distAmmo <= 2.85) {
-        this.refillAllCanRangeAmmo();
+      case 'chest':
+        this.openSupplyChest(focused.chest);
         return;
-      }
-    }
-
-    // 1. Prioritize nearest unopened supply chest within 3.0m (comfortable reach for half-wall chests too!)
-    let nearestChest: ActiveChest | null = null;
-    let nearestChestDist = 3.0;
-    for (const ch of this.chests) {
-      if (ch.opened) continue;
-      const dist = Math.hypot(this.playerPos.x - ch.x, this.playerPos.z - ch.z);
-      if (dist <= nearestChestDist) {
-        nearestChestDist = dist;
-        nearestChest = ch;
-      }
-    }
-    if (nearestChest) {
-      this.openSupplyChest(nearestChest);
-      return;
-    }
-
-    // 2. Nearest floor weapon within 3.2m (E to pick up into empty Slot 2 OR swap with currently held weapon!)
-    let nearestWeapon: ActivePickup | null = null;
-    let nearestWeaponDist = 3.2;
-    for (const p of this.pickups) {
-      if (p.collected || p.kind !== 'weapon') continue;
-      const dist = Math.hypot(this.playerPos.x - p.x, this.playerPos.z - p.z);
-      if (dist <= nearestWeaponDist) {
-        nearestWeaponDist = dist;
-        nearestWeapon = p;
-      }
-    }
-    if (nearestWeapon) {
-      this.pickupOrSwapFloorWeapon(nearestWeapon);
-      return;
-    }
-
-    // 3. Hidden floor paper sheet within 2.6m (Modo Livre only)
-    if (this.isCraftingEnabled()) {
-      for (const s of this.paperSheetsOnFloor) {
-        if (s.collected) continue;
-        const dist = Math.hypot(this.playerPos.x - s.x, this.playerPos.z - s.z);
-        if (dist <= 2.6) {
-          this.collectFloorPaperSheet(s);
-          return;
+      case 'pickup':
+        if (focused.pickup.kind === 'weapon') {
+          this.pickupOrSwapFloorWeapon(focused.pickup);
+        } else {
+          this.collectNonWeaponPickup(focused.pickup);
         }
-      }
-
-      // 4. Wooden supply crate crafting workbench within 2.5m (Modo Livre only)
-      let nearestCrate: CrateWorkbenchDef | null = null;
-      let nearestCrateDist = 2.5;
-      for (const c of CRATE_WORKBENCHES) {
-        const dist = Math.hypot(this.playerPos.x - c.x, this.playerPos.z - c.z);
-        if (dist <= nearestCrateDist) {
-          nearestCrateDist = dist;
-          nearestCrate = c;
-        }
-      }
-      if (nearestCrate) {
-        this.enterCrafting(nearestCrate);
         return;
-      }
-    }
-
-    // 5. Non-weapon pickups within 2.9m
-    for (const p of this.pickups) {
-      if (p.collected || p.kind === 'weapon') continue;
-      const dist = Math.hypot(this.playerPos.x - p.x, this.playerPos.z - p.z);
-      if (dist <= 2.9) {
-        this.collectNonWeaponPickup(p);
+      case 'paper_sheet':
+        this.collectFloorPaperSheet(focused.sheet);
         return;
-      }
-    }
-
-    // 6. Collectible darts dropped at destroyed target positions within 2.8m
-    for (const d of this.collectibleDrops) {
-      if (d.collected) continue;
-      const dist = Math.hypot(this.playerPos.x - d.x, this.playerPos.z - d.z);
-      if (dist <= 2.8) {
-        this.collectDroppedDart(d);
+      case 'workbench':
+        this.enterCrafting(focused.crate);
         return;
-      }
+      case 'dropped_dart':
+        this.collectDroppedDart(focused.dart);
+        return;
     }
   }
 
@@ -8318,53 +8366,7 @@ export class GameEngine {
           )
         : formatKeyCodeLabel(this.settings.interactKey);
 
-    // 0. GALERIA DE TIRO: Wall-mounted arsenal / accessories / buffs / consumables & unlimited ammo counter
-    if (this.gameMode === 'gallery_range') {
-      const wallItem = this.findTargetedGalleryInteractable();
-      if (wallItem) {
-        if (wallItem.kind === 'weapon') {
-          prompt = `[${keyLbl}] Trocar para ${wallItem.label}`;
-          promptTone = 'better';
-        } else if (wallItem.kind === 'quiver' || wallItem.kind === 'drum' || wallItem.kind === 'mouthpiece') {
-          prompt = `[${keyLbl}] Anexar ${wallItem.label}`;
-          promptTone = 'item';
-        } else if (wallItem.kind === 'boost') {
-          prompt = `[${keyLbl}] Ativar ${wallItem.label}`;
-          promptTone = 'better';
-        } else if (wallItem.kind === 'consumable') {
-          const cur = wallItem.consumableKind === 'brown_capy' ? this.brownCapyCount : this.pobrickersCount;
-          const maxCap = this.getConsumablesMax();
-          prompt =
-            cur >= maxCap
-              ? `Bolsa cheia de ${wallItem.label} (${cur}/${maxCap})`
-              : `[${keyLbl}] Coletar ${wallItem.label} (${cur}/${maxCap})`;
-          promptTone = cur >= maxCap ? 'worse' : 'item';
-        }
-      } else {
-        const distAmmo = Math.hypot(
-          this.playerPos.x - GALLERY_RANGE_AMMO_STATION.x,
-          this.playerPos.z - GALLERY_RANGE_AMMO_STATION.z,
-        );
-        if (distAmmo <= 2.85) {
-          prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
-          promptTone = 'crate';
-        }
-      }
-    }
-
-    // 0b. MODO LATAS: Unlimited ammo refill crate on the booth counter
-    if (this.gameMode === 'can_range') {
-      const distAmmo = Math.hypot(
-        this.playerPos.x - CAN_RANGE_AMMO_STATION.x,
-        this.playerPos.z - CAN_RANGE_AMMO_STATION.z,
-      );
-      if (distAmmo <= 2.85) {
-        prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
-        promptTone = 'crate';
-      }
-    }
-
-    // 1. Supply chests proximity
+    // 1. Supply chests (prompts are resolved canonically by crosshair aim at the end of this method!)
     for (const ch of this.chests) {
       if (ch.opened) continue;
       const dist = Math.hypot(this.playerPos.x - ch.x, this.playerPos.z - ch.z);
@@ -8669,6 +8671,96 @@ export class GameEngine {
       }
     }
 
+    // Canonical crosshair-guided interaction prompt (exact match with tryManualCollectOrSwap!)
+    prompt = null;
+    promptTone = 'default';
+    const focused = this.findCanonicalInteractable();
+    if (focused) {
+      if (focused.type === 'gallery_item') {
+        const w = focused.item;
+        if (w.kind === 'ammo_station') {
+          prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
+          promptTone = 'crate';
+        } else if (w.kind === 'notebook') {
+          prompt = this.galleryInfiniteMode
+            ? `[${keyLbl}] Caderno: Mudar para MODO PADRÃO (alvos ficam caídos)`
+            : `[${keyLbl}] Caderno: Mudar para MODO INFINITO (reerguem em 10s)`;
+          promptTone = 'crate';
+        } else if (w.kind === 'weapon') {
+          prompt = `[${keyLbl}] Trocar para ${w.label}`;
+          promptTone = 'better';
+        } else if (w.kind === 'quiver' || w.kind === 'drum' || w.kind === 'mouthpiece') {
+          prompt = `[${keyLbl}] Anexar ${w.label}`;
+          promptTone = 'item';
+        } else if (w.kind === 'boost') {
+          prompt = `[${keyLbl}] Ativar ${w.label}`;
+          promptTone = 'better';
+        } else if (w.kind === 'consumable') {
+          const cur = w.consumableKind === 'brown_capy' ? this.brownCapyCount : this.pobrickersCount;
+          const maxCap = this.getConsumablesMax();
+          prompt =
+            cur >= maxCap
+              ? `Bolsa cheia de ${w.label} (${cur}/${maxCap})`
+              : `[${keyLbl}] Coletar ${w.label} (${cur}/${maxCap})`;
+          promptTone = cur >= maxCap ? 'worse' : 'item';
+        }
+      } else if (focused.type === 'can_ammo') {
+        prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
+        promptTone = 'crate';
+      } else if (focused.type === 'chest') {
+        prompt = `[${keyLbl}] Abrir Baú de Suprimentos`;
+        promptTone = 'crate';
+      } else if (focused.type === 'paper_sheet') {
+        prompt =
+          this.paperSheets < this.getPaperSheetsMax()
+            ? `[${keyLbl}] Coletar Folha de Papel`
+            : `Limite de folhas atingido (${this.paperSheets}/${this.getPaperSheetsMax()})`;
+        promptTone = this.paperSheets < this.getPaperSheetsMax() ? 'item' : 'worse';
+      } else if (focused.type === 'workbench') {
+        prompt =
+          this.paperSheets > 0 || this.paperStrips > 0
+            ? `[${keyLbl}] Usar Mesa de Bar — Bancada de Dardos (${this.paperSheets} folha${this.paperSheets === 1 ? '' : 's'}, ${this.paperStrips} tira${this.paperStrips === 1 ? '' : 's'})`
+            : `[${keyLbl}] Usar Mesa de Bar — Bancada de Dardos`;
+        promptTone = 'crate';
+      } else if (focused.type === 'dropped_dart') {
+        prompt =
+          this.getActiveTotalDartSpace() > 0
+            ? `[${keyLbl}] Recuperar Dardo (+1)`
+            : 'Bolsa cheia — segure [R] para abastecer o suporte lateral';
+        promptTone = this.getActiveTotalDartSpace() > 0 ? 'item' : 'worse';
+      } else if (focused.type === 'pickup') {
+        const p = focused.pickup;
+        if (p.kind === 'weapon' && p.weaponLevel) {
+          const isBetter = p.weaponLevel > active.level;
+          const isSame = p.weaponLevel === active.level;
+          const actionLabel =
+            this.weaponSlots[1] === null
+              ? `[${keyLbl}] Pegar no Slot 2: ${p.label}`
+              : `[${keyLbl}] Trocar ${WEAPON_SPECS[active.level].shortName} por ${p.label}`;
+          prompt = isSame ? actionLabel : `${actionLabel} — ${isBetter ? '▲ MELHOR' : '▼ PIOR'}`;
+          promptTone = isSame ? 'item' : isBetter ? 'better' : 'worse';
+        } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
+          const supports = WEAPON_SPECS[active.level].supportsMouthpiece;
+          const isUpgrade = p.mouthpieceLevel > active.mouthpieceLevel;
+          prompt = !supports
+            ? `${WEAPON_SPECS[active.level].shortName} não suporta bocal (troque de arma [2/3])`
+            : active.mouthpieceLevel === 0
+              ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
+              : `[${keyLbl}] Trocar bocal da arma atual por ${p.label}`;
+          promptTone = !supports ? 'worse' : isUpgrade ? 'better' : 'item';
+        } else if (p.kind === 'quiver' || p.kind === 'drum') {
+          const supports = WEAPON_SPECS[active.level].supportsAttachments;
+          prompt = !supports
+            ? `${WEAPON_SPECS[active.level].shortName} não aceita suporte lateral`
+            : `[${keyLbl}] Equipar ${p.label}`;
+          promptTone = !supports ? 'worse' : 'item';
+        } else {
+          prompt = `[${keyLbl}] Coletar ${p.label}`;
+          promptTone = 'item';
+        }
+      }
+    }
+
     this.nearbyPrompt = prompt;
     this.nearbyPromptTone = promptTone;
   }
@@ -8887,9 +8979,17 @@ export class GameEngine {
     // Knock the hinged stem backward (+X rotation tilts top toward +Z away from player)
     target.state = 'falling';
     target.fallVel = 9.2;
-    target.downTimer = 10.0; // Re-erects automatically after 10 seconds!
+    target.downTimer = 10.0; // Re-erects after 10s when in Infinite Mode!
 
-    this.showToast(`${target.label} (${target.rangeMeters}m) · +${pts} pts!`, 'gold');
+    const remainingStanding = this.galleryRailTargets.filter((rt) => rt.state === 'standing').length;
+    if (!this.galleryInfiniteMode && remainingStanding === 0) {
+      this.showToast(
+        'TODOS OS 15 ALVOS DERRUBADOS! Use o caderno no balcão para reiniciar ou alternar modo!',
+        'cyan',
+      );
+    } else {
+      this.showToast(`${target.label} (${target.rangeMeters}m) · +${pts} pts!`, 'gold');
+    }
     this.emitHud();
   }
 
@@ -8918,10 +9018,13 @@ export class GameEngine {
         }
         t.hingePivot.rotation.x = t.fallAngle;
       } else if (t.state === 'down') {
-        t.downTimer -= dt;
-        if (t.downTimer <= 0) {
-          t.state = 'rising';
-          this.sound.playGalleryTargetReset(t.rangeMeters);
+        // In Standard Mode targets stay down; in Infinite Mode they pop back up after 10s!
+        if (this.galleryInfiniteMode) {
+          t.downTimer -= dt;
+          if (t.downTimer <= 0) {
+            t.state = 'rising';
+            this.sound.playGalleryTargetReset(t.rangeMeters);
+          }
         }
       } else if (t.state === 'rising') {
         t.fallAngle = Math.max(0, t.fallAngle - 5.2 * dt);
