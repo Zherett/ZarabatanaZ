@@ -752,12 +752,16 @@ export function createHealthBoostPickupMesh(): THREE.Group {
   return root;
 }
 
-/** 15-Dart Ammo Crate dropped by defeated cardboard robots */
-export function createRobotAmmoCrateMesh(textures: ProceduralTextures): THREE.Group {
+/** 15-Dart Ammo Crate dropped by defeated cardboard robots (or placed statically on a counter) */
+export function createRobotAmmoCrateMesh(
+  textures: ProceduralTextures,
+  options?: { staticSurface?: boolean },
+): THREE.Group {
+  const staticSurface = Boolean(options?.staticSurface);
   const root = new THREE.Group();
   const floatGroup = new THREE.Group();
   floatGroup.name = 'pickupFloat';
-  floatGroup.position.y = 0.44;
+  floatGroup.position.y = staticSurface ? 0.07 : 0.44;
   root.add(floatGroup);
 
   const cardboardOuterMat = new THREE.MeshStandardMaterial({
@@ -792,7 +796,7 @@ export function createRobotAmmoCrateMesh(textures: ProceduralTextures): THREE.Gr
 
   // Open corrugated cardboard box (width 0.44, depth 0.30, height 0.14, wall thickness 0.014)
   const boxGroup = new THREE.Group();
-  boxGroup.rotation.x = 0.24; // Slight forward tilt so the paper darts inside are clearly visible!
+  boxGroup.rotation.x = staticSurface ? 0 : 0.24; // Flat on counters; slight tilt when floating as pickup
   floatGroup.add(boxGroup);
 
   const W = 0.44;
@@ -896,19 +900,21 @@ export function createRobotAmmoCrateMesh(textures: ProceduralTextures): THREE.Gr
     boxGroup.add(dartObj);
   }
 
-  const aura = new THREE.Mesh(
-    new THREE.RingGeometry(0.32, 0.46, 24),
-    new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.45,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  aura.rotation.x = -Math.PI / 2;
-  aura.position.y = 0.025;
-  root.add(aura);
+  if (!staticSurface) {
+    const aura = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.46, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    aura.rotation.x = -Math.PI / 2;
+    aura.position.y = 0.025;
+    root.add(aura);
+  }
 
   return root;
 }

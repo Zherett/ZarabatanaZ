@@ -747,27 +747,49 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       )}
 
-      {/* TOP-LEFT BAR: Discreet Time & Targets counter in Modo Tempo (hidden on Crafting Bench) */}
-      {!isCrafting && !isCountdown && hud.gameMode === 'time_attack' && (
-        <div className="pointer-events-none select-none absolute top-5 left-6 flex items-center gap-7 px-3.5 py-2 bg-[rgba(10,13,16,0.42)] border border-white/10 rounded-sm backdrop-blur-[2px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
-          <div className="flex flex-col">
-            <span className="font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50 leading-none">
-              tempo
-            </span>
-            <span className="mt-1 font-mono-num text-xl font-bold tracking-wider text-white/90 tabular-nums leading-none">
-              {formatTimer(hud.elapsedSeconds)}
-            </span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50 leading-none">
-              alvos
-            </span>
-            <span className="mt-1 font-mono-num text-xl font-bold tracking-wider text-white/90 tabular-nums leading-none">
-              {hud.targetsDestroyedCount} / {hud.targetsTotal}
-            </span>
-          </div>
+      {/* TOP-CENTER BANNER: 5-second auto-reset countdown in Gallery Standard Mode after clearing all targets */}
+      {!isCrafting && !isCountdown && hud.gameMode === 'gallery_range' && hud.galleryAutoResetSeconds > 0 && (
+        <div className="pointer-events-none select-none absolute top-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 bg-[rgba(10,16,22,0.82)] border border-cyan-400/70 rounded-sm shadow-[0_0_24px_rgba(34,211,238,0.28)] backdrop-blur-[3px]">
+          <span className="font-display text-xs font-extrabold uppercase tracking-[0.16em] text-cyan-200">
+            REERGUENDO ALVOS EM
+          </span>
+          <span className="font-mono-num text-xl font-black tracking-wider text-amber-300 tabular-nums leading-none drop-shadow-[0_1px_6px_rgba(251,191,36,0.55)]">
+            {Math.max(1, Math.ceil(hud.galleryAutoResetSeconds))}s
+          </span>
         </div>
       )}
+
+      {/* TOP-LEFT BAR: Discreet Time & Targets counter in Modo Tempo & Galeria de Tiro Modo Padrão */}
+      {!isCrafting &&
+        !isCountdown &&
+        (hud.gameMode === 'time_attack' ||
+          (hud.gameMode === 'gallery_range' && hud.galleryTimerVisible)) && (
+          <div className="pointer-events-none select-none absolute top-5 left-6 flex items-center gap-7 px-3.5 py-2 bg-[rgba(10,13,16,0.42)] border border-white/10 rounded-sm backdrop-blur-[2px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+            <div className="flex flex-col">
+              <span className="font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50 leading-none">
+                tempo
+              </span>
+              <span className="mt-1 font-mono-num text-xl font-bold tracking-wider text-white/90 tabular-nums leading-none">
+                {formatTimer(
+                  hud.gameMode === 'gallery_range'
+                    ? hud.galleryElapsedSeconds
+                    : hud.elapsedSeconds,
+                )}
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <span className="font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50 leading-none">
+                alvos
+              </span>
+              <span className="mt-1 font-mono-num text-xl font-bold tracking-wider text-white/90 tabular-nums leading-none">
+                {hud.gameMode === 'gallery_range'
+                  ? hud.galleryTargetsHit
+                  : hud.targetsDestroyedCount}{' '}
+                / {hud.targetsTotal}
+              </span>
+            </div>
+          </div>
+        )}
 
       {/* TOP-LEFT BAR: Shown ONLY on Crafting Bench (Clean HUD in gameplay — ESC opens Menu & Audio!) */}
       {isCrafting && (

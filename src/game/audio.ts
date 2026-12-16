@@ -1157,6 +1157,44 @@ export class SoundEngine {
     osc.stop(now + 0.09);
   }
 
+  /** Crisp celebratory chime when all 15 targets are cleared in Gallery Standard Mode */
+  public playGalleryRunComplete() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.09;
+      const dur = idx === notes.length - 1 ? 0.55 : 0.24;
+
+      const osc = ctx.createOscillator();
+      const harmonic = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      harmonic.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      harmonic.frequency.setValueAtTime(freq * 2, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(idx === notes.length - 1 ? 0.22 : 0.16, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+
+      const hGain = ctx.createGain();
+      hGain.gain.setValueAtTime(0.06, start);
+      hGain.gain.exponentialRampToValueAtTime(0.0005, start + dur * 0.7);
+
+      osc.connect(gain);
+      harmonic.connect(hGain);
+      hGain.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(start);
+      harmonic.start(start);
+      osc.stop(start + dur + 0.02);
+      harmonic.stop(start + dur + 0.02);
+    });
+  }
+
   /** Subtle hollow tin bounce/clatter when a knocked can hits concrete */
   public playCanClatter(volume = 0.5) {
     const ctx = this.ensureReady();

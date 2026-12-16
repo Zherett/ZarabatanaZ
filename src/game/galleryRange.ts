@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { createGlassBottleModel } from './bottleModel';
 import { createCanModel } from './canModel';
-import { CAN_RANGE_AMMO_STATION, CAN_RANGE_BOOTH, CAN_RANGE_PLAYER_SPAWN } from './canRange';
+import { CAN_RANGE_BOOTH, CAN_RANGE_PLAYER_SPAWN } from './canRange';
 import {
   createBrownCapyCanModel,
   createPobrickersBarModel,
   getPobrickersWrapperTexture,
 } from './consumableModels';
+import { createRobotAmmoCrateMesh } from './robotModels';
 import { ProceduralTextures } from './textures';
 import {
   BoostKind,
@@ -27,9 +28,9 @@ import { createItemShowcaseMesh, createWeaponModel, WeaponMaterials } from './we
 export const GALLERY_RANGE_BOOTH = CAN_RANGE_BOOTH;
 export const GALLERY_RANGE_PLAYER_SPAWN = CAN_RANGE_PLAYER_SPAWN;
 export const GALLERY_RANGE_AMMO_STATION = {
-  x: 29.45,
+  x: 24.25,
   y: CAN_RANGE_BOOTH.counterHeight,
-  z: CAN_RANGE_BOOTH.maxZ - 0.14,
+  z: CAN_RANGE_BOOTH.maxZ - 0.06,
 };
 export const GALLERY_RANGE_NOTEBOOK_POS = {
   x: 30.28,
@@ -89,6 +90,12 @@ export interface GalleryRailTarget {
   downTimer: number;
 }
 
+export interface GalleryScoreboardData {
+  lastSeconds: number | null;
+  bestSeconds: number | null;
+  history: number[];
+}
+
 export interface GalleryRangeBuildResult {
   group: THREE.Group;
   wallMeshes: THREE.Object3D[];
@@ -96,6 +103,7 @@ export interface GalleryRangeBuildResult {
   railTargets: GalleryRailTarget[];
   notebookHoloGroup: THREE.Group;
   setNotebookMode: (infiniteMode: boolean, keyLabel?: string) => void;
+  updateScoreboard: (data: GalleryScoreboardData) => void;
   dispose: () => void;
 }
 
@@ -558,32 +566,12 @@ function createCardboardRobotTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createAmmoSignTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
-  const ctx = c.getContext('2d')!;
-
-  ctx.fillStyle = '#18241d';
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.strokeStyle = '#34d399';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(6, 6, 244, 84);
-
-  ctx.fillStyle = '#a7f3d0';
-  ctx.font = 'bold 26px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('MUNIÇÃO INFINITA', 128, 38);
-
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = 'bold 20px monospace';
-  ctx.fillText('[E] REABASTECER', 128, 70);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+function formatGalleryBoardTime(totalSeconds: number): string {
+  const clamped = Math.max(0, totalSeconds);
+  const mins = Math.floor(clamped / 60);
+  const secs = Math.floor(clamped % 60);
+  const tenths = Math.floor((clamped * 10) % 10);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
 /**
@@ -772,46 +760,27 @@ export function buildGalleryRangeGeometry(
     counterTopGeo,
   );
 
-  // Unlimited Ammo Supply Station on the right side of the counter
+  // Standard open cardboard dart crate on the opposite side of the counter from the notebook
   const ammoGroup = new THREE.Group();
   ammoGroup.position.set(
     GALLERY_RANGE_AMMO_STATION.x,
     GALLERY_RANGE_AMMO_STATION.y,
     GALLERY_RANGE_AMMO_STATION.z,
   );
-  const ammoBoxGeo = new THREE.BoxGeometry(0.72, 0.34, 0.44);
-  const ammoBoxMat = new THREE.MeshStandardMaterial({
-    color: 0x2f4f38,
-    roughness: 0.72,
-    metalness: 0.22,
-  });
-  const ammoBox = new THREE.Mesh(ammoBoxGeo, ammoBoxMat);
-  ammoBox.position.y = 0.17;
-  ammoGroup.add(ammoBox);
-
-  const ammoSignTex = createAmmoSignTexture();
-  const ammoSignGeo = new THREE.PlaneGeometry(0.64, 0.22);
-  const ammoSignMat = new THREE.MeshStandardMaterial({
-    map: ammoSignTex,
-    emissive: new THREE.Color(0x064e3b),
-    emissiveIntensity: 0.35,
-    roughness: 0.45,
-  });
-  const ammoSign = new THREE.Mesh(ammoSignGeo, ammoSignMat);
-  ammoSign.position.set(0, 0.18, -0.225);
-  ammoSign.rotation.y = Math.PI;
-  ammoGroup.add(ammoSign);
+  const ammoCrateMesh = createRobotAmmoCrateMesh(textures, { staticSurface: true });
+  ammoCrateMesh.scale.setScalar(1.22);
+  ammoCrateMesh.rotation.y = Math.PI + 0.08;
+  ammoGroup.add(ammoCrateMesh);
   group.add(ammoGroup);
-  disposables.push(ammoBoxGeo, ammoBoxMat, ammoSignTex, ammoSignGeo, ammoSignMat);
 
   interactables.push({
     id: 'counter-ammo-station',
     kind: 'ammo_station',
-    label: 'MUNIÇÃO ILIMITADA',
+    label: 'CAIXA DE BALAS',
     x: GALLERY_RANGE_AMMO_STATION.x,
-    y: GALLERY_RANGE_AMMO_STATION.y + 0.18,
+    y: GALLERY_RANGE_AMMO_STATION.y + 0.12,
     z: GALLERY_RANGE_AMMO_STATION.z,
-    hitRadius: 0.36,
+    hitRadius: 0.34,
   });
 
   // 2b. Scribbled Open Spiral Notebook on the counter between the Ammo Box and the Drink Crates!
@@ -1113,35 +1082,36 @@ export function buildGalleryRangeGeometry(
   });
 
   // =========================================================================
-  // 3. BACK WALL (Z = 3.04) — FULL 7-WEAPON SHOWCASE BOARD
+  // 3. BACK WALL (Z = 3.04) — COMPRESSED 7-WEAPON ARSENAL + TIMES MURAL
   // =========================================================================
-  const wBoardGeo = new THREE.BoxGeometry(7.2, 2.08, 0.08);
+  const arsenalCx = 25.65;
+  const wBoardGeo = new THREE.BoxGeometry(5.55, 2.08, 0.08);
   const wBoard = new THREE.Mesh(wBoardGeo, pegboardMat);
-  wBoard.position.set(boothCx, 1.62, b.minZ + 0.05);
+  wBoard.position.set(arsenalCx, 1.62, b.minZ + 0.05);
   group.add(wBoard);
   disposables.push(wBoardGeo);
 
   const wHeaderTex = createHeaderSignTexture('ARSENAL COMPLETO', '[E] TROCAR ARMA NA HORA', '#38bdf8');
-  const wHeaderGeo = new THREE.PlaneGeometry(2.8, 0.46);
+  const wHeaderGeo = new THREE.PlaneGeometry(2.5, 0.44);
   const wHeaderMat = new THREE.MeshBasicMaterial({ map: wHeaderTex });
   const wHeader = new THREE.Mesh(wHeaderGeo, wHeaderMat);
-  wHeader.position.set(boothCx, 2.86, b.minZ + 0.06);
+  wHeader.position.set(arsenalCx, 2.86, b.minZ + 0.06);
   group.add(wHeader);
   disposables.push(wHeaderTex, wHeaderGeo, wHeaderMat);
 
   const pegGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8);
   pegGeo.rotateX(Math.PI / 2);
-  const tagGeo = new THREE.PlaneGeometry(0.86, 0.2);
+  const tagGeo = new THREE.PlaneGeometry(0.78, 0.19);
   disposables.push(pegGeo, tagGeo);
 
   const weaponDisplaySpots: Array<{ level: WeaponLevel; x: number; y: number }> = [
-    { level: 1, x: 24.3, y: 2.06 },
-    { level: 2, x: 26.1, y: 2.06 },
-    { level: 3, x: 27.9, y: 2.06 },
-    { level: 4, x: 29.7, y: 2.06 },
-    { level: 5, x: 24.9, y: 1.18 },
-    { level: 6, x: 27.0, y: 1.18 },
-    { level: 7, x: 29.1, y: 1.18 },
+    { level: 1, x: 23.67, y: 2.06 },
+    { level: 2, x: 24.99, y: 2.06 },
+    { level: 3, x: 26.31, y: 2.06 },
+    { level: 4, x: 27.63, y: 2.06 },
+    { level: 5, x: 24.13, y: 1.18 },
+    { level: 6, x: 25.65, y: 1.18 },
+    { level: 7, x: 27.17, y: 1.18 },
   ];
 
   for (const spot of weaponDisplaySpots) {
@@ -1150,9 +1120,9 @@ export function buildGalleryRangeGeometry(
 
     // Metal mounting pegs
     const pegL = new THREE.Mesh(pegGeo, steelMat);
-    pegL.position.set(spot.x - 0.24, spot.y - 0.06, b.minZ + 0.12);
+    pegL.position.set(spot.x - 0.21, spot.y - 0.06, b.minZ + 0.12);
     const pegR = new THREE.Mesh(pegGeo, steelMat);
-    pegR.position.set(spot.x + 0.24, spot.y - 0.06, b.minZ + 0.12);
+    pegR.position.set(spot.x + 0.21, spot.y - 0.06, b.minZ + 0.12);
     group.add(pegL, pegR);
 
     // Real 3D weapon model mounted horizontally sideways
@@ -1164,7 +1134,7 @@ export function buildGalleryRangeGeometry(
     built.position.sub(center);
     wPivot.add(built);
     wPivot.rotation.set(0, Math.PI / 2, 0);
-    const scale = spot.level === 6 ? 1.35 : 1.55;
+    const scale = spot.level === 6 ? 1.22 : 1.38;
     wPivot.scale.setScalar(scale);
     wPivot.position.set(spot.x, spot.y + 0.02, wz);
     group.add(wPivot);
@@ -1185,9 +1155,133 @@ export function buildGalleryRangeGeometry(
       x: spot.x,
       y: spot.y,
       z: wz,
-      hitRadius: 0.42,
+      hitRadius: 0.36,
     });
   }
+
+  // 3b. TIMES MURAL RIGHT NEXT TO THE ARSENAL (X: 28.755 .. 31.005)
+  const muralCx = 29.88;
+  const muralFrameGeo = new THREE.BoxGeometry(2.25, 2.08, 0.08);
+  const muralFrame = new THREE.Mesh(muralFrameGeo, darkWoodMat);
+  muralFrame.position.set(muralCx, 1.62, b.minZ + 0.05);
+  group.add(muralFrame);
+  disposables.push(muralFrameGeo);
+
+  const muralHeaderTex = createHeaderSignTexture('MURAL DE TEMPOS', 'MODO PADRÃO · 15 ALVOS', '#f59e0b');
+  const muralHeaderGeo = new THREE.PlaneGeometry(2.15, 0.44);
+  const muralHeaderMat = new THREE.MeshBasicMaterial({ map: muralHeaderTex });
+  const muralHeader = new THREE.Mesh(muralHeaderGeo, muralHeaderMat);
+  muralHeader.position.set(muralCx, 2.86, b.minZ + 0.06);
+  group.add(muralHeader);
+  disposables.push(muralHeaderTex, muralHeaderGeo, muralHeaderMat);
+
+  const muralCanvas = document.createElement('canvas');
+  muralCanvas.width = 512;
+  muralCanvas.height = 512;
+  const mCtx = muralCanvas.getContext('2d')!;
+  const muralTex = new THREE.CanvasTexture(muralCanvas);
+  muralTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(muralTex);
+
+  const drawScoreboardMural = (data: GalleryScoreboardData) => {
+    const w = 512;
+    const h = 512;
+    // Dark chalkboard / scoreboard backdrop
+    mCtx.fillStyle = '#141920';
+    mCtx.fillRect(0, 0, w, h);
+
+    // Subtle inner border
+    mCtx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+    mCtx.lineWidth = 6;
+    mCtx.strokeRect(14, 14, w - 28, h - 28);
+
+    // Last run card
+    mCtx.fillStyle = 'rgba(30, 41, 59, 0.72)';
+    mCtx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    mCtx.lineWidth = 3;
+    mCtx.beginPath();
+    mCtx.roundRect(34, 34, w - 68, 146, 12);
+    mCtx.fill();
+    mCtx.stroke();
+
+    mCtx.textAlign = 'center';
+    mCtx.textBaseline = 'middle';
+    mCtx.fillStyle = '#94a3b8';
+    mCtx.font = 'bold 20px sans-serif';
+    mCtx.fillText('ÚLTIMO TEMPO', w / 2, 66);
+
+    mCtx.fillStyle = data.lastSeconds !== null ? '#f8fafc' : '#475569';
+    mCtx.font = 'bold 68px monospace';
+    mCtx.fillText(
+      data.lastSeconds !== null ? formatGalleryBoardTime(data.lastSeconds) : '--:--.-',
+      w / 2,
+      132,
+    );
+
+    // Best time badge
+    mCtx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+    mCtx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+    mCtx.lineWidth = 2.5;
+    mCtx.beginPath();
+    mCtx.roundRect(34, 196, w - 68, 66, 10);
+    mCtx.fill();
+    mCtx.stroke();
+
+    mCtx.fillStyle = '#fbbf24';
+    mCtx.font = 'bold 22px monospace';
+    const bestLabel =
+      data.bestSeconds !== null
+        ? `★ RECORDE: ${formatGalleryBoardTime(data.bestSeconds)}`
+        : '★ RECORDE: --:--.-';
+    mCtx.fillText(bestLabel, w / 2, 229);
+
+    // Recent runs section
+    mCtx.fillStyle = '#94a3b8';
+    mCtx.font = 'bold 18px sans-serif';
+    mCtx.textAlign = 'left';
+    mCtx.fillText('ÚLTIMAS RODADAS', 40, 294);
+
+    mCtx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    mCtx.lineWidth = 2;
+    mCtx.beginPath();
+    mCtx.moveTo(40, 310);
+    mCtx.lineTo(w - 40, 310);
+    mCtx.stroke();
+
+    if (data.history.length === 0) {
+      mCtx.textAlign = 'center';
+      mCtx.fillStyle = '#64748b';
+      mCtx.font = 'italic 20px sans-serif';
+      mCtx.fillText('Acerte os 15 alvos no Modo Padrão', w / 2, 376);
+      mCtx.fillText('para registrar seu tempo aqui!', w / 2, 408);
+    } else {
+      const recent = data.history.slice(-4).reverse();
+      recent.forEach((sec, idx) => {
+        const y = 342 + idx * 36;
+        const runNumber = data.history.length - idx;
+        const isBest = data.bestSeconds !== null && Math.abs(sec - data.bestSeconds) < 0.001;
+
+        mCtx.textAlign = 'left';
+        mCtx.fillStyle = isBest ? '#fde68a' : '#cbd5e1';
+        mCtx.font = 'bold 22px monospace';
+        mCtx.fillText(`#${String(runNumber).padStart(2, '0')}`, 44, y);
+
+        mCtx.textAlign = 'right';
+        mCtx.fillStyle = isBest ? '#fbbf24' : '#f1f5f9';
+        mCtx.fillText(`${formatGalleryBoardTime(sec)}${isBest ? ' ★' : ''}`, w - 44, y);
+      });
+    }
+
+    muralTex.needsUpdate = true;
+  };
+  drawScoreboardMural({ lastSeconds: null, bestSeconds: null, history: [] });
+
+  const muralScreenGeo = new THREE.PlaneGeometry(2.08, 1.92);
+  const muralScreenMat = new THREE.MeshBasicMaterial({ map: muralTex });
+  const muralScreen = new THREE.Mesh(muralScreenGeo, muralScreenMat);
+  muralScreen.position.set(muralCx, 1.62, b.minZ + 0.095);
+  group.add(muralScreen);
+  disposables.push(muralScreenGeo, muralScreenMat);
 
   // =========================================================================
   // 4. RIGHT WALL (X = 31.46) — ACCESSORIES BOARD + BUFFS (1 MIN) & CONSUMABLES
@@ -1842,6 +1936,7 @@ export function buildGalleryRangeGeometry(
     railTargets,
     notebookHoloGroup,
     setNotebookMode,
+    updateScoreboard: drawScoreboardMural,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

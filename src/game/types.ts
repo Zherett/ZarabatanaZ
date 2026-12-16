@@ -1000,6 +1000,10 @@ export interface GameHudState {
   shotsHit: number;
   bullseyes: number;
   elapsedSeconds: number;
+  galleryTimerVisible: boolean;
+  galleryElapsedSeconds: number;
+  galleryTargetsHit: number;
+  galleryAutoResetSeconds: number;
   recoverableDartsCount: number;
   nearbyPrompt: string | null;
   nearbyPromptTone: 'default' | 'better' | 'worse' | 'item' | 'crate';

@@ -33,6 +33,7 @@ import {
   GALLERY_RANGE_AMMO_STATION,
   GALLERY_RANGE_PLAYER_SPAWN,
   GalleryRailTarget,
+  GalleryScoreboardData,
   GalleryWallInteractable,
   isPointInsideGalleryRangeSolid,
   resolveGalleryRangePlayerCollision,
@@ -558,6 +559,15 @@ export class GameEngine {
   private galleryInfiniteMode = false;
   private galleryNotebookHoloGroup: THREE.Group | null = null;
   private gallerySetNotebookMode: ((infinite: boolean, keyLabel?: string) => void) | null = null;
+  private galleryUpdateScoreboard: ((data: GalleryScoreboardData) => void) | null = null;
+  private galleryRunState: 'idle' | 'running' | 'finished' = 'idle';
+  private galleryRunElapsed = 0;
+  private galleryRunTargetsHit = 0;
+  private galleryAutoResetTimer = 0;
+  private galleryAwaitingRiseLock = false;
+  private galleryLastRunSeconds: number | null = null;
+  private galleryBestRunSeconds: number | null = null;
+  private galleryRunHistory: number[] = [];
   private lastNotebookHoloKey = 'E';
   // Discreet floating blue hologram above the focused crafting workbench
   private craftHoloGroup: THREE.Group | null = null;
@@ -1285,6 +1295,7 @@ export class GameEngine {
     this.galleryRailTargets = [];
     this.galleryNotebookHoloGroup = null;
     this.gallerySetNotebookMode = null;
+    this.galleryUpdateScoreboard = null;
     if (mode === 'gallery_range') {
       const built = buildGalleryRangeGeometry(this.textures, this.weaponMats);
       this.mazeGroup = built.group;
@@ -1293,6 +1304,8 @@ export class GameEngine {
       this.galleryRailTargets = built.railTargets;
       this.galleryNotebookHoloGroup = built.notebookHoloGroup;
       this.gallerySetNotebookMode = built.setNotebookMode;
+      this.galleryUpdateScoreboard = built.updateScoreboard;
+      this.syncGalleryScoreboard();
     } else {
       const built =
         mode === 'can_range'
@@ -1598,7 +1611,16 @@ export class GameEngine {
       this.bagLevel = 3; // Max bag (21 reserve darts, up to 3 of each consumable)
       this.reserveDarts = this.getReserveMax();
       this.galleryInfiniteMode = false; // Always starts in Standard Mode (targets stay down!)
+      this.galleryRunState = 'idle';
+      this.galleryRunElapsed = 0;
+      this.galleryRunTargetsHit = 0;
+      this.galleryAutoResetTimer = 0;
+      this.galleryAwaitingRiseLock = false;
+      this.galleryLastRunSeconds = null;
+      this.galleryBestRunSeconds = null;
+      this.galleryRunHistory = [];
       this.gallerySetNotebookMode?.(false);
+      this.syncGalleryScoreboard();
       this.weaponSlots = [
         {
           id: `wpn-${this.dynamicIdCounter++}`,
@@ -4366,7 +4388,15 @@ export class GameEngine {
     }
 
     if (item.kind === 'notebook') {
+      if (this.isGalleryNotebookLocked()) {
+        return;
+      }
       this.galleryInfiniteMode = !this.galleryInfiniteMode;
+      this.galleryRunState = 'idle';
+      this.galleryRunElapsed = 0;
+      this.galleryRunTargetsHit = 0;
+      this.galleryAutoResetTimer = 0;
+      this.galleryAwaitingRiseLock = false;
       this.gallerySetNotebookMode?.(this.galleryInfiniteMode, this.lastNotebookHoloKey);
       this.resetAllGalleryTargetsUpright();
       this.sound.playPickup('dart');
@@ -9140,13 +9170,18 @@ export class GameEngine {
       if (focused.type === 'gallery_item') {
         const w = focused.item;
         if (w.kind === 'ammo_station') {
-          prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
+          prompt = `[${keyLbl}] Reabastecer Munição`;
           promptTone = 'crate';
         } else if (w.kind === 'notebook') {
-          prompt = this.galleryInfiniteMode
-            ? `[${keyLbl}] Caderno: Mudar para MODO PADRÃO (alvos ficam caídos)`
-            : `[${keyLbl}] Caderno: Mudar para MODO INFINITO (reerguem em 10s)`;
-          promptTone = 'crate';
+          if (this.isGalleryNotebookLocked()) {
+            prompt = 'Aguarde os alvos se reerguerem...';
+            promptTone = 'worse';
+          } else {
+            prompt = this.galleryInfiniteMode
+              ? `[${keyLbl}] Caderno: Mudar para MODO PADRÃO (alvos ficam caídos)`
+              : `[${keyLbl}] Caderno: Mudar para MODO INFINITO (reerguem em 10s)`;
+            promptTone = 'crate';
+          }
         } else if (w.kind === 'weapon') {
           prompt = `[${keyLbl}] Trocar para ${w.label}`;
           promptTone = 'better';
@@ -9226,6 +9261,7 @@ export class GameEngine {
     if (this.galleryNotebookHoloGroup) {
       const showNotebookHolo =
         this.gameMode === 'gallery_range' &&
+        !this.isGalleryNotebookLocked() &&
         focused?.type === 'gallery_item' &&
         focused.item.kind === 'notebook';
       this.galleryNotebookHoloGroup.visible = showNotebookHolo;
@@ -9690,7 +9726,31 @@ export class GameEngine {
     this.emitRadar();
   }
 
-  /** MODO LATAS: Simulates gravity drop for unsupported stacked cans and tumbling physics for knocked cans */
+  private isGalleryNotebookLocked(): boolean {
+    return (
+      this.gameMode === 'gallery_range' &&
+      !this.galleryInfiniteMode &&
+      (this.galleryAutoResetTimer > 0 || this.galleryAwaitingRiseLock)
+    );
+  }
+
+  private syncGalleryScoreboard() {
+    this.galleryUpdateScoreboard?.({
+      lastSeconds: this.galleryLastRunSeconds,
+      bestSeconds: this.galleryBestRunSeconds,
+      history: this.galleryRunHistory,
+    });
+  }
+
+  private formatGalleryRunSeconds(totalSeconds: number): string {
+    const clamped = Math.max(0, totalSeconds);
+    const mins = Math.floor(clamped / 60);
+    const secs = Math.floor(clamped % 60);
+    const tenths = Math.floor((clamped * 10) % 10);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+  }
+
+  /** GALERIA DE TIRO: Handles a dart hit on a motorized rail target */
   private handleGalleryTargetHit(
     target: GalleryRailTarget,
     dart: FlyingDart,
@@ -9712,10 +9772,35 @@ export class GameEngine {
     target.fallVel = 9.2;
     target.downTimer = 10.0; // Re-erects after 10s when in Infinite Mode!
 
+    if (!this.galleryInfiniteMode) {
+      if (this.galleryRunState === 'idle') {
+        this.galleryRunState = 'running';
+        this.galleryRunElapsed = 0;
+        this.galleryRunTargetsHit = 0;
+      }
+      if (this.galleryRunState === 'running') {
+        this.galleryRunTargetsHit = Math.min(
+          this.galleryRailTargets.length,
+          this.galleryRunTargetsHit + 1,
+        );
+      }
+    }
+
     const remainingStanding = this.galleryRailTargets.filter((rt) => rt.state === 'standing').length;
-    if (!this.galleryInfiniteMode && remainingStanding === 0) {
+    if (!this.galleryInfiniteMode && remainingStanding === 0 && this.galleryRunState === 'running') {
+      this.galleryRunState = 'finished';
+      const finalSec = this.galleryRunElapsed;
+      this.galleryLastRunSeconds = finalSec;
+      if (this.galleryBestRunSeconds === null || finalSec < this.galleryBestRunSeconds) {
+        this.galleryBestRunSeconds = finalSec;
+      }
+      this.galleryRunHistory.push(finalSec);
+      this.syncGalleryScoreboard();
+      this.sound.playGalleryRunComplete();
+      this.galleryAutoResetTimer = 5.0;
+      this.galleryAwaitingRiseLock = true;
       this.showToast(
-        'TODOS OS 15 ALVOS DERRUBADOS! Use o caderno no balcão para reiniciar ou alternar modo!',
+        `TODOS OS 15 ALVOS ELIMINADOS EM ${this.formatGalleryRunSeconds(finalSec)}!`,
         'cyan',
       );
     } else {
@@ -9726,6 +9811,22 @@ export class GameEngine {
 
   private updateGalleryRailTargets(dt: number) {
     if (this.galleryRailTargets.length === 0) return;
+
+    if (!this.galleryInfiniteMode) {
+      if (this.galleryRunState === 'running') {
+        this.galleryRunElapsed += dt;
+      }
+      if (this.galleryAutoResetTimer > 0) {
+        this.galleryAutoResetTimer = Math.max(0, this.galleryAutoResetTimer - dt);
+        if (this.galleryAutoResetTimer <= 0) {
+          this.galleryAutoResetTimer = 0;
+          this.galleryRunState = 'idle';
+          this.galleryRunElapsed = 0;
+          this.galleryRunTargetsHit = 0;
+          this.resetAllGalleryTargetsUpright();
+        }
+      }
+    }
 
     for (const t of this.galleryRailTargets) {
       // Continuous side-to-side motorized rail slide
@@ -9766,6 +9867,14 @@ export class GameEngine {
           t.state = 'standing';
         }
       }
+    }
+
+    if (
+      this.galleryAwaitingRiseLock &&
+      this.galleryAutoResetTimer <= 0 &&
+      this.galleryRailTargets.every((rt) => rt.state === 'standing')
+    ) {
+      this.galleryAwaitingRiseLock = false;
     }
   }
 
@@ -11727,6 +11836,13 @@ export class GameEngine {
       shotsHit: this.shotsHit,
       bullseyes: this.bullseyes,
       elapsedSeconds: this.elapsedSeconds,
+      galleryTimerVisible:
+        this.gameMode === 'gallery_range' &&
+        !this.galleryInfiniteMode &&
+        this.galleryRunState !== 'idle',
+      galleryElapsedSeconds: this.galleryRunElapsed,
+      galleryTargetsHit: this.galleryRunTargetsHit,
+      galleryAutoResetSeconds: this.galleryAutoResetTimer,
       recoverableDartsCount,
       nearbyPrompt: this.nearbyPrompt,
       nearbyPromptTone: this.nearbyPromptTone,
