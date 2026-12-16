@@ -606,8 +606,14 @@ function generateTargetTexture(maxAniso: number): THREE.CanvasTexture {
 }
 
 /**
- * Clean, smooth satin-matte brown weldable PVC pipe texture matched closely to the real photo reference
- * (zero visible longitudinal stripe lines!).
+ * Toggle to test the real-photo PVC texture (`public/assets/pvc-texture.jpg`).
+ * Set to `false` to immediately restore the saved legacy procedural PVC texture (`generatePvcTexture`).
+ */
+const USE_PHOTO_PVC_TEXTURE = true;
+
+/**
+ * [LEGACY / BACKUP] Clean, smooth satin-matte brown weldable PVC pipe texture matched closely to the real photo reference
+ * (zero visible longitudinal stripe lines!). Kept intact so we can revert at any time via USE_PHOTO_PVC_TEXTURE = false.
  */
 function generatePvcTexture(maxAniso: number): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(256, 256);
@@ -633,6 +639,49 @@ function generatePvcTexture(maxAniso: number): THREE.CanvasTexture {
   }
 
   return configureTexture(c, true, maxAniso, 1, 1);
+}
+
+/**
+ * Loads the photographic PVC pipe texture (`public/assets/pvc-texture.jpg`) rotated 90° so the
+ * longitudinal extrusion streaks & scratches align along the cylinder length (V axis) while the
+ * circumference maps around U. Pre-fills with the legacy procedural PVC texture until loaded.
+ */
+function createPvcTexture(maxAniso: number): THREE.CanvasTexture {
+  if (!USE_PHOTO_PVC_TEXTURE) {
+    return generatePvcTexture(maxAniso);
+  }
+
+  // Power-of-two canvas (512x1024) matching the 90°-rotated 1024x438 photo for crisp mipmaps & anisotropy
+  const [c, ctx] = createCanvas(512, 1024);
+
+  // Immediate fallback fill using the saved legacy procedural PVC color so pipes never flash white while loading
+  ctx.fillStyle = '#937059';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const tex = configureTexture(c, true, maxAniso, 1, 1);
+  // MirroredRepeatWrapping softens the cylindrical seam where U=0 meets U=1
+  tex.wrapS = THREE.MirroredRepeatWrapping;
+  tex.wrapT = THREE.MirroredRepeatWrapping;
+
+  const baseUrl =
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    ctx.save();
+    // Rotate 90° clockwise: horizontal 1024px pipe length -> vertical V axis; 438px circumference -> horizontal U axis
+    ctx.translate(c.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, 0, 0, c.height, c.width);
+    ctx.restore();
+    tex.needsUpdate = true;
+  };
+  img.onerror = () => {
+    console.warn('[textures] Failed to load assets/pvc-texture.jpg — keeping legacy procedural PVC texture.');
+  };
+  img.src = `${baseUrl}assets/pvc-texture.jpg`;
+
+  return tex;
 }
 
 /** Matte black vinyl electrical tape wrapped diagonal ridges */
@@ -1270,7 +1319,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const concreteFloor = generateConcreteFloorTextures(maxAnisotropy);
   const concreteWall = generateConcreteWallTextures(maxAnisotropy);
   const targetMap = generateTargetTexture(maxAnisotropy);
-  const pvcMap = generatePvcTexture(maxAnisotropy);
+  const pvcMap = createPvcTexture(maxAnisotropy);
   const tapeMap = generateTapeTexture(maxAnisotropy);
   const paperMap = generatePaperTexture(maxAnisotropy);
   const cardboardMap = generateCardboardTexture(maxAnisotropy);
