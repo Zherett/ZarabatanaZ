@@ -43,6 +43,7 @@ import {
   getSupportGroundY,
   HALF_WALL_TOP,
   isPointInsideWall,
+  isPointOnHalfWall,
   MAZE_GRID,
   PAPER_SHEET_SPAWNS,
   PICKUP_SPAWNS_FREE,
@@ -373,6 +374,7 @@ interface ActivePickup {
   x: number;
   z: number;
   popFromX?: number;
+  popFromY?: number;
   popFromZ?: number;
   popProgress?: number;
   noAutoLootUntil?: number;
@@ -522,6 +524,11 @@ export class GameEngine {
   private robotsSpawnedCommon = 0;
   private spidersSpawned = 0;
   private spidersDefeated = 0;
+  // Pity / progression counters for Invasão Robótica drops
+  private balloonsWithoutMouthpiece2 = 0;
+  private balloonsWithoutMouthpiece3 = 0;
+  private hasDroppedMouthpiece3FromBalloon = false;
+  private chestsWithoutAmmoCrate = 0;
   private readonly robotsTotalGoal = 10;
   private robotSpawnTimer = 60;
   private robotSpawnDuration = 60;
@@ -1049,7 +1056,7 @@ export class GameEngine {
 
   private clearConsumeAnimation() {
     if (this.consumePropMesh) {
-      this.weaponPivot.remove(this.consumePropMesh);
+      this.consumePropMesh.parent?.remove(this.consumePropMesh);
       this.consumePropMesh = null;
     }
     this.consumeKind = null;
@@ -1094,9 +1101,19 @@ export class GameEngine {
     this.posture = 'consuming';
 
     const mesh = kind === 'brown_capy' ? createBrownCapyCanModel() : createPobrickersBarModel();
-    mesh.scale.setScalar(kind === 'brown_capy' ? 1.0 : 1.08);
+    if (kind === 'brown_capy') {
+      // Seat can upright inside left hand palm (+X palm face, +Y thumb side, -Z fingers wrap)
+      mesh.scale.setScalar(0.86);
+      mesh.position.set(0.018, 0.014, -0.032);
+      mesh.rotation.set(0.06, -0.35, -0.04);
+    } else {
+      // Seat chocolate bar in left hand by its wrapped half, peeled chocolate tip pointing upward toward mouth
+      mesh.scale.setScalar(0.92);
+      mesh.position.set(0.016, 0.022, -0.030);
+      mesh.rotation.set(0.08, -0.42, -Math.PI / 2 + 0.14);
+    }
     this.consumePropMesh = mesh;
-    this.weaponPivot.add(mesh);
+    this.hands.leftHand.add(mesh);
 
     if (kind === 'brown_capy') {
       this.sound.playDrinkEnergy();
@@ -1372,6 +1389,10 @@ export class GameEngine {
     this.robotsSpawnedCommon = 0;
     this.spidersSpawned = 0;
     this.spidersDefeated = 0;
+    this.balloonsWithoutMouthpiece2 = 0;
+    this.balloonsWithoutMouthpiece3 = 0;
+    this.hasDroppedMouthpiece3FromBalloon = false;
+    this.chestsWithoutAmmoCrate = 0;
     this.robotSpawnDuration = 60;
     this.robotSpawnTimer = 60;
     this.bossPhase = 'none';
@@ -1743,10 +1764,11 @@ export class GameEngine {
     const pickupDefs =
       mode === 'robot_invasion'
         ? PICKUP_SPAWNS_FREE.filter((p) => {
-            // In Invasão Robótica: 0% floor ammo; NO 2-shot (Lv.5) or 5-shot (Lv.7) weapons on floor; ONLY Lv.1 scissors on floor!
+            // In Invasão Robótica: 0% floor ammo; NO 2-shot (Lv.5) or 5-shot (Lv.7) weapons on floor; ONLY Lv.1 scissors & Lv.1 mouthpiece on floor!
             if (p.kind === 'ammo') return false;
             if (p.kind === 'weapon' && (p.weaponLevel === 5 || p.weaponLevel === 7)) return false;
             if (p.kind === 'scissors' && (p.scissorsLevel ?? 1) > 1) return false;
+            if (p.kind === 'mouthpiece' && (p.mouthpieceLevel ?? 1) > 1) return false;
             return true;
           })
         : mode === 'free_play'
@@ -2117,10 +2139,20 @@ export class GameEngine {
         id === 'item_scissors_3';
       const isScissors =
         id === 'item_scissors_1' || id === 'item_scissors_2' || id === 'item_scissors_3';
-      const maxHeight = isCompact ? 0.30 : 0.36;
-      const maxWidth = isCompact ? 0.46 : 0.56;
+      let maxHeight = isCompact ? 0.30 : 0.36;
+      let maxWidth = isCompact ? 0.46 : 0.56;
+      let baseY = isScissors ? 0.24 : 0.19;
+      if (id === 'item_scissors_2') {
+        maxHeight = 0.335;
+        maxWidth = 0.51;
+        baseY = 0.255;
+      } else if (id === 'item_scissors_3') {
+        maxHeight = 0.37;
+        maxWidth = 0.56;
+        baseY = 0.27;
+      }
       const initRot = built.initRot ?? [0.08, 0.35, 0];
-      wrapper.userData.baseY = isScissors ? 0.24 : 0.19;
+      wrapper.userData.baseY = baseY;
       this.fitWorkshopWrapper(wrapper, raw, heroPivot, { maxHeight, maxWidth, initRot });
     }
     wrapper.add(heroPivot);
@@ -4136,11 +4168,13 @@ export class GameEngine {
     z: number,
     popFromX?: number,
     popFromZ?: number,
+    popFromY?: number,
   ) {
     const bSpec = BOOST_SPECS[kind];
     this.spawnDynamicPickup(kind, x, z, {
       label: bSpec.name,
       popFromX,
+      popFromY,
       popFromZ,
     });
   }
@@ -4199,34 +4233,92 @@ export class GameEngine {
     }
     this.spawnImpactBurst(new THREE.Vector3(chest.x, chest.y + 0.55, chest.z), true, 0xfbbf24);
 
-    // Compute clean drop spot in front of the chest toward the player (farther out if perched on a half-wall so it lands on floor!)
+    // Compute clean floor drop spot in front of the chest (guaranteed outside slim half-walls when perched!)
+    const grid = this.getCurrentGrid();
+    const isElevated = chest.y > 0.2;
+    const popFromY = isElevated ? chest.y + 0.36 : 0;
     let dx = this.playerPos.x - chest.x;
     let dz = this.playerPos.z - chest.z;
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
-    const dropOffset = chest.y > 0.2 ? Math.min(2.25, Math.max(1.85, len - 0.55)) : 1.35;
-    const resolvedDrop = resolveMazeCollision(
-      chest.x + dx * dropOffset,
-      chest.z + dz * dropOffset,
-      0.32,
-      this.getCurrentGrid(),
-    );
-    const dropX = resolvedDrop.x;
-    const dropZ = resolvedDrop.z;
 
-    const roll = Math.random();
+    let dropX = chest.x + dx * 1.35;
+    let dropZ = chest.z + dz * 1.35;
+    if (isElevated) {
+      // Prefer throwing perpendicular off the slim half-wall toward the player's side so it never clips or stalls on the wall
+      const frontX = Math.sin(chest.rotY);
+      const frontZ = Math.cos(chest.rotY);
+      const sideSign = dx * frontX + dz * frontZ >= 0 ? 1 : -1;
+      const outX = frontX * sideSign;
+      const outZ = frontZ * sideSign;
+      // Blend perpendicular outward direction with slight bias toward player
+      let dirX = outX * 0.78 + dx * 0.22;
+      let dirZ = outZ * 0.78 + dz * 0.22;
+      const dLen = Math.hypot(dirX, dirZ) || 1;
+      dirX /= dLen;
+      dirZ /= dLen;
+      const resolved = resolveMazeCollision(
+        chest.x + dirX * 1.28,
+        chest.z + dirZ * 1.28,
+        0.46,
+        grid,
+        0,
+      );
+      dropX = resolved.x;
+      dropZ = resolved.z;
+    } else {
+      const resolved = resolveMazeCollision(dropX, dropZ, 0.36, grid, 0);
+      dropX = resolved.x;
+      dropZ = resolved.z;
+    }
+
+    const isRobotMode = this.gameMode === 'robot_invasion';
     const active = this.getActiveWeapon();
 
-    const ammoThreshold = this.gameMode === 'robot_invasion' ? 0.44 : 0.48;
+    // Invasão Robótica: Ammo Crate (+10 darts) unlocked in chests after 3rd tank robot (5% chance, pity at 10th chest)
+    if (isRobotMode && this.robotsDefeated >= 3) {
+      const pityTriggered = this.chestsWithoutAmmoCrate >= 9;
+      if (pityTriggered || Math.random() < 0.05) {
+        this.chestsWithoutAmmoCrate = 0;
+        this.spawnRobotAmmoBox15(dropX, dropZ, chest.x, chest.z, popFromY);
+        this.showToast('Baú aberto! Caixa de Balas (+10 Dardos)!', 'gold');
+        this.emitHud();
+        return;
+      }
+      this.chestsWithoutAmmoCrate += 1;
+    }
+
+    const roll = Math.random();
+
     if (this.hasHealthMechanic() && roll < 0.05) {
       // 5% chance: POBRICKERS Chocolate bar!
-      this.spawnConsumablePickup('pobrickers', dropX, dropZ, chest.x, chest.z);
+      this.spawnConsumablePickup('pobrickers', dropX, dropZ, chest.x, chest.z, popFromY);
       this.showToast('Baú aberto! POBRICKERS encontrado!', 'gold');
     } else if (roll < 0.09) {
       // 4% chance: Brown Capy Energy Drink!
-      this.spawnConsumablePickup('brown_capy', dropX, dropZ, chest.x, chest.z);
+      this.spawnConsumablePickup('brown_capy', dropX, dropZ, chest.x, chest.z, popFromY);
       this.showToast('Baú aberto! Brown Capy encontrado!', 'cyan');
+    } else if (isRobotMode && this.robotsDefeated >= 5 && Math.random() < 0.10) {
+      // Invasão Robótica: 10% chance for Bocal Nv.3 in chests after 5th tank robot
+      this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
+        mouthpieceLevel: 3,
+        label: MOUTHPIECE_SPECS[3].name,
+        popFromX: chest.x,
+        popFromY,
+        popFromZ: chest.z,
+      });
+      this.showToast(`Baú aberto! Acessório: ${MOUTHPIECE_SPECS[3].shortName}`, 'gold');
+    } else if (isRobotMode && this.robotsDefeated >= 2 && Math.random() < 0.30) {
+      // Invasão Robótica: 30% chance for Bocal Nv.2 in chests after 2nd tank robot
+      this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
+        mouthpieceLevel: 2,
+        label: MOUTHPIECE_SPECS[2].name,
+        popFromX: chest.x,
+        popFromY,
+        popFromZ: chest.z,
+      });
+      this.showToast(`Baú aberto! Acessório: ${MOUTHPIECE_SPECS[2].shortName}`, 'gold');
     } else if (roll < 0.26) {
       // Loot Type 0: Temporary Boost (Stamina, Combat Agility, or Craft)
       const chosen = this.pickRandomBoostKind();
@@ -4239,7 +4331,7 @@ export class GameEngine {
       }
       const mins = Math.round(bSpec.durationSeconds / 60);
       this.showToast(`Baú aberto! ${bSpec.name} ativado (${mins} min)!`, 'cyan');
-    } else if (this.bagLevel < 3 && this.gameMode !== 'robot_invasion' && roll < 0.34) {
+    } else if (this.bagLevel < 3 && !isRobotMode && roll < 0.34) {
       // Loot Type A (8% — disabled in Invasão Robótica where Bag progression is controlled: Lv.1 map, Lv.2 5th robot, Lv.3 4th spider!)
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       this.refreshBagPickupAuras();
@@ -4249,8 +4341,8 @@ export class GameEngine {
         `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
       );
-    } else if (roll < ammoThreshold) {
-      // Loot Type B (10% in Invasão Robótica / 18% at Lv.3 bag; 14%/22% in other modes): Ammo bundle (+3 or +4 darts)
+    } else if (!isRobotMode && roll < 0.48) {
+      // Loot Type B (disabled in Invasão Robótica so players craft more darts!): Ammo bundle (+3 or +4 darts)
       const amount = 3 + Math.floor(Math.random() * 2);
       const res = this.addDartsToPlayer(amount);
       if (res.added > 0) {
@@ -4261,6 +4353,7 @@ export class GameEngine {
             ammoAmount: leftover,
             label: `DARDOS DO BAÚ (+${leftover})`,
             popFromX: chest.x,
+            popFromY,
             popFromZ: chest.z,
           });
           this.showToast(
@@ -4275,12 +4368,13 @@ export class GameEngine {
           ammoAmount: amount,
           label: `DARDOS DO BAÚ (+${amount})`,
           popFromX: chest.x,
+          popFromY,
           popFromZ: chest.z,
         });
         this.showToast(`Baú aberto! +${amount} Dardos deixados à frente (bolsa cheia)`, 'gold');
       }
-    } else if (this.isCraftingEnabled() && roll < 0.54) {
-      // Loot Type C (6% in Modo Livre): Paper sheet or cut paper strips
+    } else if (this.isCraftingEnabled() && roll < (isRobotMode ? 0.56 : 0.54)) {
+      // Loot Type C (boosted in Invasão Robótica to encourage crafting!): Paper sheet or cut paper strips
       const giveSheet = Math.random() < 0.5;
       if (giveSheet) {
         if (this.paperSheets < this.getPaperSheetsMax()) {
@@ -4294,6 +4388,7 @@ export class GameEngine {
           this.spawnDynamicPickup('paper_sheet', dropX, dropZ, {
             label: 'FOLHA DE PAPEL (+1)',
             popFromX: chest.x,
+            popFromY,
             popFromZ: chest.z,
           });
           this.showToast('Baú aberto! Folha de Papel (limite de folhas cheio)', 'gold');
@@ -4311,12 +4406,13 @@ export class GameEngine {
             stripAmount: stripAmt,
             label: `TIRAS DE PAPEL (+${stripAmt})`,
             popFromX: chest.x,
+            popFromY,
             popFromZ: chest.z,
           });
           this.showToast('Baú aberto! Tiras de Papel (limite de tiras cheio)', 'gold');
         }
       }
-    } else if (this.isCraftingEnabled() && this.gameMode !== 'robot_invasion' && roll < 0.64) {
+    } else if (this.isCraftingEnabled() && !isRobotMode && roll < 0.64) {
       // Loot Type C2 (10% in Modo Livre — disabled in Invasão Robótica since only robots drop Lv.2/Lv.3 scissors!)
       const sRoll = Math.random();
       const sLvl: Exclude<ScissorsLevel, 0> =
@@ -4337,6 +4433,7 @@ export class GameEngine {
         scissorsLevel: sLvl,
         label: SCISSORS_SPECS[sLvl].name,
         popFromX: chest.x,
+        popFromY,
         popFromZ: chest.z,
       });
       this.showToast(`Baú aberto! ${SCISSORS_SPECS[sLvl].name}`, 'cyan');
@@ -4348,33 +4445,43 @@ export class GameEngine {
         weaponLevel: lvl,
         label: WEAPON_SPECS[lvl].name,
         popFromX: chest.x,
+        popFromY,
         popFromZ: chest.z,
       });
       this.showToast(`Baú aberto! Arma encontrada: ${WEAPON_SPECS[lvl].shortName}`, 'cyan');
     } else {
-      // Loot Type E: Attachment (Porta-Dardos +3, Tambor +6, or Bocal Nv.1-3)
+      // Loot Type E: Attachment (Porta-Dardos +3, Tambor +6, or Mouthpiece respecting robot_invasion progression)
       const attRoll = Math.random();
-      if (attRoll < 0.30 && active.ammoHolder !== 'quiver') {
+      if (attRoll < 0.35 && active.ammoHolder !== 'quiver') {
         this.spawnDynamicPickup('quiver', dropX, dropZ, {
           label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)',
           popFromX: chest.x,
+          popFromY,
           popFromZ: chest.z,
         });
         this.showToast('Baú aberto! Acessório: Porta-Dardos (+3)', 'gold');
-      } else if (attRoll < 0.60 && active.ammoHolder !== 'drum') {
+      } else if (attRoll < 0.70 && active.ammoHolder !== 'drum') {
         this.spawnDynamicPickup('drum', dropX, dropZ, {
           label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
           popFromX: chest.x,
+          popFromY,
           popFromZ: chest.z,
         });
         this.showToast('Baú aberto! Acessório: Tambor Improvisado (+6)', 'gold');
       } else {
-        const tiers: Exclude<MouthpieceLevel, 0>[] = [1, 2, 3];
+        const tiers: Exclude<MouthpieceLevel, 0>[] = isRobotMode
+          ? this.robotsDefeated >= 5
+            ? [1, 2, 3]
+            : this.robotsDefeated >= 2
+              ? [1, 2]
+              : [1]
+          : [1, 2, 3];
         const tier = tiers[Math.floor(Math.random() * tiers.length)];
         this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
           mouthpieceLevel: tier,
           label: MOUTHPIECE_SPECS[tier].name,
           popFromX: chest.x,
+          popFromY,
           popFromZ: chest.z,
         });
         this.showToast(`Baú aberto! Acessório: ${MOUTHPIECE_SPECS[tier].shortName}`, 'gold');
@@ -4402,6 +4509,7 @@ export class GameEngine {
       stripAmount?: number;
       sheetAmount?: number;
       popFromX?: number;
+      popFromY?: number;
       popFromZ?: number;
       noAutoLootUntil?: number;
       label: string;
@@ -4444,6 +4552,7 @@ export class GameEngine {
       x,
       z,
       popFromX: opts.popFromX,
+      popFromY: opts.popFromY,
       popFromZ: opts.popFromZ,
       popProgress: hasPop ? 0 : 1,
       noAutoLootUntil: opts.noAutoLootUntil,
@@ -6241,35 +6350,47 @@ export class GameEngine {
               : p >= lowerStart
                 ? 1
                 : 0;
-          const gulpBob =
-            p > raiseEnd && p < lowerStart ? Math.sin(drinkU * Math.PI * 8) * 0.014 : 0;
-          const tiltBack =
+          const sipRamp =
             p > raiseEnd && p < lowerStart
-              ? Math.sin(Math.min(1, drinkU * 1.4) * (Math.PI / 2)) * 0.92
+              ? Math.sin(Math.min(1, drinkU * 1.35) * (Math.PI / 2))
               : 0;
-          const lx = THREE.MathUtils.lerp(-0.34, -0.09, reach);
-          const ly = THREE.MathUtils.lerp(-0.26, 0.05 + gulpBob, reach);
-          const lz = THREE.MathUtils.lerp(-0.08, -0.13, reach);
-          this.consumePropMesh.position.set(lx, ly, lz);
-          this.consumePropMesh.rotation.set(0.2 + tiltBack, 0.35, -0.22 - tiltBack * 0.25);
-          _reloadHandPos.set(lx - 0.025, ly - 0.032, lz + 0.02);
-          _reloadHandRot.set(0.32 + tiltBack * 0.65, 0.48, 0.62);
-          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
+          const gulpBob =
+            p > raiseEnd && p < lowerStart ? Math.sin(drinkU * Math.PI * 6) * 0.012 : 0;
+          // Position clearly on the LEFT side of the screen (weaponPivot sits at x=+0.245, rotY=+0.28)
+          const holdX = -0.44 + sipRamp * 0.09;
+          const holdY = 0.035 + sipRamp * 0.055 + gulpBob;
+          const holdZ = -0.22 + sipRamp * 0.045;
+          const lx = THREE.MathUtils.lerp(-0.56, holdX, reach);
+          const ly = THREE.MathUtils.lerp(-0.30, holdY, reach);
+          const lz = THREE.MathUtils.lerp(-0.02, holdZ, reach);
+          _reloadHandPos.set(lx, ly, lz);
+          // Natural left-hand upright grip matching reference (forearm entering from lower-left, top rim visible)
+          _reloadHandRot.set(
+            0.26 + sipRamp * 0.44,
+            0.38 - sipRamp * 0.12,
+            -0.18 - sipRamp * 0.24,
+          );
+          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot, 'grip_can');
         } else {
           const eatU =
             p > raiseEnd && p < lowerStart
               ? (p - raiseEnd) / Math.max(0.01, lowerStart - raiseEnd)
               : 0;
           const bitePulse =
-            p > raiseEnd && p < lowerStart ? Math.abs(Math.sin(eatU * Math.PI * 2)) * 0.032 : 0;
-          const lx = THREE.MathUtils.lerp(-0.34, -0.07 + bitePulse * 0.4, reach);
-          const ly = THREE.MathUtils.lerp(-0.26, 0.04 + bitePulse * 0.6, reach);
-          const lz = THREE.MathUtils.lerp(-0.08, -0.12 + bitePulse, reach);
-          this.consumePropMesh.position.set(lx, ly, lz);
-          this.consumePropMesh.rotation.set(0.38, -0.65, 0.28 + bitePulse * 3.5);
-          _reloadHandPos.set(lx - 0.03, ly - 0.022, lz + 0.025);
-          _reloadHandRot.set(0.28, 0.55, 0.58);
-          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
+            p > raiseEnd && p < lowerStart ? Math.abs(Math.sin(eatU * Math.PI * 2)) : 0;
+          const holdX = -0.43 + bitePulse * 0.085;
+          const holdY = 0.03 + bitePulse * 0.055;
+          const holdZ = -0.22 + bitePulse * 0.05;
+          const lx = THREE.MathUtils.lerp(-0.56, holdX, reach);
+          const ly = THREE.MathUtils.lerp(-0.30, holdY, reach);
+          const lz = THREE.MathUtils.lerp(-0.02, holdZ, reach);
+          _reloadHandPos.set(lx, ly, lz);
+          _reloadHandRot.set(
+            0.22 + bitePulse * 0.28,
+            0.42 - bitePulse * 0.1,
+            -0.14 - bitePulse * 0.18,
+          );
+          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot, 'grip_can');
         }
       }
 
@@ -6422,14 +6543,15 @@ export class GameEngine {
       }
     } else if (this.posture === 'consuming') {
       const p = Math.min(1, this.consumeTimer / Math.max(0.1, this.consumeDuration));
-      const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
+      const inOut = p < 0.16 ? p / 0.16 : p > 0.84 ? (1 - p) / 0.16 : 1;
       const ease = inOut * inOut * (3 - 2 * inOut);
-      px = THREE.MathUtils.lerp(px, 0.19, ease);
-      py = THREE.MathUtils.lerp(py, -0.25, ease);
-      pz = THREE.MathUtils.lerp(pz, -0.2, ease);
-      rx = THREE.MathUtils.lerp(rx, -0.18, ease);
-      ry = THREE.MathUtils.lerp(ry, -0.16, ease);
-      rz = THREE.MathUtils.lerp(rz, -0.28, ease);
+      // Shift weapon slightly right & down so the left-hand consumable has clean visual separation
+      px = THREE.MathUtils.lerp(px, 0.29, ease);
+      py = THREE.MathUtils.lerp(py, -0.265, ease);
+      pz = THREE.MathUtils.lerp(pz, -0.15, ease);
+      rx = THREE.MathUtils.lerp(rx, -0.16, ease);
+      ry = THREE.MathUtils.lerp(ry, 0.18, ease);
+      rz = THREE.MathUtils.lerp(rz, -0.22, ease);
     } else if (this.posture === 'inspecting') {
       const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
       const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
@@ -7614,10 +7736,67 @@ export class GameEngine {
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
 
-    // Special VANT green crazy-face balloon: activates 10-second live enemy radar!
+    // Special VANT green crazy-face balloon: activates 10-second live enemy radar + guaranteed 3 darts + 10% heal + tiered mouthpieces!
     if (balloon.isVant) {
       this.vantRevealTimer = this.vantRevealDuration;
       this.sound.playVantRadarPulse();
+
+      const grid = this.getCurrentGrid();
+      const vantDrops: string[] = ['+3 Dardos'];
+      const dartSpot = resolveMazeCollision(balloon.x + 0.65, balloon.z, 0.36, grid, 0);
+      this.spawnDynamicPickup('ammo', dartSpot.x, dartSpot.z, {
+        ammoAmount: 3,
+        label: 'DARDOS VANT (+3)',
+        popFromX: balloon.x,
+        popFromZ: balloon.z,
+      });
+
+      if (this.hasHealthMechanic() && Math.random() < 0.10) {
+        const healSpot = resolveMazeCollision(balloon.x - 0.65, balloon.z + 0.35, 0.36, grid, 0);
+        this.spawnHealthPackPickup(healSpot.x, healSpot.z, balloon.x, balloon.z);
+        vantDrops.push('Buff Cura');
+      }
+
+      if (this.gameMode === 'robot_invasion') {
+        const mpSpot = resolveMazeCollision(balloon.x, balloon.z - 0.72, 0.36, grid, 0);
+        if (this.robotsDefeated < 4) {
+          // Before 4th tank robot: 50% chance for Bocal Nv.1
+          if (Math.random() < 0.50) {
+            this.spawnDynamicPickup('mouthpiece', mpSpot.x, mpSpot.z, {
+              mouthpieceLevel: 1,
+              label: MOUTHPIECE_SPECS[1].name,
+              popFromX: balloon.x,
+              popFromZ: balloon.z,
+            });
+            vantDrops.push(MOUTHPIECE_SPECS[1].shortName);
+          }
+        } else {
+          // After 4th tank robot: 50% Bocal Nv.2, 35% Bocal Nv.3 (no more Nv.1!)
+          const vRoll = Math.random();
+          if (vRoll < 0.50) {
+            this.spawnDynamicPickup('mouthpiece', mpSpot.x, mpSpot.z, {
+              mouthpieceLevel: 2,
+              label: MOUTHPIECE_SPECS[2].name,
+              popFromX: balloon.x,
+              popFromZ: balloon.z,
+            });
+            this.balloonsWithoutMouthpiece2 = 0;
+            vantDrops.push(MOUTHPIECE_SPECS[2].shortName);
+          } else if (vRoll < 0.85) {
+            this.spawnDynamicPickup('mouthpiece', mpSpot.x, mpSpot.z, {
+              mouthpieceLevel: 3,
+              label: MOUTHPIECE_SPECS[3].name,
+              popFromX: balloon.x,
+              popFromZ: balloon.z,
+            });
+            this.hasDroppedMouthpiece3FromBalloon = true;
+            this.balloonsWithoutMouthpiece3 = 0;
+            vantDrops.push(MOUTHPIECE_SPECS[3].shortName);
+          }
+        }
+      }
+
+      this.showToast(`BALÃO VANT! Radar 10s · ${vantDrops.join(' · ')}!`, 'cyan');
       this.emitRadar();
       this.emitHud();
       return;
@@ -7676,8 +7855,54 @@ export class GameEngine {
     );
 
     let bonusLabel = '';
-    const balloonAmmoCutoff = this.gameMode === 'robot_invasion' ? 0.67 : 0.72;
-    if (bonusRoll < 0.28) {
+    const isRobotMode = this.gameMode === 'robot_invasion';
+
+    // Invasão Robótica tiered mouthpiece progression with 6-balloon pity!
+    let robotMouthpieceDropped = false;
+    if (isRobotMode) {
+      const mpSpot = resolveMazeCollision(
+        balloon.x + Math.cos(sideAngle + 0.8) * 0.85,
+        balloon.z + Math.sin(sideAngle + 0.8) * 0.85,
+        0.36,
+        this.getCurrentGrid(),
+        0,
+      );
+      if (this.robotsDefeated >= 4) {
+        const mp3Chance = this.hasDroppedMouthpiece3FromBalloon ? 0.20 : 0.25;
+        if (this.balloonsWithoutMouthpiece3 >= 5 || Math.random() < mp3Chance) {
+          this.balloonsWithoutMouthpiece3 = 0;
+          this.hasDroppedMouthpiece3FromBalloon = true;
+          this.spawnDynamicPickup('mouthpiece', mpSpot.x, mpSpot.z, {
+            mouthpieceLevel: 3,
+            label: MOUTHPIECE_SPECS[3].name,
+            popFromX: balloon.x,
+            popFromZ: balloon.z,
+          });
+          bonusLabel = MOUTHPIECE_SPECS[3].shortName;
+          robotMouthpieceDropped = true;
+        } else {
+          this.balloonsWithoutMouthpiece3 += 1;
+        }
+      }
+      if (!robotMouthpieceDropped && this.robotsDefeated >= 2) {
+        if (this.balloonsWithoutMouthpiece2 >= 5 || Math.random() < 0.30) {
+          this.balloonsWithoutMouthpiece2 = 0;
+          this.spawnDynamicPickup('mouthpiece', mpSpot.x, mpSpot.z, {
+            mouthpieceLevel: 2,
+            label: MOUTHPIECE_SPECS[2].name,
+            popFromX: balloon.x,
+            popFromZ: balloon.z,
+          });
+          bonusLabel = MOUTHPIECE_SPECS[2].shortName;
+          robotMouthpieceDropped = true;
+        } else {
+          this.balloonsWithoutMouthpiece2 += 1;
+        }
+      }
+    }
+
+    const balloonAmmoCutoff = isRobotMode ? 0.67 : 0.72;
+    if (!robotMouthpieceDropped && bonusRoll < 0.28) {
       this.spawnDynamicPickup('paper_strip', bonusSpot.x, bonusSpot.z, {
         stripAmount: 2,
         label: 'TIRAS DE PAPEL (+2)',
@@ -7685,24 +7910,25 @@ export class GameEngine {
         popFromZ: balloon.z,
       });
       bonusLabel = '+2 Tiras';
-    } else if (bonusRoll < 0.52) {
+    } else if (!robotMouthpieceDropped && bonusRoll < 0.52) {
       this.spawnDynamicPickup('paper_sheet', bonusSpot.x, bonusSpot.z, {
         label: 'FOLHA DE PAPEL (+1)',
         popFromX: balloon.x,
         popFromZ: balloon.z,
       });
       bonusLabel = '+1 Folha';
-    } else if (bonusRoll < balloonAmmoCutoff) {
+    } else if (!robotMouthpieceDropped && bonusRoll < balloonAmmoCutoff) {
+      const extraDarts = isRobotMode ? 1 : 2;
       this.spawnDynamicPickup('ammo', bonusSpot.x, bonusSpot.z, {
-        ammoAmount: 2,
-        label: 'DARDOS EXTRAS (+2)',
+        ammoAmount: extraDarts,
+        label: extraDarts === 1 ? 'DARDO EXTRA (+1)' : `DARDOS EXTRAS (+${extraDarts})`,
         popFromX: balloon.x,
         popFromZ: balloon.z,
       });
-      bonusLabel = '+2 Dardos';
-    } else {
+      bonusLabel = extraDarts === 1 ? '+1 Dardo' : `+${extraDarts} Dardos`;
+    } else if (!robotMouthpieceDropped) {
       const accRoll = Math.random();
-      if (this.isCraftingEnabled() && this.gameMode !== 'robot_invasion' && accRoll < 0.18) {
+      if (this.isCraftingEnabled() && !isRobotMode && accRoll < 0.18) {
         const sLvl: Exclude<ScissorsLevel, 0> = Math.random() < 0.35 ? 2 : 1;
         this.spawnDynamicPickup('scissors', bonusSpot.x, bonusSpot.z, {
           scissorsLevel: sLvl,
@@ -7711,21 +7937,21 @@ export class GameEngine {
           popFromZ: balloon.z,
         });
         bonusLabel = SCISSORS_SPECS[sLvl].shortName;
-      } else if (this.bagLevel < 3 && this.gameMode !== 'robot_invasion' && accRoll < 0.36) {
+      } else if (this.bagLevel < 3 && !isRobotMode && accRoll < 0.36) {
         this.spawnDynamicPickup('bag', bonusSpot.x, bonusSpot.z, {
           label: 'BOLSA DE SUPRIMENTOS (MELHORIA)',
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
         bonusLabel = 'Bolsa';
-      } else if (accRoll < 0.50) {
+      } else if (accRoll < 0.55) {
         this.spawnDynamicPickup('quiver', bonusSpot.x, bonusSpot.z, {
           label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)',
           popFromX: balloon.x,
           popFromZ: balloon.z,
         });
         bonusLabel = 'Porta-Dardos (+3)';
-      } else if (accRoll < 0.75) {
+      } else if (accRoll < 0.80) {
         this.spawnDynamicPickup('drum', bonusSpot.x, bonusSpot.z, {
           label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
           popFromX: balloon.x,
@@ -7733,7 +7959,7 @@ export class GameEngine {
         });
         bonusLabel = 'Tambor (+6)';
       } else {
-        const tiers: Exclude<MouthpieceLevel, 0>[] = [1, 2, 3];
+        const tiers: Exclude<MouthpieceLevel, 0>[] = isRobotMode ? [1] : [1, 2, 3];
         const tier = tiers[Math.floor(Math.random() * tiers.length)];
         this.spawnDynamicPickup('mouthpiece', bonusSpot.x, bonusSpot.z, {
           mouthpieceLevel: tier,
@@ -7865,11 +8091,13 @@ export class GameEngine {
         p.popFromX !== undefined &&
         p.popFromZ !== undefined
       ) {
-        p.popProgress = Math.min(1, p.popProgress + dt / 0.55);
+        p.popProgress = Math.min(1, p.popProgress + dt / 0.58);
         const ease = 1 - Math.pow(1 - p.popProgress, 3);
         const curX = THREE.MathUtils.lerp(p.popFromX, p.x, ease);
         const curZ = THREE.MathUtils.lerp(p.popFromZ, p.z, ease);
-        popArcY = Math.sin(p.popProgress * Math.PI) * 0.62;
+        const startY = p.popFromY ?? 0;
+        const baseY = THREE.MathUtils.lerp(startY, 0, ease);
+        popArcY = baseY + Math.sin(p.popProgress * Math.PI) * (startY > 0.2 ? 0.52 : 0.62);
         p.group.position.set(curX, 0, curZ);
       }
 
@@ -8466,20 +8694,27 @@ export class GameEngine {
     });
   }
 
-  /** 15-Dart Ammo Crate dropped by defeated cardboard robots */
-  private spawnRobotAmmoBox15(x: number, z: number, popFromX?: number, popFromZ?: number) {
+  /** 10-Dart Open Cardboard Ammo Crate dropped by defeated robots or late-game chests */
+  private spawnRobotAmmoBox15(
+    x: number,
+    z: number,
+    popFromX?: number,
+    popFromZ?: number,
+    popFromY?: number,
+  ) {
     const mesh = createRobotAmmoCrateMesh(this.textures);
     const hasPop = popFromX !== undefined && popFromZ !== undefined;
     mesh.position.set(hasPop ? popFromX : x, 0, hasPop ? popFromZ : z);
     this.worldDynamicGroup.add(mesh);
     this.pickups.push({
-      id: `ammo15-${this.dynamicIdCounter++}`,
+      id: `ammo10-${this.dynamicIdCounter++}`,
       kind: 'ammo',
-      ammoAmount: 15,
-      label: 'CAIXA DE BALAS (+15 DARDOS)',
+      ammoAmount: 10,
+      label: 'CAIXA DE BALAS (+10 DARDOS)',
       x,
       z,
       popFromX,
+      popFromY,
       popFromZ,
       popProgress: hasPop ? 0 : 1,
       group: mesh,
@@ -9122,7 +9357,7 @@ export class GameEngine {
       if (isSpider) {
         const curCol = THREE.MathUtils.clamp(Math.floor(r.x / CELL_SIZE), 0, grid[0].length - 1);
         const curRow = THREE.MathUtils.clamp(Math.floor(r.z / CELL_SIZE), 0, grid.length - 1);
-        const targetY = grid[curRow]?.[curCol] === 2 ? HALF_WALL_TOP : 0;
+        const targetY = isPointOnHalfWall(r.x, r.z, grid, 0.22) ? HALF_WALL_TOP : 0;
         const prevY = r.y;
         r.y = THREE.MathUtils.damp(r.y, targetY, 8.5, dt);
         climbPitch = THREE.MathUtils.clamp((prevY - targetY) * 0.25, -0.35, 0.35);
@@ -9492,24 +9727,24 @@ export class GameEngine {
         dropAmmoBox(0);
         dropStrips(1, 6);
         dropSheets(2, 4);
-        return 'Caixa +15 Balas · 6 Tiras · 4 Folhas';
+        return 'Caixa +10 Balas · 6 Tiras · 4 Folhas';
       case 2:
-        dropNormalAmmo(0, 4);
+        dropNormalAmmo(0, 2);
         dropHealth(1);
         dropStrips(2, 6);
-        return '+4 Balas · Buff Vida · 6 Tiras';
+        return '+2 Balas · Buff Vida · 6 Tiras';
       case 3:
         dropScissors(0, 2);
-        dropNormalAmmo(1, 4);
-        dropMouthpiece3(2);
-        return 'Tesoura Nv.2 · +4 Balas · Bocal Nv.3';
+        dropNormalAmmo(1, 2);
+        dropStrips(2, 6);
+        return 'Tesoura Nv.2 · +2 Balas · 6 Tiras';
       case 4: {
-        dropNormalAmmo(0, 4);
+        dropNormalAmmo(0, 2);
         dropHealth(1);
         dropDrum(2);
         const chocSpot = resolveMazeCollision(rx - 0.9, rz, 0.35, grid);
         this.spawnConsumablePickup('pobrickers', chocSpot.x, chocSpot.z, rx, rz);
-        return '+4 Balas · Buff Vida · Tambor +6 · POBRICKERS';
+        return '+2 Balas · Buff Vida · Tambor +6 · POBRICKERS';
       }
       case 5: {
         dropHealth(0);
@@ -9530,13 +9765,13 @@ export class GameEngine {
         dropMouthpiece3(2);
         const capySpot = resolveMazeCollision(rx - 0.9, rz, 0.35, grid);
         this.spawnConsumablePickup('brown_capy', capySpot.x, capySpot.z, rx, rz);
-        return 'Tesoura Nv.3 · Caixa +15 Balas · Bocal Nv.3 · Brown Capy';
+        return 'Tesoura Nv.3 · Caixa +10 Balas · Bocal Nv.3 · Brown Capy';
       }
       case 7:
-        dropNormalAmmo(0, 4);
+        dropNormalAmmo(0, 2);
         dropHealth(1);
         dropDrum(2);
-        return '+4 Balas · Buff Vida · Tambor +6';
+        return '+2 Balas · Buff Vida · Tambor +6';
       case 8:
         dropHealth(0);
         dropSheets(1, 5);
@@ -9546,8 +9781,8 @@ export class GameEngine {
       default:
         dropWeapon(0, 7);
         dropWeapon(1, 5);
-        dropNormalAmmo(2, 4);
-        return 'Arma 5 Tiros · Arma 2 Tiros · +4 Balas';
+        dropNormalAmmo(2, 2);
+        return 'Arma 5 Tiros · Arma 2 Tiros · +2 Balas';
     }
   }
 
@@ -9619,17 +9854,17 @@ export class GameEngine {
 
     switch (spiderOrder) {
       case 1:
-        dropDarts(0, 5);
+        dropDarts(0, 3);
         dropStrips(1, 4);
-        return '5 Dardos · 4 Tiras';
+        return '3 Dardos · 4 Tiras';
       case 2:
         dropHealth(0);
         dropStrips(1, 10);
         return 'Buff Vida · 10 Tiras';
       case 3:
-        dropDarts(0, 5);
+        dropDarts(0, 2);
         dropWeapon(1, 5);
-        return '5 Dardos · Arma 2 Tiros';
+        return '2 Dardos · Arma 2 Tiros';
       case 4:
         dropBag3(0);
         dropStrips(1, 10);

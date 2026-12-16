@@ -210,12 +210,12 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
   {
     id: 'item_ammo_crate',
     badge: 'SUPRIMENTO',
-    shortLabel: 'CAIXA +15',
-    title: 'CAIXA DE BALAS (+15 DARDOS)',
-    subtitle: 'DROP DE ROBÔS DERROTADOS',
+    shortLabel: 'CAIXA +10',
+    title: 'CAIXA DE BALAS (+10 DARDOS)',
+    subtitle: 'DROP DE ROBÔS E BAÚS',
     description:
-      'Caixa de papelão recheada com dardos de papel, derrubada por robôs na Invasão Robótica.',
-    highlightTag: '+15 DARDOS NA RESERVA',
+      'Caixa de papelão aberta cheia de dardos de papel enrolados, encontrada em robôs derrotados ou baús na Invasão Robótica.',
+    highlightTag: '+10 DARDOS NA RESERVA',
   },
   {
     id: 'item_quiver',

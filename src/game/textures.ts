@@ -998,12 +998,6 @@ function generateVantBalloonFaceTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.closePath();
   ctx.fill();
 
-  // Small bold "VANT" stencil mark on forehead
-  ctx.fillStyle = '#052e16';
-  ctx.font = 'bold 16px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('VANT', cx, cy - 52);
-
   const tex = configureTexture(c, true, maxAniso, 1, 1);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;

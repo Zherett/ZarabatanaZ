@@ -3279,6 +3279,17 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   <strong className="text-cyan-200">2 balões</strong> (ou 1 balão + 1 alvo)!
                 </p>
                 <p>
+                  <strong className="text-amber-300">Consumíveis (Mão Esquerda):</strong> Encontre e
+                  armazene na bolsa o chocolate{' '}
+                  <strong className="text-amber-200">POBRICKERS</strong> (tecla{' '}
+                  <strong className="text-white">{formatKeyCodeLabel(hud.settings.chocolateKey)}</strong>
+                  , regenera vida) e o energético{' '}
+                  <strong className="text-emerald-300">Brown Capy</strong> (tecla{' '}
+                  <strong className="text-white">{formatKeyCodeLabel(hud.settings.energyKey)}</strong>
+                  , aumenta velocidade, salto e concede estamina infinita temporária). O limite
+                  carregado aumenta conforme o nível da sua <strong className="text-white">Bolsa</strong>.
+                </p>
+                <p>
                   <strong className="text-amber-300">Inimigos, Furtividade &amp; Radar:</strong> Na{' '}
                   <strong className="text-red-300">Invasão Robótica</strong>, os robôs ouvem seus ruídos
                   (agachado 1m, tiro 3m, craft 4m, andar 5m, pular 6m, corrida 8m e estouro de balão a 15m).

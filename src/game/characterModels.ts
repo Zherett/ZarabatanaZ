@@ -19,6 +19,7 @@ export type HandPoseName =
   | 'open_flat'
   | 'grip_pipe'
   | 'grip_handle'
+  | 'grip_can'
   | 'grip_karambit'
   | 'karambit_spin'
   | 'reload_pinch'
@@ -87,6 +88,13 @@ const HAND_POSES: Record<HandPoseName, FullHandPoseSpec> = {
     middle: { baseX: 0.76, distalX: 0.82, tipX: 0.65 },
     ring: { baseX: 0.78, distalX: 0.84, tipX: 0.66 },
     pinky: { baseX: 0.8, distalX: 0.84, tipX: 0.64 },
+  },
+  grip_can: {
+    thumb: { baseX: 0.34, baseZ: 0.38, distalX: 0.28, tipX: 0.22 },
+    index: { baseX: 0.56, distalX: 0.62, tipX: 0.48 },
+    middle: { baseX: 0.58, distalX: 0.64, tipX: 0.5 },
+    ring: { baseX: 0.6, distalX: 0.66, tipX: 0.52 },
+    pinky: { baseX: 0.62, distalX: 0.66, tipX: 0.5 },
   },
   grip_karambit: {
     thumb: { baseX: 0.58, baseZ: 0.62, distalX: 0.5 },

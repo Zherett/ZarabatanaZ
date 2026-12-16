@@ -1780,7 +1780,12 @@ export interface FirstPersonHands {
     rightTargetPos: THREE.Vector3,
     rightTargetRot: THREE.Euler,
   ) => void;
-  applyLeftHandTarget: (blend: number, targetPos: THREE.Vector3, targetRot: THREE.Euler) => void;
+  applyLeftHandTarget: (
+    blend: number,
+    targetPos: THREE.Vector3,
+    targetRot: THREE.Euler,
+    pose?: HandPoseName,
+  ) => void;
   applySlidePose: (slideT: number, keepLeftHandOnWeapon: boolean) => void;
   resetToRestPose: () => void;
 }
@@ -1912,6 +1917,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     blend: number,
     targetPos: THREE.Vector3,
     targetRot: THREE.Euler,
+    pose?: HandPoseName,
   ) => {
     rightHand.position.copy(restRightPos);
     rightHand.rotation.copy(restRightRot);
@@ -1921,6 +1927,9 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
       THREE.MathUtils.lerp(restLeftRot.y, targetRot.y, blend),
       THREE.MathUtils.lerp(restLeftRot.z, targetRot.z, blend),
     );
+    if (pose) {
+      applyHandPose(leftHandMesh, blend > 0.15 ? pose : restLeftPose, 0.45);
+    }
   };
 
   const applyReloadPose = (

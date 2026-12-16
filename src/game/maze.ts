@@ -46,6 +46,88 @@ export const CELL_SIZE = 3.8;
 export const WALL_HEIGHT = 4.2;
 export const HALF_WALL_HEIGHT = 1.48;
 export const HALF_WALL_TOP = 1.54; // Exact top of half-wall concrete cap (cleanly below 1.68m eyeHeight!)
+export const HALF_WALL_THICKNESS = 0.62; // Slim brick wall width matching chest side depth (D = 0.54m) + cap overhang
+
+export interface HalfWallAABB {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/**
+ * Returns 1 or 2 world-space AABBs for a slim half-height brick wall cell (grid[r][c] === 2),
+ * oriented cleanly toward adjacent walls (1 or 2) so chests fit snugly without stage-like bulk.
+ */
+export function getHalfWallBoxes(c: number, r: number, grid: number[][]): HalfWallAABB[] {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const isWall = (cc: number, rr: number) =>
+    rr >= 0 && rr < rows && cc >= 0 && cc < cols && (grid[rr][cc] === 1 || grid[rr][cc] === 2);
+
+  const hasW = isWall(c - 1, r);
+  const hasE = isWall(c + 1, r);
+  const hasN = isWall(c, r - 1);
+  const hasS = isWall(c, r + 1);
+
+  const cellMinX = c * CELL_SIZE;
+  const cellMaxX = (c + 1) * CELL_SIZE;
+  const cellMinZ = r * CELL_SIZE;
+  const cellMaxZ = (r + 1) * CELL_SIZE;
+  const cx = (cellMinX + cellMaxX) * 0.5;
+  const cz = (cellMinZ + cellMaxZ) * 0.5;
+  const ht = HALF_WALL_THICKNESS * 0.5;
+
+  const hasHoriz = hasW || hasE;
+  const hasVert = hasN || hasS;
+
+  if (hasHoriz && !hasVert) {
+    return [{ minX: cellMinX, maxX: cellMaxX, minZ: cz - ht, maxZ: cz + ht }];
+  }
+  if (hasVert && !hasHoriz) {
+    return [{ minX: cx - ht, maxX: cx + ht, minZ: cellMinZ, maxZ: cellMaxZ }];
+  }
+  if (hasHoriz && hasVert) {
+    return [
+      {
+        minX: hasW ? cellMinX : cx - ht,
+        maxX: hasE ? cellMaxX : cx + ht,
+        minZ: cz - ht,
+        maxZ: cz + ht,
+      },
+      {
+        minX: cx - ht,
+        maxX: cx + ht,
+        minZ: hasN ? cellMinZ : cz - ht,
+        maxZ: hasS ? cellMaxZ : cz + ht,
+      },
+    ];
+  }
+  // Standalone slim cover wall (1.8m long x 0.62m thick)
+  const halfLen = 0.9;
+  return [{ minX: cx - halfLen, maxX: cx + halfLen, minZ: cz - ht, maxZ: cz + ht }];
+}
+
+/** Fast check whether (x, z) lies over the slim footprint of any half-wall cell (with optional padding). */
+export function isPointOnHalfWall(
+  x: number,
+  z: number,
+  grid: number[][],
+  pad = 0,
+): boolean {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const c = Math.floor(x / CELL_SIZE);
+  const r = Math.floor(z / CELL_SIZE);
+  if (r < 0 || r >= rows || c < 0 || c >= cols || grid[r][c] !== 2) return false;
+  const boxes = getHalfWallBoxes(c, r, grid);
+  for (const b of boxes) {
+    if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * 17x17 Classic Mossy Labyrinth ("MODO TEMPO — ÁREA 1"):
@@ -545,45 +627,69 @@ export function buildMazeGeometry(
     disposables.push(wallGeo, capGeo, plinthGeo);
   }
 
-  // Half-height red clay brick walls (1.65m — allows shooting cleanly across lanes in Modo Livre!)
+  // Half-height slim red clay brick walls (0.62m thick, 1.54m top — fits supply chests snugly!)
   if (halfCoords.length > 0) {
-    const halfWallGeo = new THREE.BoxGeometry(CELL_SIZE, HALF_WALL_HEIGHT, CELL_SIZE);
-    // Keep brick scale natural vertically by trimming V repeat slightly on half-walls via UV scaling
-    const uvAttr = halfWallGeo.attributes.uv;
-    for (let i = 0; i < uvAttr.count; i++) {
-      uvAttr.setY(i, uvAttr.getY(i) * (HALF_WALL_HEIGHT / WALL_HEIGHT));
+    const scaleBoxUVs = (geo: THREE.BoxGeometry, bw: number, bh: number, bd: number) => {
+      const uv = geo.attributes.uv;
+      const vScale = bh / WALL_HEIGHT;
+      const uX = bw / CELL_SIZE;
+      const uZ = bd / CELL_SIZE;
+      // BoxGeometry face order: +X (0..3), -X (4..7), +Y (8..11), -Y (12..15), +Z (16..19), -Z (20..23)
+      for (let i = 0; i < uv.count; i++) {
+        const face = Math.floor(i / 4);
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        if (face === 0 || face === 1) {
+          uv.setXY(i, u * uZ, v * vScale);
+        } else if (face === 4 || face === 5) {
+          uv.setXY(i, u * uX, v * vScale);
+        } else {
+          uv.setXY(i, u * uX, v * uZ);
+        }
+      }
+      uv.needsUpdate = true;
+    };
+
+    const cachedWallGeos = new Map<string, THREE.BoxGeometry>();
+    const cachedCapGeos = new Map<string, THREE.BoxGeometry>();
+
+    for (const { c, r } of halfCoords) {
+      const boxes = getHalfWallBoxes(c, r, grid);
+      for (const b of boxes) {
+        const bw = b.maxX - b.minX;
+        const bd = b.maxZ - b.minZ;
+        const bx = (b.minX + b.maxX) * 0.5;
+        const bz = (b.minZ + b.maxZ) * 0.5;
+        const key = `${bw.toFixed(3)}x${bd.toFixed(3)}`;
+
+        let wGeo = cachedWallGeos.get(key);
+        if (!wGeo) {
+          wGeo = new THREE.BoxGeometry(bw, HALF_WALL_HEIGHT, bd);
+          scaleBoxUVs(wGeo, bw, HALF_WALL_HEIGHT, bd);
+          cachedWallGeos.set(key, wGeo);
+          disposables.push(wGeo);
+        }
+        let cGeo = cachedCapGeos.get(key);
+        if (!cGeo) {
+          cGeo = new THREE.BoxGeometry(bw + 0.08, 0.12, bd + 0.08);
+          cachedCapGeos.set(key, cGeo);
+          disposables.push(cGeo);
+        }
+
+        const wMesh = new THREE.Mesh(wGeo, wallMat);
+        wMesh.position.set(bx, HALF_WALL_HEIGHT * 0.5, bz);
+        wMesh.castShadow = true;
+        wMesh.receiveShadow = true;
+
+        const cMesh = new THREE.Mesh(cGeo, capMat);
+        cMesh.position.set(bx, HALF_WALL_HEIGHT, bz);
+        cMesh.castShadow = true;
+        cMesh.receiveShadow = true;
+
+        group.add(wMesh, cMesh);
+        wallMeshes.push(wMesh);
+      }
     }
-    uvAttr.needsUpdate = true;
-
-    const halfWallInst = new THREE.InstancedMesh(halfWallGeo, wallMat, halfCoords.length);
-    halfWallInst.castShadow = true;
-    halfWallInst.receiveShadow = true;
-
-    const halfCapGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.12, CELL_SIZE + 0.1);
-    const halfCapInst = new THREE.InstancedMesh(halfCapGeo, capMat, halfCoords.length);
-    halfCapInst.castShadow = true;
-    halfCapInst.receiveShadow = true;
-
-    halfCoords.forEach(({ c, r }, idx) => {
-      const { x, z } = cellToWorld(c, r);
-      dummy.position.set(x, HALF_WALL_HEIGHT / 2, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      halfWallInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(x, HALF_WALL_HEIGHT, z);
-      dummy.updateMatrix();
-      halfCapInst.setMatrixAt(idx, dummy.matrix);
-    });
-    halfWallInst.instanceMatrix.needsUpdate = true;
-    halfCapInst.instanceMatrix.needsUpdate = true;
-    halfWallInst.computeBoundingSphere();
-    halfCapInst.computeBoundingSphere();
-
-    group.add(halfWallInst, halfCapInst);
-    wallMeshes.push(halfWallInst);
-    disposables.push(halfWallGeo, halfCapGeo);
   }
 
   // 3. Hanging ivy / vines ONLY in classic mossy Modo Tempo
@@ -848,34 +954,49 @@ export function resolveMazeCollision(
       const cell = grid[r][c];
       if (cell === 0) continue;
       if (cell === 2 && canClearHalfWall) continue;
-      const boxMinX = c * CELL_SIZE;
-      const boxMaxX = (c + 1) * CELL_SIZE;
-      const boxMinZ = r * CELL_SIZE;
-      const boxMaxZ = (r + 1) * CELL_SIZE;
 
-      const closestX = Math.max(boxMinX, Math.min(nx, boxMaxX));
-      const closestZ = Math.max(boxMinZ, Math.min(nz, boxMaxZ));
+      const boxes: HalfWallAABB[] =
+        cell === 2
+          ? getHalfWallBoxes(c, r, grid)
+          : [
+              {
+                minX: c * CELL_SIZE,
+                maxX: (c + 1) * CELL_SIZE,
+                minZ: r * CELL_SIZE,
+                maxZ: (r + 1) * CELL_SIZE,
+              },
+            ];
 
-      const dx = nx - closestX;
-      const dz = nz - closestZ;
-      const distSq = dx * dx + dz * dz;
+      for (const b of boxes) {
+        const boxMinX = b.minX;
+        const boxMaxX = b.maxX;
+        const boxMinZ = b.minZ;
+        const boxMaxZ = b.maxZ;
 
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 0.0001) {
-          const push = radius - dist;
-          nx += (dx / dist) * push;
-          nz += (dz / dist) * push;
-        } else {
-          const penL = Math.abs(nx - boxMinX);
-          const penR = Math.abs(boxMaxX - nx);
-          const penT = Math.abs(nz - boxMinZ);
-          const penB = Math.abs(boxMaxZ - nz);
-          const minPen = Math.min(penL, penR, penT, penB);
-          if (minPen === penL) nx = boxMinX - radius;
-          else if (minPen === penR) nx = boxMaxX + radius;
-          else if (minPen === penT) nz = boxMinZ - radius;
-          else nz = boxMaxZ + radius;
+        const closestX = Math.max(boxMinX, Math.min(nx, boxMaxX));
+        const closestZ = Math.max(boxMinZ, Math.min(nz, boxMaxZ));
+
+        const dx = nx - closestX;
+        const dz = nz - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq);
+          if (dist > 0.0001) {
+            const push = radius - dist;
+            nx += (dx / dist) * push;
+            nz += (dz / dist) * push;
+          } else {
+            const penL = Math.abs(nx - boxMinX);
+            const penR = Math.abs(boxMaxX - nx);
+            const penT = Math.abs(nz - boxMinZ);
+            const penB = Math.abs(boxMaxZ - nz);
+            const minPen = Math.min(penL, penR, penT, penB);
+            if (minPen === penL) nx = boxMinX - radius;
+            else if (minPen === penR) nx = boxMaxX + radius;
+            else if (minPen === penT) nz = boxMinZ - radius;
+            else nz = boxMaxZ + radius;
+          }
         }
       }
     }
@@ -970,15 +1091,14 @@ export function getSupportGroundY(
     for (let r = minR; r <= maxR; r++) {
       for (let c = minC; c <= maxC; c++) {
         if (grid[r][c] !== 2) continue;
-        const boxMinX = c * CELL_SIZE;
-        const boxMaxX = (c + 1) * CELL_SIZE;
-        const boxMinZ = r * CELL_SIZE;
-        const boxMaxZ = (r + 1) * CELL_SIZE;
-        const cx = Math.max(boxMinX, Math.min(x, boxMaxX));
-        const cz = Math.max(boxMinZ, Math.min(z, boxMaxZ));
-        const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
-        if (dSq <= footRadius * footRadius) {
-          supportY = Math.max(supportY, HALF_WALL_TOP);
+        const boxes = getHalfWallBoxes(c, r, grid);
+        for (const b of boxes) {
+          const cx = Math.max(b.minX, Math.min(x, b.maxX));
+          const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
+          const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+          if (dSq <= footRadius * footRadius) {
+            supportY = Math.max(supportY, HALF_WALL_TOP);
+          }
         }
       }
     }
@@ -1018,6 +1138,13 @@ export function isPointInsideWall(
   if (r < 0 || r >= grid.length || c < 0 || c >= grid[0].length) return y <= WALL_HEIGHT + 0.15;
   const cell = grid[r][c];
   if (cell === 1) return y <= WALL_HEIGHT + 0.15;
-  if (cell === 2) return y <= HALF_WALL_TOP;
+  if (cell === 2) {
+    if (y > HALF_WALL_TOP) return false;
+    const boxes = getHalfWallBoxes(c, r, grid);
+    for (const b of boxes) {
+      if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
+    }
+    return false;
+  }
   return false;
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { CELL_SIZE, getHalfWallBoxes } from '../game/maze';
 import { RadarSnapshot } from '../game/types';
 
 interface RadarMinimapProps {
@@ -103,17 +104,26 @@ function buildMazeGridCache(grid: number[][], cellSize: number): HTMLCanvasEleme
     for (let col = 0; col < cols; col++) {
       const cell = grid[r][col];
       if (cell !== 1 && cell !== 2) continue;
-      const sx = col * cellPx + 1;
-      const sy = r * cellPx + 1;
       if (cell === 2) {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.20)';
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.58)';
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.34)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+        const boxes = getHalfWallBoxes(col, r, grid);
+        for (const b of boxes) {
+          const bx = (b.minX / CELL_SIZE) * cellPx + 1;
+          const by = (b.minZ / CELL_SIZE) * cellPx + 1;
+          const bw = Math.max(2, ((b.maxX - b.minX) / CELL_SIZE) * cellPx);
+          const bh = Math.max(2, ((b.maxZ - b.minZ) / CELL_SIZE) * cellPx);
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeRect(bx, by, bw, bh);
+        }
       } else {
+        const sx = col * cellPx + 1;
+        const sy = r * cellPx + 1;
         ctx.fillStyle = 'rgba(56, 217, 245, 0.36)';
         ctx.strokeStyle = 'rgba(125, 240, 255, 0.56)';
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+        ctx.strokeRect(sx, sy, cellPx, cellPx);
       }
-      ctx.fillRect(sx, sy, cellPx, cellPx);
-      ctx.strokeRect(sx, sy, cellPx, cellPx);
     }
   }
 
@@ -445,23 +455,32 @@ export const FullArenaMapOverlay: React.FC<FullArenaMapOverlayProps> = ({
         ctx.stroke();
       }
 
-      // Draw tall walls (1) and low jumpable walls (2)
+      // Draw tall walls (1) and low jumpable slim walls (2)
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const cell = radar.grid[r][c];
           if (cell !== 1 && cell !== 2) continue;
-          const x = pad + c * cellPx;
-          const y = pad + r * cellPx;
+          ctx.lineWidth = 1;
           if (cell === 2) {
-            ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
-            ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.38)';
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.80)';
+            const boxes = getHalfWallBoxes(c, r, radar.grid);
+            for (const b of boxes) {
+              const bx = pad + (b.minX / CELL_SIZE) * cellPx;
+              const by = pad + (b.minZ / CELL_SIZE) * cellPx;
+              const bw = Math.max(3, ((b.maxX - b.minX) / CELL_SIZE) * cellPx);
+              const bh = Math.max(3, ((b.maxZ - b.minZ) / CELL_SIZE) * cellPx);
+              ctx.fillRect(bx, by, bw, bh);
+              ctx.strokeRect(bx, by, bw, bh);
+            }
           } else {
+            const x = pad + c * cellPx;
+            const y = pad + r * cellPx;
             ctx.fillStyle = 'rgba(56, 217, 245, 0.34)';
             ctx.strokeStyle = 'rgba(125, 240, 255, 0.65)';
+            ctx.fillRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+            ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
           }
-          ctx.lineWidth = 1;
-          ctx.fillRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
-          ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
         }
       }
 
