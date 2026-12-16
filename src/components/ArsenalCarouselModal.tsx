@@ -169,7 +169,7 @@ const TARGET_ITEMS: WorkshopDisplayItem[] = [
     id: 'target_bottle',
     badge: 'NOVO ALVO · VIDRO',
     shortLabel: 'GARRAFA',
-    title: 'GARRAFA DE VIDRO (J HOME GUARAÁ)',
+    title: 'GARRAFA DE VIDRO (J HOME GUARANÁ)',
     subtitle: 'ESTANDE DE TIRO · QUEBRÁVEL',
     description:
       'Garrafa de vidro âmbar vazia e sem tampa. Estilhaça em cacos no gargalo ou no corpo ao ser atingida.',

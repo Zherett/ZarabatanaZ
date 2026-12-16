@@ -196,7 +196,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.16.0 BETA
+          ZARABATANAZ · v0.17.0 BETA
         </span>
       </div>
     </div>
@@ -1397,7 +1397,9 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         ? `INVASÃO ROBÓTICA • ROBÔS ${hud.robotsDefeated}/${hud.robotsTotal} • VIDA ${hud.playerHealth}/${hud.playerMaxHealth}`
         : hud.gameMode === 'can_range'
           ? `ESTANDE DE TIRO · SNIPER • LATAS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`
-          : hud.gameMode === 'free_play'
+          : hud.gameMode === 'gallery_range'
+            ? `GALERIA DE TIRO (30M) • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
+            : hud.gameMode === 'free_play'
             ? `MODO LIVRE • ACERTOS ${hud.targetsDestroyedCount} • PONTOS ${hud.score}`
             : `MODO TEMPO • ALVOS ${hud.targetsTotal - hud.targetsRemaining}/${hud.targetsTotal} • ${formatTime(hud.elapsedSeconds)}`;
 
@@ -2399,21 +2401,36 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       </p>
                     </button>
 
-                    {/* FUTURE RANGE MODES SLOT */}
-                    <div className="relative w-full text-left px-5 py-4 bg-[rgba(14,18,22,0.72)] border border-dashed border-white/20 rounded-sm flex flex-col justify-center opacity-75">
+                    {/* RANGE MODE 2: GALERIA DE TIRO (30m Moving Rail Gallery & Full Arsenal) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRangeSelectOpen(false);
+                        setModeSelectOpen(false);
+                        setHowToPlayOpen(false);
+                        setSettingsOpen(false);
+                        onStart('gallery_range');
+                      }}
+                      className="group relative w-full text-left px-5 py-4 bg-[rgba(34,24,14,0.9)] hover:bg-[rgba(48,34,18,0.96)] border-2 border-amber-400/90 shadow-[0_0_22px_rgba(251,191,36,0.22)] rounded-sm transition-all cursor-pointer"
+                    >
+                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
                       <div className="flex items-center justify-between gap-3">
-                        <div className="font-display text-base font-bold tracking-[0.08em] text-white/60">
-                          [ NOVOS MODOS EM BREVE ]
+                        <div className="flex items-center gap-2.5">
+                          <Crosshair className="w-5 h-5 text-amber-300 shrink-0" />
+                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
+                            [ GALERIA DE TIRO ]
+                          </div>
                         </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-white/10 border border-white/15 text-white/55">
-                          ESTANDE
+                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/45 text-amber-200">
+                          30M · TRILHOS MÓVEIS
                         </span>
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-white/50">
-                        Novos desafios de estande de tiro com garrafas de vidro quebráveis e outras
-                        dinâmicas serão adicionados aqui.
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-amber-50/85">
+                        Painel completo com todas as armas, acessórios, buffs (1 min) e consumíveis!
+                        Treine em 5 trilhos motorizados até 30 metros com alvos articulados de
+                        papelão que tombam ao serem acertados.
                       </p>
-                    </div>
+                    </button>
                   </div>
 
                   <div className="relative flex items-center w-full max-w-xs justify-center">
@@ -2735,7 +2752,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           </div>
                         </div>
                         <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-red-500/25 border border-red-300/50 text-red-200">
-                          10 ROBÔS + CHEFE
+                          DERROTE ROBÔS
                         </span>
                       </div>
                       <p className="mt-1.5 text-[11px] leading-relaxed text-red-50/85">

@@ -1040,6 +1040,82 @@ export class SoundEngine {
     }
   }
 
+  /** Mechanical cardboard-thwack + steel-stem hinge "CLACK!" when a gallery rail target falls backward */
+  public playGalleryTargetKnockdown(distanceMeters = 15) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const distAtten = Math.max(0.42, 1 - distanceMeters / 55);
+    const pitchVar = 0.94 + Math.random() * 0.12;
+
+    // 1. Cardboard/wood impact thwack
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(240 * pitchVar, now);
+    thud.frequency.exponentialRampToValueAtTime(78, now + 0.09);
+    thudGain.gain.setValueAtTime(0.28 * distAtten, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    thud.connect(thudGain);
+    thudGain.connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.12);
+
+    // 2. Delayed metallic hinge-stop "CLACK-CLACK" as the stem hits the backstop (~110ms later)
+    const clackTime = now + 0.11;
+    const clackFreqs = [920 * pitchVar, 1680 * pitchVar];
+    for (const f of clackFreqs) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(f, clackTime);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, clackTime + 0.085);
+      g.gain.setValueAtTime(0.001, clackTime);
+      g.gain.linearRampToValueAtTime(0.11 * distAtten, clackTime + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, clackTime + 0.09);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(clackTime);
+      osc.stop(clackTime + 0.1);
+    }
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450 * pitchVar, clackTime);
+      bp.Q.value = 2.2;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.18 * distAtten, clackTime);
+      ng.gain.exponentialRampToValueAtTime(0.001, clackTime + 0.07);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(clackTime);
+      noise.stop(clackTime + 0.08);
+    }
+  }
+
+  /** Subtle mechanical hinge spring click when a knocked-down gallery target stands back up */
+  public playGalleryTargetReset(distanceMeters = 15) {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const distAtten = Math.max(0.25, 1 - distanceMeters / 55);
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(680, now + 0.075);
+    g.gain.setValueAtTime(0.09 * distAtten, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
   /** Subtle hollow tin bounce/clatter when a knocked can hits concrete */
   public playCanClatter(volume = 0.5) {
     const ctx = this.ensureReady();

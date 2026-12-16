@@ -29,6 +29,15 @@ import {
 } from './characterModels';
 import { CraftingBenchRig } from './crafting';
 import {
+  buildGalleryRangeGeometry,
+  GALLERY_RANGE_AMMO_STATION,
+  GALLERY_RANGE_PLAYER_SPAWN,
+  GalleryRailTarget,
+  GalleryWallInteractable,
+  isPointInsideGalleryRangeSolid,
+  resolveGalleryRangePlayerCollision,
+} from './galleryRange';
+import {
   BALLOON_ROAM_CELLS,
   buildMazeGeometry,
   CELL_SIZE,
@@ -538,6 +547,8 @@ export class GameEngine {
   private readonly vantRevealDuration = 10.0;
   private readonly vantMinSpawnSeconds = 50;
   private readonly vantMaxSpawnSeconds = 90;
+  private galleryInteractables: GalleryWallInteractable[] = [];
+  private galleryRailTargets: GalleryRailTarget[] = [];
   private canTargets: Array<{
     id: number;
     group: THREE.Group;
@@ -1136,11 +1147,12 @@ export class GameEngine {
     return this.boostTimers[kind] > 0;
   }
 
-  private grantBoost(kind: BoostKind) {
-    if (kind === 'craft' && !this.isCraftingEnabled()) return;
+  private grantBoost(kind: BoostKind, overrideDurationSeconds?: number) {
+    const isGallery = this.gameMode === 'gallery_range';
+    if (kind === 'craft' && !this.isCraftingEnabled() && !isGallery) return;
     if (kind === 'stamina' && !this.hasMovementStamina()) return;
-    if (kind === 'pobrickers' && !this.hasHealthMechanic()) return;
-    this.boostTimers[kind] = BOOST_SPECS[kind].durationSeconds;
+    if (kind === 'pobrickers' && !this.hasHealthMechanic() && !isGallery) return;
+    this.boostTimers[kind] = overrideDurationSeconds ?? BOOST_SPECS[kind].durationSeconds;
     if (kind === 'brown_capy') {
       this.staminaExhausted = false;
     }
@@ -1223,6 +1235,9 @@ export class GameEngine {
     if (this.gameMode === 'can_range') {
       return resolveCanRangePlayerCollision(x, z, radius);
     }
+    if (this.gameMode === 'gallery_range') {
+      return resolveGalleryRangePlayerCollision(x, z, radius);
+    }
     const m = resolveMazeCollision(x, z, radius, grid, playerY);
     return resolvePlatformBoxesCollision(m.x, m.z, radius, playerY, boxes);
   }
@@ -1233,18 +1248,28 @@ export class GameEngine {
       this.mazeDispose();
       this.mazeGroup = null;
     }
-    const built =
-      mode === 'can_range'
-        ? buildCanRangeGeometry(this.textures)
-        : buildMazeGeometry(this.textures, mode);
-    this.mazeGroup = built.group;
-    this.mazeDispose = built.dispose;
+    this.galleryInteractables = [];
+    this.galleryRailTargets = [];
+    if (mode === 'gallery_range') {
+      const built = buildGalleryRangeGeometry(this.textures, this.weaponMats);
+      this.mazeGroup = built.group;
+      this.mazeDispose = built.dispose;
+      this.galleryInteractables = built.interactables;
+      this.galleryRailTargets = built.railTargets;
+    } else {
+      const built =
+        mode === 'can_range'
+          ? buildCanRangeGeometry(this.textures)
+          : buildMazeGeometry(this.textures, mode);
+      this.mazeGroup = built.group;
+      this.mazeDispose = built.dispose;
+    }
     this.builtArenaMode = mode;
     this.scene.add(this.mazeGroup);
 
     // Subtle atmosphere tint matching each mode
-    if (mode === 'can_range') {
-      this.scene.fog = new THREE.FogExp2(0xcbdbe8, 0.0038);
+    if (mode === 'can_range' || mode === 'gallery_range') {
+      this.scene.fog = new THREE.FogExp2(0xcbdbe8, mode === 'gallery_range' ? 0.0042 : 0.0038);
     } else if (mode === 'free_play' || mode === 'robot_invasion') {
       this.scene.fog = new THREE.FogExp2(0xc4d5e3, 0.0135);
     } else {
@@ -1524,6 +1549,34 @@ export class GameEngine {
         });
       }
 
+      this.rebuildEquippedWeaponMesh();
+      return;
+    }
+
+    // Dedicated GALERIA DE TIRO setup: Full arsenal booth, Bag Lv.3, unlimited ammo & 30m motorized rail targets!
+    if (mode === 'gallery_range') {
+      this.playerPos.set(GALLERY_RANGE_PLAYER_SPAWN.x, this.eyeHeight, GALLERY_RANGE_PLAYER_SPAWN.z);
+      this.playerYaw = GALLERY_RANGE_PLAYER_SPAWN.yaw;
+      this.bagLevel = 3; // Max bag (21 reserve darts, up to 3 of each consumable)
+      this.reserveDarts = this.getReserveMax();
+      this.weaponSlots = [
+        {
+          id: `wpn-${this.dynamicIdCounter++}`,
+          level: 1,
+          loadedDarts: 1,
+          ammoHolder: 'none',
+          holderDarts: 0,
+          mouthpieceLevel: 0,
+        },
+        null,
+      ];
+      for (const rt of this.galleryRailTargets) {
+        rt.state = 'standing';
+        rt.fallAngle = 0;
+        rt.fallVel = 0;
+        rt.downTimer = 0;
+        rt.hingePivot.rotation.x = 0;
+      }
       this.rebuildEquippedWeaponMesh();
       return;
     }
@@ -2756,17 +2809,21 @@ export class GameEngine {
     const dropZ = dropSpot.z;
     const noAutoLootUntil = this.elapsedSeconds + 3.5;
 
+    const isGalleryNoDrop = this.gameMode === 'gallery_range';
+
     if (kind === 'mouthpiece') {
       if (weapon.mouthpieceLevel === 0) return;
       const lvl = weapon.mouthpieceLevel;
       weapon.mouthpieceLevel = 0;
-      this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
-        mouthpieceLevel: lvl,
-        popFromX: this.playerPos.x,
-        popFromZ: this.playerPos.z,
-        noAutoLootUntil,
-        label: MOUTHPIECE_SPECS[lvl].name,
-      });
+      if (!isGalleryNoDrop) {
+        this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
+          mouthpieceLevel: lvl,
+          popFromX: this.playerPos.x,
+          popFromZ: this.playerPos.z,
+          noAutoLootUntil,
+          label: MOUTHPIECE_SPECS[lvl].name,
+        });
+      }
       this.sound.playAimShift();
     } else if (kind === 'ammoHolder') {
       if (weapon.ammoHolder === 'none') return;
@@ -2774,14 +2831,16 @@ export class GameEngine {
       const oldDarts = weapon.holderDarts;
       weapon.ammoHolder = 'none';
       weapon.holderDarts = 0;
-      const spec = AMMO_HOLDER_SPECS[oldKind];
-      this.spawnDynamicPickup(oldKind, dropX, dropZ, {
-        holderDarts: oldDarts,
-        popFromX: this.playerPos.x,
-        popFromZ: this.playerPos.z,
-        noAutoLootUntil,
-        label: `${spec.name} (${oldDarts}/${spec.capacity})`,
-      });
+      if (!isGalleryNoDrop) {
+        const spec = AMMO_HOLDER_SPECS[oldKind];
+        this.spawnDynamicPickup(oldKind, dropX, dropZ, {
+          holderDarts: oldDarts,
+          popFromX: this.playerPos.x,
+          popFromZ: this.playerPos.z,
+          noAutoLootUntil,
+          label: `${spec.name} (${oldDarts}/${spec.capacity})`,
+        });
+      }
       this.sound.playAimShift();
     }
 
@@ -4039,8 +4098,171 @@ export class GameEngine {
     }
   }
 
+  /** Finds which wall-mounted weapon, accessory, buff, or consumable the crosshair is pointing at in GALERIA DE TIRO */
+  private findTargetedGalleryInteractable(): GalleryWallInteractable | null {
+    if (this.gameMode !== 'gallery_range' || this.galleryInteractables.length === 0) return null;
+    this.camera.getWorldDirection(_forward);
+    const ox = this.camera.position.x;
+    const oy = this.camera.position.y;
+    const oz = this.camera.position.z;
+    const fx = _forward.x;
+    const fy = _forward.y;
+    const fz = _forward.z;
+
+    let best: GalleryWallInteractable | null = null;
+    let bestScore = Infinity;
+    for (const item of this.galleryInteractables) {
+      const vx = item.x - ox;
+      const vy = item.y - oy;
+      const vz = item.z - oz;
+      const along = vx * fx + vy * fy + vz * fz;
+      if (along < 0.25 || along > 3.6) continue;
+      const px = vx - fx * along;
+      const py = vy - fy * along;
+      const pz = vz - fz * along;
+      const perp = Math.hypot(px, py, pz);
+      if (perp <= item.hitRadius) {
+        const score = perp + along * 0.04;
+        if (score < bestScore) {
+          bestScore = score;
+          best = item;
+        }
+      }
+    }
+    return best;
+  }
+
+  private interactWithGalleryWallItem(item: GalleryWallInteractable) {
+    if (item.kind === 'weapon' && item.weaponLevel) {
+      const lvl = item.weaponLevel;
+      const spec = WEAPON_SPECS[lvl];
+      const freshWeapon: WeaponSlotItem = {
+        id: `wpn-${this.dynamicIdCounter++}`,
+        level: lvl,
+        loadedDarts: spec.isFiveBarrel ? 5 : spec.isDoubleBarrel ? 2 : 1,
+        ammoHolder: 'none',
+        holderDarts: 0,
+        mouthpieceLevel: 0,
+      };
+      if (this.weaponSlots[1] === null && this.weaponSlots[0].level !== lvl) {
+        this.weaponSlots[1] = freshWeapon;
+        this.activeSlotIndex = 1;
+        this.activeSlot = 3;
+      } else {
+        this.weaponSlots[this.activeSlotIndex] = freshWeapon;
+        this.activeSlot = this.activeSlotIndex === 0 ? 2 : 3;
+      }
+      this.reserveDarts = this.getReserveMax();
+      this.posture = 'idle';
+      this.clearAttachAnimation(true);
+      this.rebuildEquippedWeaponMesh();
+      this.sound.playPickup('weapon');
+      this.showToast(`Equipado: ${spec.name}`, 'cyan');
+      this.emitHud();
+      return;
+    }
+
+    const active = this.getActiveWeapon();
+    if (item.kind === 'quiver' || item.kind === 'drum') {
+      const spec = WEAPON_SPECS[active.level];
+      if (!spec.supportsAttachments) {
+        this.showHint(`${spec.shortName} não aceita suporte de munição!`, 1.8);
+        return;
+      }
+      if (active.ammoHolder === item.kind) {
+        active.holderDarts = AMMO_HOLDER_SPECS[item.kind].capacity;
+        this.sound.playPickup('quiver');
+        this.showToast(`${AMMO_HOLDER_SPECS[item.kind].shortName} já equipado (recarregado)!`, 'gold');
+        this.emitHud();
+        return;
+      }
+      if (this.activeSlot === 1) {
+        this.activeSlot = this.activeSlotIndex === 0 ? 2 : 3;
+        this.rebuildEquippedWeaponMesh();
+      }
+      active.ammoHolder = item.kind;
+      active.holderDarts = AMMO_HOLDER_SPECS[item.kind].capacity;
+      this.startAttachmentAnimation(item.kind);
+      this.sound.playPickup('quiver');
+      this.showToast(`Anexando: ${AMMO_HOLDER_SPECS[item.kind].name}`, 'gold');
+      this.emitHud();
+      return;
+    }
+
+    if (item.kind === 'mouthpiece' && item.mouthpieceLevel) {
+      const spec = WEAPON_SPECS[active.level];
+      if (!spec.supportsMouthpiece) {
+        this.showHint(`${spec.shortName} não aceita bocal!`, 1.8);
+        return;
+      }
+      if (active.mouthpieceLevel === item.mouthpieceLevel) {
+        this.showHint(`${MOUTHPIECE_SPECS[item.mouthpieceLevel].shortName} já está equipado!`, 1.4);
+        return;
+      }
+      if (this.activeSlot === 1) {
+        this.activeSlot = this.activeSlotIndex === 0 ? 2 : 3;
+        this.rebuildEquippedWeaponMesh();
+      }
+      const oldLvl = active.mouthpieceLevel;
+      active.mouthpieceLevel = item.mouthpieceLevel;
+      this.startAttachmentAnimation('mouthpiece', item.mouthpieceLevel, oldLvl);
+      this.sound.playPickup('quiver');
+      this.showToast(`Anexando: ${MOUTHPIECE_SPECS[item.mouthpieceLevel].name}`, 'gold');
+      this.emitHud();
+      return;
+    }
+
+    if (item.kind === 'boost' && item.boostKind) {
+      // Buffs in GALERIA DE TIRO always last 1 minute (60s)
+      this.grantBoost(item.boostKind, 60);
+      this.sound.playPickup('quiver');
+      this.showToast(`${BOOST_SPECS[item.boostKind].name} ativado (1 min)!`, 'cyan');
+      this.emitHud();
+      return;
+    }
+
+    if (item.kind === 'consumable' && item.consumableKind) {
+      const maxCap = this.getConsumablesMax();
+      if (item.consumableKind === 'brown_capy') {
+        if (this.brownCapyCount >= maxCap) {
+          this.showHint(`Bolsa cheia de Brown Capy (${this.brownCapyCount}/${maxCap})!`, 1.5);
+          return;
+        }
+        this.brownCapyCount += 1;
+        this.sound.playPickup('dart');
+        this.showToast(`Brown Capy coletado (${this.brownCapyCount}/${maxCap})!`, 'cyan');
+      } else {
+        if (this.pobrickersCount >= maxCap) {
+          this.showHint(`Bolsa cheia de POBRICKERS (${this.pobrickersCount}/${maxCap})!`, 1.5);
+          return;
+        }
+        this.pobrickersCount += 1;
+        this.sound.playPickup('dart');
+        this.showToast(`POBRICKERS coletado (${this.pobrickersCount}/${maxCap})!`, 'gold');
+      }
+      this.emitHud();
+    }
+  }
+
   private tryManualCollectOrSwap() {
-    // 0. MODO LATAS: Unlimited Ammo Station inside the shooting booth -> refills 100% of carry capacity!
+    // 0. GALERIA DE TIRO: Wall-mounted arsenal, accessories, 1-min buffs, consumables & unlimited ammo counter!
+    if (this.gameMode === 'gallery_range') {
+      const wallItem = this.findTargetedGalleryInteractable();
+      if (wallItem) {
+        this.interactWithGalleryWallItem(wallItem);
+        return;
+      }
+      const distAmmo = Math.hypot(
+        this.playerPos.x - GALLERY_RANGE_AMMO_STATION.x,
+        this.playerPos.z - GALLERY_RANGE_AMMO_STATION.z,
+      );
+      if (distAmmo <= 2.85) {
+        this.refillAllCanRangeAmmo();
+        return;
+      }
+    }
+
+    // 0b. MODO LATAS: Unlimited Ammo Station inside the shooting booth -> refills 100% of carry capacity!
     if (this.gameMode === 'can_range') {
       const distAmmo = Math.hypot(
         this.playerPos.x - CAN_RANGE_AMMO_STATION.x,
@@ -7420,6 +7642,7 @@ export class GameEngine {
       const segVec = _v2.subVectors(dart.pos, prevPos);
       const segLen = segVec.length();
       const isCanRange = this.gameMode === 'can_range';
+      const isGalleryRange = this.gameMode === 'gallery_range';
       if (segLen > 1e-4) {
         const steps = Math.max(1, Math.ceil(segLen / 0.22));
         for (let s = 1; s <= steps; s++) {
@@ -7427,10 +7650,49 @@ export class GameEngine {
           const sx = prevPos.x + segVec.x * frac;
           const sy = prevPos.y + segVec.y * frac;
           const sz = prevPos.z + segVec.z * frac;
-          if (isCanRange ? isPointInsideCanRangeSolid(sx, sy, sz) : isPointInsideWall(sx, sy, sz, grid)) {
+          if (
+            isCanRange
+              ? isPointInsideCanRangeSolid(sx, sy, sz)
+              : isGalleryRange
+                ? isPointInsideGalleryRangeSolid(sx, sy, sz)
+                : isPointInsideWall(sx, sy, sz, grid)
+          ) {
             wallHitT = frac;
             break;
           }
+        }
+      }
+
+      // 1-gallery. Check swept hit against standing 3D hinged rail targets (GALERIA DE TIRO)
+      if (!dart.bounced && this.galleryRailTargets.length > 0 && segLen > 1e-4) {
+        let hitGallery: GalleryRailTarget | null = null;
+        let hitGalleryPoint: THREE.Vector3 | null = null;
+        let bestGalleryT = wallHitT;
+        const segLenSq = segLen * segLen;
+        for (const gt of this.galleryRailTargets) {
+          if (gt.state !== 'standing') continue;
+          const boardMinY = gt.hingeY + gt.stemHeight - 0.04;
+          const boardMaxY = gt.hingeY + gt.stemHeight + gt.boardHeight + 0.05;
+          const centerY = (boardMinY + boardMaxY) * 0.5;
+          _v3.set(gt.x - prevPos.x, centerY - prevPos.y, gt.z - prevPos.z);
+          const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+          if (proj > bestGalleryT + 0.04) continue;
+          const closest = prevPos.clone().addScaledVector(segVec, proj);
+          if (
+            Math.abs(closest.z - gt.z) <= 0.16 &&
+            Math.abs(closest.x - gt.x) <= gt.halfW + 0.06 &&
+            closest.y >= boardMinY &&
+            closest.y <= boardMaxY
+          ) {
+            bestGalleryT = proj;
+            hitGallery = gt;
+            hitGalleryPoint = closest;
+          }
+        }
+        if (hitGallery && hitGalleryPoint) {
+          this.handleGalleryTargetHit(hitGallery, dart, hitGalleryPoint);
+          this.flyingDarts.splice(i, 1);
+          continue;
         }
       }
 
@@ -8056,7 +8318,41 @@ export class GameEngine {
           )
         : formatKeyCodeLabel(this.settings.interactKey);
 
-    // 0. MODO LATAS: Unlimited ammo refill crate on the booth counter
+    // 0. GALERIA DE TIRO: Wall-mounted arsenal / accessories / buffs / consumables & unlimited ammo counter
+    if (this.gameMode === 'gallery_range') {
+      const wallItem = this.findTargetedGalleryInteractable();
+      if (wallItem) {
+        if (wallItem.kind === 'weapon') {
+          prompt = `[${keyLbl}] Trocar para ${wallItem.label}`;
+          promptTone = 'better';
+        } else if (wallItem.kind === 'quiver' || wallItem.kind === 'drum' || wallItem.kind === 'mouthpiece') {
+          prompt = `[${keyLbl}] Anexar ${wallItem.label}`;
+          promptTone = 'item';
+        } else if (wallItem.kind === 'boost') {
+          prompt = `[${keyLbl}] Ativar ${wallItem.label}`;
+          promptTone = 'better';
+        } else if (wallItem.kind === 'consumable') {
+          const cur = wallItem.consumableKind === 'brown_capy' ? this.brownCapyCount : this.pobrickersCount;
+          const maxCap = this.getConsumablesMax();
+          prompt =
+            cur >= maxCap
+              ? `Bolsa cheia de ${wallItem.label} (${cur}/${maxCap})`
+              : `[${keyLbl}] Coletar ${wallItem.label} (${cur}/${maxCap})`;
+          promptTone = cur >= maxCap ? 'worse' : 'item';
+        }
+      } else {
+        const distAmmo = Math.hypot(
+          this.playerPos.x - GALLERY_RANGE_AMMO_STATION.x,
+          this.playerPos.z - GALLERY_RANGE_AMMO_STATION.z,
+        );
+        if (distAmmo <= 2.85) {
+          prompt = `[${keyLbl}] Recarregar Munição Completa (∞ Ilimitada)`;
+          promptTone = 'crate';
+        }
+      }
+    }
+
+    // 0b. MODO LATAS: Unlimited ammo refill crate on the booth counter
     if (this.gameMode === 'can_range') {
       const distAmmo = Math.hypot(
         this.playerPos.x - CAN_RANGE_AMMO_STATION.x,
@@ -8572,6 +8868,73 @@ export class GameEngine {
   }
 
   /** MODO LATAS: Simulates gravity drop for unsupported stacked cans and tumbling physics for knocked cans */
+  private handleGalleryTargetHit(
+    target: GalleryRailTarget,
+    dart: FlyingDart,
+    hitPos: THREE.Vector3,
+  ) {
+    this.shotsHit += 1;
+    this.targetsDestroyedCount += 1;
+    const pts = Math.round(50 + target.rangeMeters * 6);
+    this.score += pts;
+    this.hitMarker = 'bullseye';
+    this.hitMarkerTimer = 0.28;
+    this.sound.playGalleryTargetKnockdown(target.rangeMeters);
+    this.triggerGamepadRumble(110, 0.35, 0.3);
+    this.spawnImpactBurst(hitPos, true, target.variant === 'circle' ? 0xfacc15 : 0xd97706);
+    this.worldDynamicGroup.remove(dart.mesh);
+
+    // Knock the hinged stem backward (+X rotation tilts top toward +Z away from player)
+    target.state = 'falling';
+    target.fallVel = 9.2;
+    target.downTimer = 10.0; // Re-erects automatically after 10 seconds!
+
+    this.showToast(`${target.label} (${target.rangeMeters}m) · +${pts} pts!`, 'gold');
+    this.emitHud();
+  }
+
+  private updateGalleryRailTargets(dt: number) {
+    if (this.galleryRailTargets.length === 0) return;
+
+    for (const t of this.galleryRailTargets) {
+      // Continuous side-to-side motorized rail slide
+      t.x += t.dir * t.speed * dt;
+      if (t.x >= t.maxX) {
+        t.x = t.maxX;
+        t.dir = -1;
+      } else if (t.x <= t.minX) {
+        t.x = t.minX;
+        t.dir = 1;
+      }
+      t.carriageGroup.position.x = t.x;
+
+      if (t.state === 'falling') {
+        t.fallVel += 22 * dt;
+        t.fallAngle += t.fallVel * dt;
+        if (t.fallAngle >= 1.52) {
+          t.fallAngle = 1.52;
+          t.fallVel = 0;
+          t.state = 'down';
+        }
+        t.hingePivot.rotation.x = t.fallAngle;
+      } else if (t.state === 'down') {
+        t.downTimer -= dt;
+        if (t.downTimer <= 0) {
+          t.state = 'rising';
+          this.sound.playGalleryTargetReset(t.rangeMeters);
+        }
+      } else if (t.state === 'rising') {
+        t.fallAngle = Math.max(0, t.fallAngle - 5.2 * dt);
+        t.hingePivot.rotation.x = t.fallAngle;
+        if (t.fallAngle <= 0.001) {
+          t.fallAngle = 0;
+          t.hingePivot.rotation.x = 0;
+          t.state = 'standing';
+        }
+      }
+    }
+  }
+
   private updateCanTargets(dt: number) {
     if (this.canTargets.length === 0) return;
 
@@ -10060,6 +10423,7 @@ export class GameEngine {
       this.phase !== 'playing' ||
       this.gameMode === 'free_play' ||
       this.gameMode === 'can_range' ||
+      this.gameMode === 'gallery_range' ||
       this.gameMode === 'robot_invasion'
     ) {
       return;
@@ -10234,7 +10598,12 @@ export class GameEngine {
       settings: { ...this.settings },
       score: this.score,
       targetsRemaining,
-      targetsTotal: this.gameMode === 'can_range' ? this.canTargets.length : this.targets.length,
+      targetsTotal:
+        this.gameMode === 'can_range'
+          ? this.canTargets.length
+          : this.gameMode === 'gallery_range'
+            ? this.galleryRailTargets.length
+            : this.targets.length,
       targetsDestroyedCount: this.targetsDestroyedCount,
       shotsFired: this.shotsFired,
       shotsHit: this.shotsHit,
@@ -10273,6 +10642,13 @@ export class GameEngine {
         }
       }
       blips.push({ x: CAN_RANGE_AMMO_STATION.x, z: CAN_RANGE_AMMO_STATION.z, type: 'ammo' });
+    } else if (this.gameMode === 'gallery_range') {
+      for (const gt of this.galleryRailTargets) {
+        if (gt.state === 'standing') {
+          blips.push({ x: gt.x, z: gt.z, type: 'target' });
+        }
+      }
+      blips.push({ x: GALLERY_RANGE_AMMO_STATION.x, z: GALLERY_RANGE_AMMO_STATION.z, type: 'ammo' });
     } else if (this.gameMode === 'free_play' || this.gameMode === 'robot_invasion') {
       // Modo Livre & Invasão Robótica: targets/robots are HIDDEN from minimap! Only crafting crates are marked!
       for (const c of CRATE_WORKBENCHES) {
@@ -10330,9 +10706,11 @@ export class GameEngine {
           ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
           : this.gameMode === 'can_range'
             ? 'ESTANDE DE TIRO · SNIPER'
-            : this.gameMode === 'free_play'
-              ? 'PÁTIO DE TIJOLOS · LIVRE'
-              : 'LABIRINTO · MODO TEMPO',
+            : this.gameMode === 'gallery_range'
+              ? 'ESTANDE DE TIRO · GALERIA DE TIRO'
+              : this.gameMode === 'free_play'
+                ? 'PÁTIO DE TIJOLOS · LIVRE'
+                : 'LABIRINTO · MODO TEMPO',
       stealthState,
       stealthLevel: anyDetected ? 1 : maxAwareness,
       vantRemainingSeconds: this.vantRevealTimer > 0 ? Math.ceil(this.vantRevealTimer) : 0,
@@ -10439,6 +10817,7 @@ export class GameEngine {
       this.updateCraftingState(dt);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateCanTargets(dt);
+      this.updateGalleryRailTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
       this.updateRobots(dt);
       this.updateEnemyDarts(dt);
@@ -10471,6 +10850,7 @@ export class GameEngine {
       this.updateAttachSparks(dt);
       this.updateTargets(dt, this.elapsedSeconds);
       this.updateCanTargets(dt);
+      this.updateGalleryRailTargets(dt);
       this.updateBalloons(dt, this.elapsedSeconds);
       this.updateRobots(dt);
       this.updateEnemyDarts(dt);

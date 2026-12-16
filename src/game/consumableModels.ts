@@ -15,7 +15,7 @@ function getBrownCapyLabelTexture(): THREE.Texture {
   return tex;
 }
 
-function getPobrickersWrapperTexture(): THREE.CanvasTexture {
+export function getPobrickersWrapperTexture(): THREE.CanvasTexture {
   if (cachedPobrickersTex) return cachedPobrickersTex;
   const w = 1024;
   const h = 512;

@@ -1,0 +1,1537 @@
+import * as THREE from 'three';
+import { createGlassBottleModel } from './bottleModel';
+import { createCanModel } from './canModel';
+import { CAN_RANGE_AMMO_STATION, CAN_RANGE_BOOTH, CAN_RANGE_PLAYER_SPAWN } from './canRange';
+import {
+  createBrownCapyCanModel,
+  createPobrickersBarModel,
+  getPobrickersWrapperTexture,
+} from './consumableModels';
+import { ProceduralTextures } from './textures';
+import {
+  BoostKind,
+  MOUTHPIECE_SPECS,
+  MouthpieceLevel,
+  WEAPON_SPECS,
+  WeaponLevel,
+} from './types';
+import { createItemShowcaseMesh, createWeaponModel, WeaponMaterials } from './weapons';
+
+/**
+ * GALERIA DE TIRO — 30-Meter Motorized Rail Shooting Gallery & Full Arsenal Sandbox
+ *
+ * Reuses the shooting booth (X: 22.5..31.5, Z: 3.0..9.5) and extends 30m downrange (Z: 9.5..39.5)
+ * with 5 horizontal motorized rails carrying hinged pop-down targets (Circle, Cardboard Capybara, Cardboard Robot).
+ */
+
+export const GALLERY_RANGE_BOOTH = CAN_RANGE_BOOTH;
+export const GALLERY_RANGE_PLAYER_SPAWN = CAN_RANGE_PLAYER_SPAWN;
+export const GALLERY_RANGE_AMMO_STATION = CAN_RANGE_AMMO_STATION;
+
+export const GALLERY_LANE_MIN_X = 21.4;
+export const GALLERY_LANE_MAX_X = 32.6;
+export const GALLERY_LANE_END_Z = GALLERY_RANGE_BOOTH.maxZ + 30.0; // Exact 30m downrange (39.5m)
+
+export type GalleryTargetVariant = 'circle' | 'capybara' | 'robot';
+
+export interface GalleryWallInteractable {
+  id: string;
+  kind: 'weapon' | 'quiver' | 'drum' | 'mouthpiece' | 'boost' | 'consumable';
+  label: string;
+  weaponLevel?: WeaponLevel;
+  mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+  boostKind?: Exclude<BoostKind, 'brown_capy' | 'pobrickers'>;
+  consumableKind?: 'brown_capy' | 'pobrickers';
+  /** World-space center of the interactable display */
+  x: number;
+  y: number;
+  z: number;
+  /** Raycast hit radius for crosshair targeting */
+  hitRadius: number;
+}
+
+export interface GalleryRailTarget {
+  id: number;
+  variant: GalleryTargetVariant;
+  label: string;
+  railIndex: number;
+  rangeMeters: number;
+  /** Rail bounds in world X */
+  minX: number;
+  maxX: number;
+  /** Current X along rail */
+  x: number;
+  /** World Y of the hinge pivot */
+  hingeY: number;
+  /** World Z of the rail */
+  z: number;
+  /** Lateral speed (m/s) & direction (+1 / -1) */
+  speed: number;
+  dir: number;
+  /** Hitbox half-width & height above hingePivot */
+  halfW: number;
+  stemHeight: number;
+  boardHeight: number;
+  carriageGroup: THREE.Group;
+  hingePivot: THREE.Group;
+  state: 'standing' | 'falling' | 'down' | 'rising';
+  fallAngle: number;
+  fallVel: number;
+  downTimer: number;
+}
+
+export interface GalleryRangeBuildResult {
+  group: THREE.Group;
+  wallMeshes: THREE.Object3D[];
+  interactables: GalleryWallInteractable[];
+  railTargets: GalleryRailTarget[];
+  dispose: () => void;
+}
+
+/** Coarse radar grid for RadarMinimap compatibility */
+export const GALLERY_RANGE_RADAR_GRID: number[][] = (() => {
+  const cols = 15;
+  const rows = 14;
+  const grid: number[][] = [];
+  for (let r = 0; r < rows; r++) {
+    const row: number[] = [];
+    for (let c = 0; c < cols; c++) {
+      const isBorder = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
+      row.push(isBorder ? 1 : 0);
+    }
+    grid.push(row);
+  }
+  return grid;
+})();
+
+export function resolveGalleryRangePlayerCollision(
+  x: number,
+  z: number,
+  radius: number,
+): { x: number; z: number } {
+  const pad = radius + 0.24;
+  const counterFrontPad = radius + GALLERY_RANGE_BOOTH.counterDepth * 0.5 + 0.22;
+  const nx = Math.max(
+    GALLERY_RANGE_BOOTH.minX + pad,
+    Math.min(GALLERY_RANGE_BOOTH.maxX - pad, x),
+  );
+  const nz = Math.max(
+    GALLERY_RANGE_BOOTH.minZ + pad,
+    Math.min(GALLERY_RANGE_BOOTH.maxZ - counterFrontPad, z),
+  );
+  return { x: nx, z: nz };
+}
+
+export function isPointInsideGalleryRangeSolid(x: number, y: number, z: number): boolean {
+  if (y < 0) return false;
+  const b = GALLERY_RANGE_BOOTH;
+  // Backstop wall at 30m
+  if (z >= GALLERY_LANE_END_Z + 0.15) return y <= 4.4;
+  // Side wooden gallery fences
+  if (z >= b.maxZ && (x <= GALLERY_LANE_MIN_X + 0.1 || x >= GALLERY_LANE_MAX_X - 0.1)) {
+    return y <= 3.2;
+  }
+  // Booth front counter parapet (allows shooting cleanly over y > counterHeight)
+  if (
+    x >= b.minX - 0.3 &&
+    x <= b.maxX + 0.3 &&
+    z >= b.maxZ - b.counterDepth * 0.5 &&
+    z <= b.maxZ + b.counterDepth * 0.5 &&
+    y <= b.counterHeight
+  ) {
+    return true;
+  }
+  // Booth side & back walls
+  if (z >= b.minZ - 0.35 && z <= b.maxZ + 0.35 && y <= b.wallHeight) {
+    if (
+      (x >= b.minX - 0.35 && x <= b.minX + 0.15) ||
+      (x >= b.maxX - 0.15 && x <= b.maxX + 0.35) ||
+      (z >= b.minZ - 0.35 && z <= b.minZ + 0.15 && x >= b.minX && x <= b.maxX)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function createHeaderSignTexture(title: string, subtitle: string, accent = '#f59e0b'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 112;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#181c22';
+  ctx.fillRect(0, 0, 512, 112);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(6, 6, 500, 100);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 256, 44);
+
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText(subtitle, 256, 82);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSmallTagTexture(text: string, accent = '#fbbf24'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#14181e';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 56);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 34);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createDistanceMarkerTexture(label: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#3b2716';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 240, 112);
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = 'bold 62px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 128, 66);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFairgroundGrassTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#7c7648';
+  ctx.fillRect(0, 0, 512, 512);
+
+  let seed = 4242;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 4200; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const r = 1.5 + rand() * 5.5;
+    const pick = rand();
+    ctx.fillStyle =
+      pick < 0.35
+        ? 'rgba(92, 108, 52, 0.42)'
+        : pick < 0.7
+          ? 'rgba(138, 116, 74, 0.38)'
+          : 'rgba(166, 146, 98, 0.32)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 11);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWoodPlankTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#9c774c';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const planks = 8;
+  const pw = 512 / planks;
+  for (let i = 0; i < planks; i++) {
+    const shade = (i % 3) * 8 - 8;
+    ctx.fillStyle = `rgb(${158 + shade}, ${120 + shade}, ${76 + shade})`;
+    ctx.fillRect(i * pw + 2, 0, pw - 4, 512);
+    ctx.fillStyle = '#5c4126';
+    ctx.fillRect(i * pw, 0, 3, 512);
+    // Grain streaks
+    ctx.strokeStyle = 'rgba(72, 48, 26, 0.22)';
+    ctx.lineWidth = 2;
+    for (let g = 0; g < 6; g++) {
+      ctx.beginPath();
+      const gx = i * pw + 8 + g * 9;
+      ctx.moveTo(gx, 0);
+      ctx.bezierCurveTo(gx + 4, 170, gx - 4, 340, gx + 2, 512);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** High-contrast circular bullseye target texture */
+function createCircleTargetTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const cx = 256;
+  const cy = 256;
+
+  ctx.clearRect(0, 0, 512, 512);
+  const rings: Array<[number, string]> = [
+    [244, '#1f2937'],
+    [232, '#f8fafc'],
+    [190, '#111827'],
+    [146, '#ef4444'],
+    [102, '#f8fafc'],
+    [58, '#ef4444'],
+    [24, '#facc15'],
+  ];
+  for (const [r, col] of rings) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Cardboard cutout texture with hand-drawn cartoon Capybara illustration */
+function createCardboardCapybaraTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Corrugated kraft cardboard backing
+  ctx.fillStyle = '#c49a6c';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(102, 70, 38, 0.22)';
+  ctx.lineWidth = 3;
+  for (let y = 8; y < 512; y += 14) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#6b4726';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 498, 498);
+
+  // Hand-drawn bold marker Capybara silhouette & friendly chill expression!
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Body (plump oval)
+  ctx.fillStyle = '#8b5e34';
+  ctx.strokeStyle = '#23170e';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.ellipse(235, 320, 150, 96, -0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Legs
+  const legs = [132, 182, 290, 340];
+  for (const lx of legs) {
+    ctx.fillStyle = '#704825';
+    ctx.beginPath();
+    ctx.roundRect(lx - 18, 378, 36, 78, 12);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Iconic boxy Capybara head
+  ctx.fillStyle = '#9c6b3d';
+  ctx.beginPath();
+  ctx.roundRect(290, 152, 162, 118, 36);
+  ctx.fill();
+  ctx.stroke();
+
+  // Small rounded ears
+  ctx.fillStyle = '#7a4f28';
+  ctx.beginPath();
+  ctx.ellipse(322, 150, 20, 26, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dark muzzle snout
+  ctx.fillStyle = '#5c3a1e';
+  ctx.beginPath();
+  ctx.roundRect(386, 178, 64, 72, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  // Chill half-closed eye
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.arc(360, 196, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#23170e';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(342, 186);
+  ctx.lineTo(378, 188);
+  ctx.stroke();
+
+  // Nostril & tiny smile
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.arc(430, 204, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(410, 232);
+  ctx.quadraticCurveTo(428, 240, 444, 228);
+  ctx.stroke();
+
+  // Orange tangerine sitting on its head (classic meme detail!)
+  ctx.fillStyle = '#f97316';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(365, 132, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.ellipse(374, 104, 14, 7, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle bullseye painted on torso for clear aim reference
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(230, 320, 46, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(230, 320, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Cardboard cutout texture with hand-drawn Cardboard Robot illustration */
+function createCardboardRobotTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Corrugated kraft cardboard backing
+  ctx.fillStyle = '#c49a6c';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(102, 70, 38, 0.22)';
+  ctx.lineWidth = 3;
+  for (let y = 8; y < 512; y += 14) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#5c3c1e';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 498, 498);
+
+  ctx.strokeStyle = '#1f160f';
+  ctx.lineWidth = 11;
+  ctx.lineJoin = 'round';
+
+  // Antenna
+  ctx.beginPath();
+  ctx.moveTo(256, 86);
+  ctx.lineTo(256, 48);
+  ctx.stroke();
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(256, 44, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Square cardboard robot head
+  ctx.fillStyle = '#b08250';
+  ctx.fillRect(166, 88, 180, 126);
+  ctx.strokeRect(166, 88, 180, 126);
+
+  // Glowing red visor eyes
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(188, 122, 136, 46);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(204, 134, 34, 22);
+  ctx.fillRect(274, 134, 34, 22);
+
+  // Grin grille
+  ctx.fillStyle = '#27272a';
+  ctx.fillRect(206, 182, 100, 18);
+
+  // Boxy torso
+  ctx.fillStyle = '#9e7040';
+  ctx.fillRect(128, 228, 256, 184);
+  ctx.strokeRect(128, 228, 256, 184);
+
+  // Side arms
+  ctx.fillStyle = '#8b5f34';
+  ctx.fillRect(66, 242, 54, 140);
+  ctx.strokeRect(66, 242, 54, 140);
+  ctx.fillRect(392, 242, 54, 140);
+  ctx.strokeRect(392, 242, 54, 140);
+
+  // Treads / legs
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(156, 412, 72, 66);
+  ctx.strokeRect(156, 412, 72, 66);
+  ctx.fillRect(284, 412, 72, 66);
+  ctx.strokeRect(284, 412, 72, 66);
+
+  // Chest target core
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(256, 320, 52, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(256, 320, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createAmmoSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#18241d';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(6, 6, 244, 84);
+
+  ctx.fillStyle = '#a7f3d0';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MUNIÇÃO INFINITA', 128, 38);
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText('[E] REABASTECER', 128, 70);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Builds the complete 3D "GALERIA DE TIRO" (30m moving-rail gallery + interactive arsenal/accessory/buff booth).
+ */
+export function buildGalleryRangeGeometry(
+  textures: ProceduralTextures,
+  weaponMats: WeaponMaterials,
+): GalleryRangeBuildResult {
+  const group = new THREE.Group();
+  const wallMeshes: THREE.Object3D[] = [];
+  const interactables: GalleryWallInteractable[] = [];
+  const railTargets: GalleryRailTarget[] = [];
+  const disposables: { dispose: () => void }[] = [];
+
+  const b = GALLERY_RANGE_BOOTH;
+  const boothW = b.maxX - b.minX; // 9.0m
+  const boothD = b.maxZ - b.minZ; // 6.5m
+  const boothCx = (b.minX + b.maxX) * 0.5; // 27.0m
+  const boothCz = (b.minZ + b.maxZ) * 0.5; // 6.25m
+
+  const texLoader = new THREE.TextureLoader();
+  const baseUrl =
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+
+  // Shared materials
+  const grassTex = createFairgroundGrassTexture();
+  const woodPlankTex = createWoodPlankTexture();
+  disposables.push(grassTex, woodPlankTex);
+
+  const grassMat = new THREE.MeshStandardMaterial({
+    map: grassTex,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  const woodFenceMat = new THREE.MeshStandardMaterial({
+    map: woodPlankTex,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  const darkWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x4b3522,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  const pegboardMat = new THREE.MeshStandardMaterial({
+    color: 0x262b33,
+    roughness: 0.82,
+    metalness: 0.14,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x3b424c,
+    roughness: 0.42,
+    metalness: 0.72,
+  });
+  const motorMat = new THREE.MeshStandardMaterial({
+    color: 0x7b8694,
+    roughness: 0.36,
+    metalness: 0.78,
+  });
+  const boothWallMat = new THREE.MeshStandardMaterial({
+    map: textures.concreteFloorMap,
+    color: 0xcbc8be,
+    roughness: 0.88,
+    metalness: 0.03,
+  });
+  const counterTopMat = new THREE.MeshStandardMaterial({
+    map: woodPlankTex,
+    color: 0x8f6b48,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const boothFloorMat = new THREE.MeshStandardMaterial({
+    color: 0x454a4f,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const tapeMat = new THREE.MeshStandardMaterial({
+    color: 0xe2cca4,
+    roughness: 0.75,
+    metalness: 0.02,
+  });
+  const crateWoodMat = new THREE.MeshStandardMaterial({
+    map: textures.crateMap,
+    color: 0xb98a58,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  disposables.push(
+    grassMat,
+    woodFenceMat,
+    darkWoodMat,
+    pegboardMat,
+    steelMat,
+    motorMat,
+    boothWallMat,
+    counterTopMat,
+    boothFloorMat,
+    tapeMat,
+    crateWoodMat,
+  );
+
+  // 1. Ground & Sky
+  const groundGeo = new THREE.PlaneGeometry(90, 90);
+  groundGeo.rotateX(-Math.PI / 2);
+  const ground = new THREE.Mesh(groundGeo, grassMat);
+  ground.position.set(boothCx, 0, 24);
+  ground.receiveShadow = true;
+  group.add(ground);
+  wallMeshes.push(ground);
+  disposables.push(groundGeo);
+
+  const skyGeo = new THREE.SphereGeometry(140, 28, 18);
+  const skyMat = new THREE.MeshBasicMaterial({
+    map: textures.skyMap,
+    side: THREE.BackSide,
+    fog: false,
+  });
+  const sky = new THREE.Mesh(skyGeo, skyMat);
+  sky.position.set(boothCx, 12, 22);
+  group.add(sky);
+  disposables.push(skyGeo, skyMat);
+
+  // 2. Shooting Booth ("Quadradinho" reused from canRange!)
+  const matGeo = new THREE.BoxGeometry(boothW - 0.16, 0.05, boothD - 0.16);
+  const boothFloor = new THREE.Mesh(matGeo, boothFloorMat);
+  boothFloor.position.set(boothCx, 0.025, boothCz);
+  boothFloor.receiveShadow = true;
+  group.add(boothFloor);
+  disposables.push(matGeo);
+
+  const boothSideGeo = new THREE.BoxGeometry(0.32, b.wallHeight, boothD + 0.32);
+  const bLeft = new THREE.Mesh(boothSideGeo, boothWallMat);
+  bLeft.position.set(b.minX - 0.16, b.wallHeight / 2, boothCz);
+  bLeft.receiveShadow = true;
+  const bRight = new THREE.Mesh(boothSideGeo, boothWallMat);
+  bRight.position.set(b.maxX + 0.16, b.wallHeight / 2, boothCz);
+  bRight.receiveShadow = true;
+
+  const boothBackGeo = new THREE.BoxGeometry(boothW + 0.64, b.wallHeight, 0.32);
+  const bBack = new THREE.Mesh(boothBackGeo, boothWallMat);
+  bBack.position.set(boothCx, b.wallHeight / 2, b.minZ - 0.16);
+  bBack.receiveShadow = true;
+
+  // Rustic timber roof & support beams matching the carnival gallery reference!
+  const roofGeo = new THREE.BoxGeometry(boothW + 1.0, 0.22, boothD + 1.0);
+  const roof = new THREE.Mesh(roofGeo, darkWoodMat);
+  roof.position.set(boothCx, b.wallHeight + 0.11, boothCz + 0.2);
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+
+  const beamGeo = new THREE.BoxGeometry(0.22, 0.22, boothD + 0.6);
+  for (const bx of [b.minX + 0.2, boothCx, b.maxX - 0.2]) {
+    const beam = new THREE.Mesh(beamGeo, darkWoodMat);
+    beam.position.set(bx, b.wallHeight - 0.08, boothCz + 0.1);
+    group.add(beam);
+  }
+  const frontHeaderGeo = new THREE.BoxGeometry(boothW + 0.4, 0.26, 0.22);
+  const frontHeader = new THREE.Mesh(frontHeaderGeo, darkWoodMat);
+  frontHeader.position.set(boothCx, b.wallHeight - 0.12, b.maxZ);
+  group.add(frontHeader);
+
+  // Front waist-high counter + wooden bench top
+  const counterBaseGeo = new THREE.BoxGeometry(boothW, b.counterHeight - 0.08, b.counterDepth - 0.08);
+  const counterBase = new THREE.Mesh(counterBaseGeo, woodFenceMat);
+  counterBase.position.set(boothCx, (b.counterHeight - 0.08) / 2, b.maxZ);
+  counterBase.castShadow = true;
+  counterBase.receiveShadow = true;
+
+  const counterTopGeo = new THREE.BoxGeometry(boothW + 0.16, 0.08, b.counterDepth + 0.16);
+  const counterTop = new THREE.Mesh(counterTopGeo, counterTopMat);
+  counterTop.position.set(boothCx, b.counterHeight - 0.04, b.maxZ);
+  counterTop.castShadow = true;
+  counterTop.receiveShadow = true;
+
+  group.add(bLeft, bRight, bBack, roof, counterBase, counterTop);
+  wallMeshes.push(bLeft, bRight, bBack, counterBase);
+  disposables.push(
+    boothSideGeo,
+    boothBackGeo,
+    roofGeo,
+    beamGeo,
+    frontHeaderGeo,
+    counterBaseGeo,
+    counterTopGeo,
+  );
+
+  // Unlimited Ammo Supply Station on the right side of the counter
+  const ammoGroup = new THREE.Group();
+  ammoGroup.position.set(
+    GALLERY_RANGE_AMMO_STATION.x,
+    GALLERY_RANGE_AMMO_STATION.y,
+    GALLERY_RANGE_AMMO_STATION.z,
+  );
+  const ammoBoxGeo = new THREE.BoxGeometry(0.72, 0.34, 0.44);
+  const ammoBoxMat = new THREE.MeshStandardMaterial({
+    color: 0x2f4f38,
+    roughness: 0.72,
+    metalness: 0.22,
+  });
+  const ammoBox = new THREE.Mesh(ammoBoxGeo, ammoBoxMat);
+  ammoBox.position.y = 0.17;
+  ammoGroup.add(ammoBox);
+
+  const ammoSignTex = createAmmoSignTexture();
+  const ammoSignGeo = new THREE.PlaneGeometry(0.64, 0.22);
+  const ammoSignMat = new THREE.MeshStandardMaterial({
+    map: ammoSignTex,
+    emissive: new THREE.Color(0x064e3b),
+    emissiveIntensity: 0.35,
+    roughness: 0.45,
+  });
+  const ammoSign = new THREE.Mesh(ammoSignGeo, ammoSignMat);
+  ammoSign.position.set(0, 0.18, -0.225);
+  ammoSign.rotation.y = Math.PI;
+  ammoGroup.add(ammoSign);
+  group.add(ammoGroup);
+  disposables.push(ammoBoxGeo, ammoBoxMat, ammoSignTex, ammoSignGeo, ammoSignMat);
+
+  // =========================================================================
+  // 3. BACK WALL (Z = 3.04) — FULL 7-WEAPON SHOWCASE BOARD
+  // =========================================================================
+  const wBoardGeo = new THREE.BoxGeometry(7.2, 2.08, 0.08);
+  const wBoard = new THREE.Mesh(wBoardGeo, pegboardMat);
+  wBoard.position.set(boothCx, 1.62, b.minZ + 0.05);
+  group.add(wBoard);
+  disposables.push(wBoardGeo);
+
+  const wHeaderTex = createHeaderSignTexture('ARSENAL COMPLETO', '[E] TROCAR ARMA NA HORA', '#38bdf8');
+  const wHeaderGeo = new THREE.PlaneGeometry(2.8, 0.46);
+  const wHeaderMat = new THREE.MeshBasicMaterial({ map: wHeaderTex });
+  const wHeader = new THREE.Mesh(wHeaderGeo, wHeaderMat);
+  wHeader.position.set(boothCx, 2.86, b.minZ + 0.06);
+  group.add(wHeader);
+  disposables.push(wHeaderTex, wHeaderGeo, wHeaderMat);
+
+  const pegGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8);
+  pegGeo.rotateX(Math.PI / 2);
+  const tagGeo = new THREE.PlaneGeometry(0.86, 0.2);
+  disposables.push(pegGeo, tagGeo);
+
+  const weaponDisplaySpots: Array<{ level: WeaponLevel; x: number; y: number }> = [
+    { level: 1, x: 24.3, y: 2.06 },
+    { level: 2, x: 26.1, y: 2.06 },
+    { level: 3, x: 27.9, y: 2.06 },
+    { level: 4, x: 29.7, y: 2.06 },
+    { level: 5, x: 24.9, y: 1.18 },
+    { level: 6, x: 27.0, y: 1.18 },
+    { level: 7, x: 29.1, y: 1.18 },
+  ];
+
+  for (const spot of weaponDisplaySpots) {
+    const spec = WEAPON_SPECS[spot.level];
+    const wz = b.minZ + 0.18;
+
+    // Metal mounting pegs
+    const pegL = new THREE.Mesh(pegGeo, steelMat);
+    pegL.position.set(spot.x - 0.24, spot.y - 0.06, b.minZ + 0.12);
+    const pegR = new THREE.Mesh(pegGeo, steelMat);
+    pegR.position.set(spot.x + 0.24, spot.y - 0.06, b.minZ + 0.12);
+    group.add(pegL, pegR);
+
+    // Real 3D weapon model mounted horizontally sideways
+    const built = createWeaponModel(spot.level, 'none', weaponMats, 0);
+    const wPivot = new THREE.Group();
+    const box = new THREE.Box3().setFromObject(built);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    built.position.sub(center);
+    wPivot.add(built);
+    wPivot.rotation.set(0, Math.PI / 2, 0);
+    const scale = spot.level === 6 ? 1.35 : 1.55;
+    wPivot.scale.setScalar(scale);
+    wPivot.position.set(spot.x, spot.y + 0.02, wz);
+    group.add(wPivot);
+
+    // Nameplate below weapon
+    const tTex = createSmallTagTexture(`NV.${spot.level} ${spec.shortName}`, '#38bdf8');
+    const tMat = new THREE.MeshBasicMaterial({ map: tTex });
+    const tMesh = new THREE.Mesh(tagGeo, tMat);
+    tMesh.position.set(spot.x, spot.y - 0.28, b.minZ + 0.1);
+    group.add(tMesh);
+    disposables.push(tTex, tMat);
+
+    interactables.push({
+      id: `wall-wpn-${spot.level}`,
+      kind: 'weapon',
+      weaponLevel: spot.level,
+      label: spec.name,
+      x: spot.x,
+      y: spot.y,
+      z: wz,
+      hitRadius: 0.42,
+    });
+  }
+
+  // =========================================================================
+  // 4. RIGHT WALL (X = 31.46) — ACCESSORIES BOARD + BUFFS (1 MIN) & CONSUMABLES
+  // =========================================================================
+  // 4a. Accessories board (Z = 3.75 .. 6.75)
+  const accBoardGeo = new THREE.BoxGeometry(0.08, 2.02, 2.95);
+  const accBoard = new THREE.Mesh(accBoardGeo, pegboardMat);
+  accBoard.position.set(b.maxX - 0.05, 1.62, 5.25);
+  group.add(accBoard);
+  disposables.push(accBoardGeo);
+
+  const accHeaderTex = createHeaderSignTexture('ACESSÓRIOS', '[E] ANEXAR NA ARMA', '#fbbf24');
+  const accHeaderGeo = new THREE.PlaneGeometry(2.3, 0.42);
+  const accHeaderMat = new THREE.MeshBasicMaterial({ map: accHeaderTex });
+  const accHeader = new THREE.Mesh(accHeaderGeo, accHeaderMat);
+  accHeader.position.set(b.maxX - 0.06, 2.84, 5.25);
+  accHeader.rotation.y = -Math.PI / 2;
+  group.add(accHeader);
+  disposables.push(accHeaderTex, accHeaderGeo, accHeaderMat);
+
+  const shelfGeoAcc = new THREE.BoxGeometry(0.28, 0.04, 2.75);
+  const accShelfTop = new THREE.Mesh(shelfGeoAcc, darkWoodMat);
+  accShelfTop.position.set(b.maxX - 0.16, 1.82, 5.25);
+  const accShelfBot = new THREE.Mesh(shelfGeoAcc, darkWoodMat);
+  accShelfBot.position.set(b.maxX - 0.16, 1.06, 5.25);
+  group.add(accShelfTop, accShelfBot);
+  disposables.push(shelfGeoAcc);
+
+  const smallTagRightGeo = new THREE.PlaneGeometry(0.72, 0.17);
+  disposables.push(smallTagRightGeo);
+
+  const accessorySpots: Array<{
+    id: string;
+    kind: 'quiver' | 'drum' | 'mouthpiece';
+    mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+    label: string;
+    shortTag: string;
+    y: number;
+    z: number;
+    showcaseKind: 'quiver' | 'drum' | 'mouthpiece';
+  }> = [
+    {
+      id: 'wall-acc-quiver',
+      kind: 'quiver',
+      label: 'PORTA-DARDOS (+3)',
+      shortTag: 'PORTA +3',
+      y: 2.02,
+      z: 4.6,
+      showcaseKind: 'quiver',
+    },
+    {
+      id: 'wall-acc-drum',
+      kind: 'drum',
+      label: 'TAMBOR IMPROVISADO (+6)',
+      shortTag: 'TAMBOR +6',
+      y: 2.02,
+      z: 5.9,
+      showcaseKind: 'drum',
+    },
+    {
+      id: 'wall-acc-mp1',
+      kind: 'mouthpiece',
+      mouthpieceLevel: 1,
+      label: MOUTHPIECE_SPECS[1].name,
+      shortTag: 'BOCAL NV.1',
+      y: 1.24,
+      z: 4.28,
+      showcaseKind: 'mouthpiece',
+    },
+    {
+      id: 'wall-acc-mp2',
+      kind: 'mouthpiece',
+      mouthpieceLevel: 2,
+      label: MOUTHPIECE_SPECS[2].name,
+      shortTag: 'BOCAL NV.2',
+      y: 1.24,
+      z: 5.25,
+      showcaseKind: 'mouthpiece',
+    },
+    {
+      id: 'wall-acc-mp3',
+      kind: 'mouthpiece',
+      mouthpieceLevel: 3,
+      label: MOUTHPIECE_SPECS[3].name,
+      shortTag: 'BOCAL NV.3',
+      y: 1.24,
+      z: 6.22,
+      showcaseKind: 'mouthpiece',
+    },
+  ];
+
+  for (const sp of accessorySpots) {
+    const mesh = createItemShowcaseMesh(sp.showcaseKind, weaponMats, {
+      mouthpieceLevel: sp.mouthpieceLevel,
+    });
+    mesh.position.set(b.maxX - 0.19, sp.y, sp.z);
+    mesh.rotation.y = -Math.PI / 2;
+    mesh.scale.setScalar(sp.kind === 'mouthpiece' ? 1.15 : 0.92);
+    group.add(mesh);
+
+    const tTex = createSmallTagTexture(sp.shortTag, '#fbbf24');
+    const tMat = new THREE.MeshBasicMaterial({ map: tTex });
+    const tMesh = new THREE.Mesh(smallTagRightGeo, tMat);
+    tMesh.position.set(b.maxX - 0.095, sp.y - 0.27, sp.z);
+    tMesh.rotation.y = -Math.PI / 2;
+    group.add(tMesh);
+    disposables.push(tTex, tMat);
+
+    interactables.push({
+      id: sp.id,
+      kind: sp.kind,
+      mouthpieceLevel: sp.mouthpieceLevel,
+      label: sp.label,
+      x: b.maxX - 0.19,
+      y: sp.y,
+      z: sp.z,
+      hitRadius: 0.34,
+    });
+  }
+
+  // 4b. Buffs (1 min, NO heal!) & Consumables shelf right next to accessories (Z = 6.95 .. 9.05)
+  const buffBoardGeo = new THREE.BoxGeometry(0.08, 2.02, 2.1);
+  const buffBoard = new THREE.Mesh(buffBoardGeo, pegboardMat);
+  buffBoard.position.set(b.maxX - 0.05, 1.62, 8.0);
+  group.add(buffBoard);
+  disposables.push(buffBoardGeo);
+
+  const buffHeaderTex = createHeaderSignTexture('BUFFS & CONSUMÍVEIS', 'BUFFS 1 MIN · BOLSA NV.3', '#34d399');
+  const buffHeaderGeo = new THREE.PlaneGeometry(2.05, 0.42);
+  const buffHeaderMat = new THREE.MeshBasicMaterial({ map: buffHeaderTex });
+  const buffHeader = new THREE.Mesh(buffHeaderGeo, buffHeaderMat);
+  buffHeader.position.set(b.maxX - 0.06, 2.84, 8.0);
+  buffHeader.rotation.y = -Math.PI / 2;
+  group.add(buffHeader);
+  disposables.push(buffHeaderTex, buffHeaderGeo, buffHeaderMat);
+
+  const shelfGeoBuff = new THREE.BoxGeometry(0.28, 0.04, 1.95);
+  const buffShelfTop = new THREE.Mesh(shelfGeoBuff, darkWoodMat);
+  buffShelfTop.position.set(b.maxX - 0.16, 1.82, 8.0);
+  const buffShelfBot = new THREE.Mesh(shelfGeoBuff, darkWoodMat);
+  buffShelfBot.position.set(b.maxX - 0.16, 1.06, 8.0);
+  group.add(buffShelfTop, buffShelfBot);
+  disposables.push(shelfGeoBuff);
+
+  const buffSpots: Array<{
+    id: string;
+    boostKind: Exclude<BoostKind, 'brown_capy' | 'pobrickers'>;
+    visual: 'boost_stamina' | 'boost_combat' | 'boost_craft';
+    label: string;
+    shortTag: string;
+    z: number;
+  }> = [
+    {
+      id: 'wall-buff-stamina',
+      boostKind: 'stamina',
+      visual: 'boost_stamina',
+      label: 'BOOST DE ESTAMINA (1 MIN)',
+      shortTag: 'ESTAMINA',
+      z: 7.36,
+    },
+    {
+      id: 'wall-buff-combat',
+      boostKind: 'combat',
+      visual: 'boost_combat',
+      label: 'BOOST DE COMBATE (1 MIN)',
+      shortTag: 'COMBATE',
+      z: 8.0,
+    },
+    {
+      id: 'wall-buff-craft',
+      boostKind: 'craft',
+      visual: 'boost_craft',
+      label: 'BOOST DE CRAFT (1 MIN)',
+      shortTag: 'CRAFT',
+      z: 8.64,
+    },
+  ];
+
+  for (const bs of buffSpots) {
+    const mesh = createItemShowcaseMesh(bs.visual, weaponMats);
+    mesh.position.set(b.maxX - 0.19, 2.04, bs.z);
+    mesh.rotation.y = -Math.PI / 2;
+    mesh.scale.setScalar(0.86);
+    group.add(mesh);
+
+    const tTex = createSmallTagTexture(bs.shortTag, '#34d399');
+    const tMat = new THREE.MeshBasicMaterial({ map: tTex });
+    const tMesh = new THREE.Mesh(smallTagRightGeo, tMat);
+    tMesh.scale.set(0.76, 0.88, 1);
+    tMesh.position.set(b.maxX - 0.095, 1.74, bs.z);
+    tMesh.rotation.y = -Math.PI / 2;
+    group.add(tMesh);
+    disposables.push(tTex, tMat);
+
+    interactables.push({
+      id: bs.id,
+      kind: 'boost',
+      boostKind: bs.boostKind,
+      label: bs.label,
+      x: b.maxX - 0.19,
+      y: 2.04,
+      z: bs.z,
+      hitRadius: 0.3,
+    });
+  }
+
+  // Consumables on lower right shelf: Brown Capy + POBRICKERS
+  const capyMesh = createBrownCapyCanModel();
+  capyMesh.scale.setScalar(1.9);
+  capyMesh.position.set(b.maxX - 0.19, 1.24, 7.6);
+  capyMesh.rotation.y = -Math.PI / 2;
+  group.add(capyMesh);
+
+  const capyTagTex = createSmallTagTexture('BROWN CAPY', '#22d3ee');
+  const capyTagMat = new THREE.MeshBasicMaterial({ map: capyTagTex });
+  const capyTag = new THREE.Mesh(smallTagRightGeo, capyTagMat);
+  capyTag.position.set(b.maxX - 0.095, 0.98, 7.6);
+  capyTag.rotation.y = -Math.PI / 2;
+  group.add(capyTag);
+  disposables.push(capyTagTex, capyTagMat);
+
+  interactables.push({
+    id: 'wall-cons-brown-capy',
+    kind: 'consumable',
+    consumableKind: 'brown_capy',
+    label: 'BROWN CAPY (ENERGÉTICO)',
+    x: b.maxX - 0.19,
+    y: 1.24,
+    z: 7.6,
+    hitRadius: 0.34,
+  });
+
+  const chocoMesh = createPobrickersBarModel();
+  chocoMesh.scale.setScalar(2.15);
+  chocoMesh.position.set(b.maxX - 0.19, 1.24, 8.42);
+  chocoMesh.rotation.set(0.32, -Math.PI / 2, 0);
+  group.add(chocoMesh);
+
+  const chocoTagTex = createSmallTagTexture('POBRICKERS', '#f59e0b');
+  const chocoTagMat = new THREE.MeshBasicMaterial({ map: chocoTagTex });
+  const chocoTag = new THREE.Mesh(smallTagRightGeo, chocoTagMat);
+  chocoTag.position.set(b.maxX - 0.095, 0.98, 8.42);
+  chocoTag.rotation.y = -Math.PI / 2;
+  group.add(chocoTag);
+  disposables.push(chocoTagTex, chocoTagMat);
+
+  interactables.push({
+    id: 'wall-cons-pobrickers',
+    kind: 'consumable',
+    consumableKind: 'pobrickers',
+    label: 'POBRICKERS (CHOCOLATE)',
+    x: b.maxX - 0.19,
+    y: 1.24,
+    z: 8.42,
+    hitRadius: 0.34,
+  });
+
+  // =========================================================================
+  // 5. LEFT WALL (X = 22.54) — 4 TAPED BANNERS (Conserva, Guaraná, Brown Capy, POBRICKERS)
+  // =========================================================================
+  const loadBannerTex = (filename: string) => {
+    const t = texLoader.load(`${normalizedBase}assets/${filename}`);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    disposables.push(t);
+    return t;
+  };
+
+  const bannerDefs: Array<{ z: number; tex: THREE.Texture; tilt: number }> = [
+    { z: 3.92, tex: loadBannerTex('can-label.jpg'), tilt: 0.025 },
+    { z: 5.38, tex: loadBannerTex('bottle-label.jpg'), tilt: -0.02 },
+    { z: 6.84, tex: loadBannerTex('brown-capy-label.jpg'), tilt: 0.018 },
+    { z: 8.3, tex: getPobrickersWrapperTexture(), tilt: -0.022 },
+  ];
+
+  const bannerW = 1.26;
+  const bannerH = 1.0;
+  const bannerGeo = new THREE.PlaneGeometry(bannerW, bannerH);
+  const bannerBackGeo = new THREE.BoxGeometry(0.015, bannerH + 0.04, bannerW + 0.04);
+  const tapeStripGeo = new THREE.BoxGeometry(0.012, 0.055, 0.22);
+  disposables.push(bannerGeo, bannerBackGeo, tapeStripGeo);
+
+  for (const bd of bannerDefs) {
+    const bGroup = new THREE.Group();
+    bGroup.position.set(b.minX + 0.04, 1.76, bd.z);
+    bGroup.rotation.x = bd.tilt;
+
+    const backPlate = new THREE.Mesh(bannerBackGeo, darkWoodMat);
+    backPlate.position.x = -0.008;
+    bGroup.add(backPlate);
+
+    const bMat = new THREE.MeshStandardMaterial({
+      map: bd.tex,
+      roughness: 0.52,
+      metalness: 0.04,
+    });
+    disposables.push(bMat);
+    const poster = new THREE.Mesh(bannerGeo, bMat);
+    poster.rotation.y = Math.PI / 2;
+    poster.position.x = 0.004;
+    bGroup.add(poster);
+
+    // 4 diagonal masking tape strips holding the banner corners to the wall!
+    const corners: Array<[number, number, number]> = [
+      [bannerH * 0.48, -bannerW * 0.46, 0.72],
+      [bannerH * 0.48, bannerW * 0.46, -0.72],
+      [-bannerH * 0.48, -bannerW * 0.46, -0.72],
+      [-bannerH * 0.48, bannerW * 0.46, 0.72],
+    ];
+    for (const [cy, cz, rotX] of corners) {
+      const tape = new THREE.Mesh(tapeStripGeo, tapeMat);
+      tape.position.set(0.012, cy, cz);
+      tape.rotation.x = rotX;
+      bGroup.add(tape);
+    }
+    group.add(bGroup);
+  }
+
+  // =========================================================================
+  // 6. DECORATIVE CRATES OF SODA, CHOCOLATE, ENERGY DRINKS & CONSERVAS IN CORNERS
+  // =========================================================================
+  const addOpenCrateWithProps = (
+    cx: number,
+    cy: number,
+    cz: number,
+    scale: number,
+    kind: 'soda' | 'energy' | 'chocolate' | 'conserva',
+    rotY = 0,
+  ) => {
+    const cg = new THREE.Group();
+    cg.position.set(cx, cy, cz);
+    cg.rotation.y = rotY;
+    cg.scale.setScalar(scale);
+
+    const cw = 0.56;
+    const ch = 0.24;
+    const cd = 0.42;
+    const t = 0.022;
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(cw, t, cd), crateWoodMat);
+    bot.position.y = t * 0.5;
+    const fW = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, t), crateWoodMat);
+    fW.position.set(0, ch * 0.5, cd * 0.5 - t * 0.5);
+    const bW = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, t), crateWoodMat);
+    bW.position.set(0, ch * 0.5, -cd * 0.5 + t * 0.5);
+    const lW = new THREE.Mesh(new THREE.BoxGeometry(t, ch, cd - t * 2), crateWoodMat);
+    lW.position.set(-cw * 0.5 + t * 0.5, ch * 0.5, 0);
+    const rW = new THREE.Mesh(new THREE.BoxGeometry(t, ch, cd - t * 2), crateWoodMat);
+    rW.position.set(cw * 0.5 - t * 0.5, ch * 0.5, 0);
+    cg.add(bot, fW, bW, lW, rW);
+
+    if (kind === 'soda') {
+      const positions: Array<[number, number]> = [
+        [-0.16, -0.09],
+        [0.0, -0.09],
+        [0.16, -0.09],
+        [-0.16, 0.09],
+        [0.0, 0.09],
+        [0.16, 0.09],
+      ];
+      for (const [px, pz] of positions) {
+        const bottle = createGlassBottleModel({ scale: 0.68, castShadow: false });
+        bottle.group.position.set(px, t, pz);
+        bottle.group.rotation.y = px * 2.1;
+        cg.add(bottle.group);
+      }
+    } else if (kind === 'conserva') {
+      const positions: Array<[number, number]> = [
+        [-0.14, -0.08],
+        [0.08, -0.08],
+        [-0.14, 0.08],
+        [0.08, 0.08],
+      ];
+      for (const [px, pz] of positions) {
+        const can = createCanModel({ scale: 0.58, castShadow: false });
+        can.group.position.set(px, t, pz);
+        can.group.rotation.y = Math.PI + px;
+        cg.add(can.group);
+      }
+    } else if (kind === 'energy') {
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 4; c++) {
+          const can = createBrownCapyCanModel();
+          can.scale.setScalar(1.45);
+          can.position.set(-0.18 + c * 0.12, t + 0.12, -0.08 + r * 0.16);
+          can.rotation.y = (c - 1.5) * 0.4;
+          cg.add(can);
+        }
+      }
+    } else {
+      for (let i = 0; i < 6; i++) {
+        const bar = createPobrickersBarModel();
+        bar.scale.setScalar(1.6);
+        bar.position.set(
+          -0.14 + (i % 3) * 0.14,
+          t + 0.06 + Math.floor(i / 3) * 0.055,
+          -0.06 + Math.floor(i / 3) * 0.12,
+        );
+        bar.rotation.set(0.18, 0.35 * (i % 2 ? 1 : -1), 0.12);
+        cg.add(bar);
+      }
+    }
+
+    group.add(cg);
+  };
+
+  // Floor corners inside the booth
+  addOpenCrateWithProps(b.minX + 0.48, 0.05, b.minZ + 0.52, 1.12, 'soda', 0.18);
+  addOpenCrateWithProps(b.minX + 0.48, 0.05, b.maxZ - 0.95, 1.08, 'energy', -0.22);
+  addOpenCrateWithProps(b.maxX - 0.52, 0.05, b.minZ + 0.52, 1.1, 'conserva', -0.15);
+  addOpenCrateWithProps(b.minX + 1.15, 0.05, b.minZ + 0.46, 1.0, 'chocolate', 0.08);
+
+  // Counter corners (left & far-right next to ammo box)
+  addOpenCrateWithProps(b.minX + 0.46, b.counterHeight, b.maxZ - 0.02, 0.68, 'chocolate', 0.14);
+  addOpenCrateWithProps(b.minX + 1.02, b.counterHeight, b.maxZ + 0.04, 0.64, 'energy', -0.12);
+  addOpenCrateWithProps(b.maxX - 0.44, b.counterHeight, b.maxZ - 0.02, 0.68, 'soda', -0.16);
+  addOpenCrateWithProps(b.maxX - 0.44, b.counterHeight + 0.16, b.maxZ + 0.14, 0.56, 'conserva', 0.25);
+
+  // =========================================================================
+  // 7. 30-METER FAIRGROUND RANGE + WOODEN FENCES + BUNTING + BACKSTOP
+  // =========================================================================
+  const laneLen = GALLERY_LANE_END_Z - b.maxZ; // 30.0m
+  const laneMidZ = (b.maxZ + GALLERY_LANE_END_Z) * 0.5;
+  const laneW = GALLERY_LANE_MAX_X - GALLERY_LANE_MIN_X; // 11.2m
+
+  // Side wooden fences (1.85m tall) + posts + top wire-frame rail
+  const fenceGeo = new THREE.BoxGeometry(0.18, 1.85, laneLen);
+  const fenceL = new THREE.Mesh(fenceGeo, woodFenceMat);
+  fenceL.position.set(GALLERY_LANE_MIN_X, 0.925, laneMidZ);
+  fenceL.castShadow = true;
+  fenceL.receiveShadow = true;
+  const fenceR = new THREE.Mesh(fenceGeo, woodFenceMat);
+  fenceR.position.set(GALLERY_LANE_MAX_X, 0.925, laneMidZ);
+  fenceR.castShadow = true;
+  fenceR.receiveShadow = true;
+  group.add(fenceL, fenceR);
+  wallMeshes.push(fenceL, fenceR);
+  disposables.push(fenceGeo);
+
+  const postGeo = new THREE.BoxGeometry(0.24, 3.25, 0.24);
+  const wireRailGeo = new THREE.BoxGeometry(0.06, 0.06, laneLen);
+  for (const fx of [GALLERY_LANE_MIN_X, GALLERY_LANE_MAX_X]) {
+    for (let pz = b.maxZ + 1.0; pz <= GALLERY_LANE_END_Z + 0.1; pz += 3.0) {
+      const post = new THREE.Mesh(postGeo, darkWoodMat);
+      post.position.set(fx, 1.625, pz);
+      post.castShadow = true;
+      group.add(post);
+    }
+    const topRail = new THREE.Mesh(wireRailGeo, darkWoodMat);
+    topRail.position.set(fx, 3.15, laneMidZ);
+    group.add(topRail);
+  }
+  disposables.push(postGeo, wireRailGeo);
+
+  // Colorful fairground bunting pennants strung along both upper fence edges!
+  const pennantGeo = new THREE.ConeGeometry(0.16, 0.34, 3);
+  pennantGeo.rotateX(Math.PI);
+  const pennantColors = [0xef4444, 0xfacc15, 0x38bdf8, 0x22c55e, 0xf97316];
+  const pennantMats = pennantColors.map(
+    (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.72, side: THREE.DoubleSide }),
+  );
+  disposables.push(pennantGeo, ...pennantMats);
+  let pIdx = 0;
+  for (const fx of [GALLERY_LANE_MIN_X + 0.14, GALLERY_LANE_MAX_X - 0.14]) {
+    for (let pz = b.maxZ + 1.4; pz < GALLERY_LANE_END_Z - 0.5; pz += 0.95) {
+      const sag = Math.sin(((pz - b.maxZ) % 3.0) * (Math.PI / 3.0)) * 0.22;
+      const pen = new THREE.Mesh(pennantGeo, pennantMats[pIdx % pennantMats.length]);
+      pen.position.set(fx, 2.95 - sag, pz);
+      pen.rotation.y = fx < boothCx ? Math.PI / 2 : -Math.PI / 2;
+      group.add(pen);
+      pIdx++;
+    }
+  }
+
+  // Heavy wooden backstop wall at 30m (Z = 39.5)
+  const backstopGeo = new THREE.BoxGeometry(laneW + 0.8, 4.2, 0.45);
+  const backstop = new THREE.Mesh(backstopGeo, darkWoodMat);
+  backstop.position.set(boothCx, 2.1, GALLERY_LANE_END_Z + 0.25);
+  backstop.castShadow = true;
+  backstop.receiveShadow = true;
+  group.add(backstop);
+  wallMeshes.push(backstop);
+  disposables.push(backstopGeo);
+
+  // =========================================================================
+  // 8. 5 MOTORIZED HORIZONTAL RAILS + 15 HINGED MOVING TARGETS (6m..30m)
+  // =========================================================================
+  const circleTex = createCircleTargetTexture();
+  const capyTex = createCardboardCapybaraTexture();
+  const robotTex = createCardboardRobotTexture();
+  disposables.push(circleTex, capyTex, robotTex);
+
+  const circleFrontMat = new THREE.MeshStandardMaterial({
+    map: circleTex,
+    roughness: 0.55,
+    transparent: true,
+    alphaTest: 0.2,
+  });
+  const capyFrontMat = new THREE.MeshStandardMaterial({ map: capyTex, roughness: 0.8 });
+  const robotFrontMat = new THREE.MeshStandardMaterial({ map: robotTex, roughness: 0.8 });
+  const cardboardBackMat = new THREE.MeshStandardMaterial({
+    color: 0xa67c52,
+    roughness: 0.92,
+  });
+  disposables.push(circleFrontMat, capyFrontMat, robotFrontMat, cardboardBackMat);
+
+  const railConfigs: Array<{
+    distMeters: number;
+    railY: number;
+    speed: number;
+    variants: [GalleryTargetVariant, GalleryTargetVariant, GalleryTargetVariant];
+    scale: number;
+  }> = [
+    { distMeters: 6, railY: 0.96, speed: 1.55, variants: ['circle', 'capybara', 'robot'], scale: 0.88 },
+    { distMeters: 12, railY: 1.14, speed: 1.95, variants: ['capybara', 'circle', 'robot'], scale: 0.96 },
+    { distMeters: 18, railY: 1.32, speed: 2.35, variants: ['robot', 'capybara', 'circle'], scale: 1.06 },
+    { distMeters: 24, railY: 1.52, speed: 2.75, variants: ['circle', 'robot', 'capybara'], scale: 1.16 },
+    { distMeters: 29.2, railY: 1.72, speed: 3.1, variants: ['capybara', 'robot', 'circle'], scale: 1.26 },
+  ];
+
+  const railSpan = laneW - 0.5;
+  const railBarGeo = new THREE.BoxGeometry(railSpan, 0.08, 0.1);
+  const chainGeo = new THREE.BoxGeometry(railSpan, 0.025, 0.03);
+  const motorBodyGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.34, 14);
+  motorBodyGeo.rotateZ(Math.PI / 2);
+  const motorBaseGeo = new THREE.BoxGeometry(0.32, 0.24, 0.28);
+  const distSignGeo = new THREE.PlaneGeometry(0.92, 0.46);
+  const carriageGeo = new THREE.BoxGeometry(0.28, 0.12, 0.18);
+  const hingePinGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.22, 10);
+  hingePinGeo.rotateZ(Math.PI / 2);
+  disposables.push(
+    railBarGeo,
+    chainGeo,
+    motorBodyGeo,
+    motorBaseGeo,
+    distSignGeo,
+    carriageGeo,
+    hingePinGeo,
+  );
+
+  let nextTargetId = 0;
+  railConfigs.forEach((rc, rIdx) => {
+    const rz = b.maxZ + rc.distMeters;
+    const ry = rc.railY;
+
+    // Main horizontal rail bar + chain + left/right brackets + right electric motor
+    const bar = new THREE.Mesh(railBarGeo, steelMat);
+    bar.position.set(boothCx, ry, rz);
+    bar.castShadow = true;
+    const chain = new THREE.Mesh(chainGeo, darkWoodMat);
+    chain.position.set(boothCx, ry - 0.08, rz - 0.03);
+    const motorBase = new THREE.Mesh(motorBaseGeo, steelMat);
+    motorBase.position.set(GALLERY_LANE_MAX_X - 0.36, ry + 0.08, rz);
+    const motorCyl = new THREE.Mesh(motorBodyGeo, motorMat);
+    motorCyl.position.set(GALLERY_LANE_MAX_X - 0.36, ry + 0.24, rz);
+    group.add(bar, chain, motorBase, motorCyl);
+
+    // Distance sign on left fence
+    const dTex = createDistanceMarkerTexture(`${Math.round(rc.distMeters)}M`);
+    const dMat = new THREE.MeshBasicMaterial({ map: dTex });
+    const dSign = new THREE.Mesh(distSignGeo, dMat);
+    dSign.position.set(GALLERY_LANE_MIN_X + 0.12, Math.max(1.35, ry + 0.35), rz);
+    dSign.rotation.y = Math.PI / 2;
+    group.add(dSign);
+    disposables.push(dTex, dMat);
+
+    // 3 evenly spaced sliding hinged targets on this rail
+    const railMinX = GALLERY_LANE_MIN_X + 1.05;
+    const railMaxX = GALLERY_LANE_MAX_X - 1.15;
+    const spanX = railMaxX - railMinX;
+    const dir = rIdx % 2 === 0 ? 1 : -1;
+
+    rc.variants.forEach((variant, slotIdx) => {
+      const startX = railMinX + ((slotIdx + 0.5) / 3) * spanX;
+      const carriageGroup = new THREE.Group();
+      carriageGroup.position.set(startX, ry + 0.06, rz);
+
+      const carriageMesh = new THREE.Mesh(carriageGeo, steelMat);
+      carriageGroup.add(carriageMesh);
+
+      // Hinge pivot at top of carriage (falls backward along +Z when hit!)
+      const hingePivot = new THREE.Group();
+      hingePivot.position.set(0, 0.06, 0);
+      const pin = new THREE.Mesh(hingePinGeo, motorMat);
+      hingePivot.add(pin);
+
+      const stemH = 0.24 * rc.scale;
+      const stemGeo = new THREE.BoxGeometry(0.045, stemH, 0.035);
+      const stemMesh = new THREE.Mesh(stemGeo, steelMat);
+      stemMesh.position.y = stemH * 0.5;
+      hingePivot.add(stemMesh);
+      disposables.push(stemGeo);
+
+      const boardW = (variant === 'circle' ? 0.56 : 0.66) * rc.scale;
+      const boardH = (variant === 'circle' ? 0.56 : 0.68) * rc.scale;
+
+      if (variant === 'circle') {
+        const discGeo = new THREE.CylinderGeometry(boardW * 0.5, boardW * 0.5, 0.035, 24);
+        discGeo.rotateX(Math.PI / 2);
+        const disc = new THREE.Mesh(discGeo, [cardboardBackMat, cardboardBackMat, circleFrontMat]);
+        // Rotate so circleFrontMat faces -Z (toward player in booth)
+        disc.rotation.y = Math.PI;
+        disc.position.y = stemH + boardH * 0.48;
+        disc.castShadow = true;
+        hingePivot.add(disc);
+        disposables.push(discGeo);
+      } else {
+        const frontMat = variant === 'capybara' ? capyFrontMat : robotFrontMat;
+        const boardGeo = new THREE.BoxGeometry(boardW, boardH, 0.035);
+        const board = new THREE.Mesh(boardGeo, [
+          cardboardBackMat,
+          cardboardBackMat,
+          cardboardBackMat,
+          cardboardBackMat,
+          cardboardBackMat, // +Z (away from player)
+          frontMat, // -Z (facing player!)
+        ]);
+        board.position.y = stemH + boardH * 0.48;
+        board.castShadow = true;
+        hingePivot.add(board);
+        disposables.push(boardGeo);
+      }
+
+      carriageGroup.add(hingePivot);
+      group.add(carriageGroup);
+
+      railTargets.push({
+        id: nextTargetId++,
+        variant,
+        label:
+          variant === 'capybara'
+            ? 'CAPIVARA DE PAPELÃO'
+            : variant === 'robot'
+              ? 'ROBÔ DE PAPELÃO'
+              : 'ALVO CIRCULAR',
+        railIndex: rIdx,
+        rangeMeters: Math.round(rc.distMeters),
+        minX: railMinX,
+        maxX: railMaxX,
+        x: startX,
+        hingeY: ry + 0.12,
+        z: rz,
+        speed: rc.speed,
+        dir,
+        halfW: boardW * 0.52,
+        stemHeight: stemH,
+        boardHeight: boardH,
+        carriageGroup,
+        hingePivot,
+        state: 'standing',
+        fallAngle: 0,
+        fallVel: 0,
+        downTimer: 0,
+      });
+    });
+  });
+
+  return {
+    group,
+    wallMeshes,
+    interactables,
+    railTargets,
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}

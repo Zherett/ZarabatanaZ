@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Reusable 3D Empty & Uncapped Glass Bottle Model ("J HOME GUARAÁ" — Refrigerante de Guaraná)
+ * Reusable 3D Empty & Uncapped Glass Bottle Model ("J HOME GUARANÁ" — Refrigerante de Guaraná)
  *
  * Origin (0, 0, 0) is placed at the exact BOTTOM CENTER of the bottle so it sits flush on
  * ledges, tables, or the Workshop 3D pedestal.
@@ -213,7 +213,7 @@ export function createGlassBottleModel(options: BottleModelOptions = {}): Bottle
   lipMesh.renderOrder = 3;
   group.add(lipMesh);
 
-  // Two opposite square "J HOME GUARAÁ" labels (front +Z & back -Z), bare glass on the sides
+  // Two opposite square "J HOME GUARANÁ" labels (front +Z & back -Z), bare glass on the sides
   const frontLabel = new THREE.Mesh(res.labelGeo, res.labelMat);
   frontLabel.castShadow = false;
   frontLabel.receiveShadow = receiveShadow;

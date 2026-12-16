@@ -552,9 +552,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               ? 'INVASÃO ROBÓTICA · PREPARE-SE'
               : hud.gameMode === 'can_range'
                 ? 'ESTANDE DE TIRO · MODO SNIPER'
-                : hud.gameMode === 'time_attack'
-                  ? 'MODO TEMPO · PREPARE-SE'
-                  : 'MODO LIVRE · PREPARE-SE'}
+                : hud.gameMode === 'gallery_range'
+                  ? 'ESTANDE DE TIRO · GALERIA DE TIRO'
+                  : hud.gameMode === 'time_attack'
+                    ? 'MODO TEMPO · PREPARE-SE'
+                    : 'MODO LIVRE · PREPARE-SE'}
           </div>
           <div className="font-display text-8xl md:text-9xl font-black text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)] leading-none tabular-nums">
             {Math.max(1, Math.ceil(hud.countdownSeconds))}
@@ -658,9 +660,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
               : hud.gameMode === 'can_range'
                 ? 'ESTANDE DE TIRO · SNIPER'
-                : hud.gameMode === 'free_play'
-                  ? 'PÁTIO DE TIJOLOS · MODO LIVRE'
-                  : 'LABIRINTO · MODO TEMPO'
+                : hud.gameMode === 'gallery_range'
+                  ? 'ESTANDE DE TIRO · GALERIA DE TIRO'
+                  : hud.gameMode === 'free_play'
+                    ? 'PÁTIO DE TIJOLOS · MODO LIVRE'
+                    : 'LABIRINTO · MODO TEMPO'
           }
         />
       )}
@@ -1412,9 +1416,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 ? 'OCULTO'
                 : hud.gameMode === 'can_range'
                   ? 'ESTANDE DE TIRO · SNIPER'
-                  : hud.gameMode === 'free_play'
-                    ? 'PÁTIO DE TIJOLOS · LIVRE'
-                    : 'LABIRINTO · MODO TEMPO'
+                  : hud.gameMode === 'gallery_range'
+                    ? 'GALERIA DE TIRO · 30M'
+                    : hud.gameMode === 'free_play'
+                      ? 'PÁTIO DE TIJOLOS · LIVRE'
+                      : 'LABIRINTO · MODO TEMPO'
             }
           />
         </div>

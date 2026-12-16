@@ -34,7 +34,12 @@ export type WorkshopItemId =
   | 'item_brown_capy'
   | 'item_pobrickers';
 
-export type GameMode = 'time_attack' | 'free_play' | 'can_range' | 'robot_invasion';
+export type GameMode =
+  | 'time_attack'
+  | 'free_play'
+  | 'can_range'
+  | 'gallery_range'
+  | 'robot_invasion';
 
 export type MultiplayerMode = 'coop' | 'arena';
 

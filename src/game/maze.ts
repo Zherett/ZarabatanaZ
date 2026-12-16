@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAN_RANGE_RADAR_GRID } from './canRange';
+import { GALLERY_RANGE_RADAR_GRID } from './galleryRange';
 import { ProceduralTextures } from './textures';
 import { GameMode, MouthpieceLevel, ScissorsLevel, WeaponLevel } from './types';
 
@@ -182,6 +183,7 @@ export const FREE_MAZE_GRID: number[][] = [
 
 export function getGridForMode(mode: GameMode): number[][] {
   if (mode === 'can_range') return CAN_RANGE_RADAR_GRID;
+  if (mode === 'gallery_range') return GALLERY_RANGE_RADAR_GRID;
   return mode === 'free_play' || mode === 'robot_invasion' ? FREE_MAZE_GRID : MAZE_GRID;
 }
 
