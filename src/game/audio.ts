@@ -592,7 +592,7 @@ export class SoundEngine {
       // Pleasant soft digital paper-seal chime (zero wet/saliva texture!)
       const ctx = this.ensureReady();
       if (!ctx) return;
-      const start = ctx.currentTime + (fast ? 0 : 0.22);
+      const start = ctx.currentTime;
       const notes = [660, 880];
       notes.forEach((freq, i) => {
         const t0 = start + i * 0.055;
@@ -611,8 +611,8 @@ export class SoundEngine {
       });
       return;
     }
-    // Use the crisp short audio (lick_fast.mp3) in both modes; without buff, delay start by ~0.28s
-    if (this.playSample('lick_fast', 0.86, fast ? 1.0 : 0.96, fast ? 0 : 0.28)) {
+    // Use the crisp short audio (lick_fast.mp3) in both modes without artificial delay so it syncs with the swipe
+    if (this.playSample('lick_fast', 0.86, fast ? 1.0 : 0.96, 0)) {
       return;
     }
     const ctx = this.ensureReady();

@@ -1288,25 +1288,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       )}
 
-      {/* CONTEXTUAL PROMPTS + GREEN STAMINA BAR (Bottom-Center — playing only) */}
+      {/* GREEN STAMINA & HEALTH BARS (Bottom-Center — playing only) */}
       {!isCrafting && (
         <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
-          {hud.nearbyPrompt && (
-            <div
-              className={`px-4 py-2 bg-[rgba(8,12,16,0.88)] border text-sm font-medium ${
-                hud.nearbyPromptTone === 'better'
-                  ? 'border-emerald-400/75 text-emerald-200'
-                  : hud.nearbyPromptTone === 'worse'
-                    ? 'border-red-400/75 text-red-200'
-                    : hud.nearbyPromptTone === 'crate'
-                      ? 'border-amber-400/80 text-amber-200'
-                      : 'border-cyan-300/45 text-cyan-100'
-              }`}
-            >
-              {hud.nearbyPrompt}
-            </div>
-          )}
-
           {/* PLAYER HEALTH BAR (100/100) — Shown ONLY in modes with Health mechanic! */}
           {hud.hasHealthMechanic && (
             <div className="w-[238px] px-2.5 py-1.5 bg-[rgba(18,8,10,0.78)] border border-red-400/55 shadow-[0_0_12px_rgba(239,68,68,0.22)]">

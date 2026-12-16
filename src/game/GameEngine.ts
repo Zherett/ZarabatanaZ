@@ -109,6 +109,7 @@ import {
   ScissorsLevel,
   TARGET_SIZE_SPECS,
   TargetSize,
+  TIER_AURA_SPECS,
   WEAPON_SPECS,
   WeaponLevel,
   WeaponPosture,
@@ -741,6 +742,20 @@ export class GameEngine {
   private inspectTimer = 0;
   private inspectDuration = 1.6;
   private inspectTapSoundPlayed = false;
+  private inspectStages: Array<{ kind: 'weapon' | 'holder' | 'mouthpiece'; duration: number }> = [];
+  private inspectStageIndex = 0;
+  private inspectStageTimer = 0;
+  private inspectHideAmmoHolder = false;
+  private inspectHideMouthpiece = false;
+  private inspectPropMesh: THREE.Group | null = null;
+  private inspectStageDetached = false;
+  private inspectStageReattached = false;
+  private inspectStageSoundPlayed = false;
+  private inspectHoloGroup: THREE.Group | null = null;
+  private inspectHoloMat: THREE.MeshBasicMaterial | null = null;
+  private inspectHoloCanvas: HTMLCanvasElement | null = null;
+  private inspectHoloTex: THREE.CanvasTexture | null = null;
+  private lastInspectHoloKey = '';
   private bagLevel: BagLevel = 0;
   private scissorsLevel: ScissorsLevel = 0;
   private reserveDarts = 0; // Personal bag loose darts (separate from chambered & weapon-holder ammo!)
@@ -1320,9 +1335,9 @@ export class GameEngine {
     const active = this.getActiveWeapon();
     const model = createWeaponModel(
       active.level,
-      this.attachAnimHideAmmoHolder ? 'none' : active.ammoHolder,
+      this.attachAnimHideAmmoHolder || this.inspectHideAmmoHolder ? 'none' : active.ammoHolder,
       this.weaponMats,
-      this.attachAnimHideMouthpiece ? 0 : active.mouthpieceLevel,
+      this.attachAnimHideMouthpiece || this.inspectHideMouthpiece ? 0 : active.mouthpieceLevel,
       active.holderDarts,
     );
     model.traverse((o) => {
@@ -1487,8 +1502,7 @@ export class GameEngine {
     this.activeSlot = 2;
     this.karambitSlashTimer = 0;
     this.karambitDrawSpinTimer = 0;
-    this.inspectTimer = 0;
-    this.inspectTapSoundPlayed = false;
+    this.clearInspectAnimation(false);
     this.clearAttachAnimation(false);
     this.bagLevel = 0;
     this.scissorsLevel = 0;
@@ -3026,23 +3040,52 @@ export class GameEngine {
     if (this.isSliding) return;
     if (this.activeSlot !== 1 && (this.rightMouseDown || this.aimToggle || this.gpAimHeld)) return;
 
+    this.clearInspectAnimation(true);
+    this.clearAttachAnimation(false);
     this.posture = 'inspecting';
     this.inspectTimer = 0;
     this.inspectTapSoundPlayed = false;
-    this.clearAttachAnimation(false);
+    this.inspectStageIndex = 0;
+    this.inspectStageTimer = 0;
+    this.inspectStageDetached = false;
+    this.inspectStageReattached = false;
+    this.inspectStageSoundPlayed = false;
 
     if (this.activeSlot === 1) {
+      this.inspectStages = [];
       this.inspectDuration = 1.55;
       this.sound.playKarambitSpin();
     } else {
       const active = this.getActiveWeapon();
-      if (active.level <= 2) {
-        this.inspectDuration = 1.4;
-      } else if (active.level <= 5) {
-        this.inspectDuration = active.ammoHolder !== 'none' ? 2.55 : 2.25;
+      const hasHolder = active.ammoHolder !== 'none';
+      const hasMouthpiece = active.mouthpieceLevel > 0;
+
+      if (!hasHolder && !hasMouthpiece) {
+        // Sem acessórios: mantém exatamente a animação de inspeção atual
+        this.inspectStages = [];
+        if (active.level <= 2) {
+          this.inspectDuration = 1.4;
+        } else if (active.level <= 5) {
+          this.inspectDuration = 2.25;
+        } else {
+          // Level 6 Sniper: full side pan along the 70cm tube & scope
+          this.inspectDuration = 2.6;
+        }
       } else {
-        // Level 6 Sniper: full side pan along the 70cm tube & scope
-        this.inspectDuration = 2.6;
+        // Com 1 ou ambos acessórios: breve olhada na arma -> tambor/porta-dardos -> bocal
+        const stages: Array<{ kind: 'weapon' | 'holder' | 'mouthpiece'; duration: number }> = [
+          { kind: 'weapon', duration: active.level === 6 ? 1.55 : 1.25 },
+        ];
+        if (hasHolder) {
+          // 0.35s remover + 2.30s girar/olhar + 0.42s reencaixar
+          stages.push({ kind: 'holder', duration: 3.07 });
+        }
+        if (hasMouthpiece) {
+          // 0.46s desenroscar + 2.30s girar/olhar + 0.50s enroscar de volta
+          stages.push({ kind: 'mouthpiece', duration: 3.26 });
+        }
+        this.inspectStages = stages;
+        this.inspectDuration = stages.reduce((acc, s) => acc + s.duration, 0);
       }
       this.sound.playAimShift();
     }
@@ -6762,10 +6805,22 @@ export class GameEngine {
     } else if (this.posture === 'inspecting') {
       this.reloadDartMesh.visible = false;
       this.inspectTimer += dt;
-      if (this.inspectTimer >= this.inspectDuration) {
-        this.posture = 'idle';
-        this.inspectTimer = 0;
-        this.hands.resetToRestPose();
+      if (this.inspectStages.length > 0) {
+        this.inspectStageTimer += dt;
+        while (
+          this.inspectStageIndex < this.inspectStages.length &&
+          this.inspectStageTimer >= this.inspectStages[this.inspectStageIndex].duration
+        ) {
+          this.inspectStageTimer -= this.inspectStages[this.inspectStageIndex].duration;
+          this.finishCurrentInspectStage();
+          this.inspectStageIndex += 1;
+        }
+      }
+      if (
+        this.inspectTimer >= this.inspectDuration ||
+        (this.inspectStages.length > 0 && this.inspectStageIndex >= this.inspectStages.length)
+      ) {
+        this.clearInspectAnimation(true);
       } else {
         this.hands.resetToRestPose();
       }
@@ -6905,65 +6960,359 @@ export class GameEngine {
       ry = THREE.MathUtils.lerp(ry, 0.18, ease);
       rz = THREE.MathUtils.lerp(rz, -0.22, ease);
     } else if (this.posture === 'inspecting') {
-      const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
-      const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
-      const ease = inOut * inOut * (3 - 2 * inOut);
+      if (this.inspectStages.length === 0) {
+        // Sem acessórios: mantém exatamente a animação de inspeção original
+        const p = Math.min(1, this.inspectTimer / Math.max(0.1, this.inspectDuration));
+        const inOut = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
+        const ease = inOut * inOut * (3 - 2 * inOut);
 
-      if (active.level <= 2) {
-        // Basic PVC blowgun (Lv.1-2): brief casual tilt & look over the pipe
-        px = THREE.MathUtils.lerp(px, 0.08, ease);
-        py = THREE.MathUtils.lerp(py, -0.155, ease);
-        pz = THREE.MathUtils.lerp(pz, -0.22, ease);
-        rx = THREE.MathUtils.lerp(rx, 0.14, ease);
-        ry = THREE.MathUtils.lerp(ry, 0.72 + Math.sin(p * Math.PI) * 0.18, ease);
-        rz = THREE.MathUtils.lerp(rz, -0.26, ease);
-      } else if (active.level <= 5 || active.level === 7) {
-        // Advanced, Double-Barrel & 5-Barrel Cluster (Lv.3-5, Lv.7): inspect BOTH left & right sides + light double-tap on ammo holder!
-        const sideWave = Math.sin(p * Math.PI * 2); // +1 first half (left side), -1 second half (right side)
-        px = THREE.MathUtils.lerp(px, 0.04 + sideWave * 0.055, ease);
-        py = THREE.MathUtils.lerp(py, -0.14, ease);
-        pz = THREE.MathUtils.lerp(pz, -0.26, ease);
-        rx = THREE.MathUtils.lerp(rx, 0.12 + Math.abs(sideWave) * 0.08, ease);
-        ry = THREE.MathUtils.lerp(ry, 0.25 + sideWave * 0.78, ease);
-        rz = THREE.MathUtils.lerp(rz, -sideWave * 0.34, ease);
-
-        // If equipped with Porta-Dardos (+3) or Tambor (+6), give it a tactile double-tap check!
-        if (active.ammoHolder !== 'none' && p >= 0.34 && p <= 0.66) {
-          const tapU = (p - 0.34) / 0.32;
-          if (!this.inspectTapSoundPlayed && tapU >= 0.28) {
-            this.inspectTapSoundPlayed = true;
-            this.sound.playHolderTap();
-          }
-          const reach = tapU < 0.22 ? tapU / 0.22 : tapU > 0.78 ? (1 - tapU) / 0.22 : 1;
-          // Double tap oscillation tapping the left-side ammo holder twice!
-          const tapBump = Math.abs(Math.sin(tapU * Math.PI * 2)) * 0.022;
-          const isDrum = active.ammoHolder === 'drum';
-          _reloadHandPos.set(
-            (spec.isDoubleBarrel ? -0.055 : -0.042) - (isDrum ? 0.014 : 0.0) - tapBump,
-            isDrum ? -0.008 : 0.012,
-            -0.235,
-          );
-          _reloadHandRot.set(0.18, 0.45, -0.52);
-          this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
-          // Subtle tactile recoil pulse on the weapon from the light tap
-          px += tapBump * 0.25;
+        if (active.level <= 2) {
+          // Basic PVC blowgun (Lv.1-2): brief casual tilt & look over the pipe
+          px = THREE.MathUtils.lerp(px, 0.08, ease);
+          py = THREE.MathUtils.lerp(py, -0.155, ease);
+          pz = THREE.MathUtils.lerp(pz, -0.22, ease);
+          rx = THREE.MathUtils.lerp(rx, 0.14, ease);
+          ry = THREE.MathUtils.lerp(ry, 0.72 + Math.sin(p * Math.PI) * 0.18, ease);
+          rz = THREE.MathUtils.lerp(rz, -0.26, ease);
+        } else if (active.level <= 5 || active.level === 7) {
+          // Advanced, Double-Barrel & 5-Barrel Cluster (Lv.3-5, Lv.7): inspect BOTH left & right sides
+          const sideWave = Math.sin(p * Math.PI * 2);
+          px = THREE.MathUtils.lerp(px, 0.04 + sideWave * 0.055, ease);
+          py = THREE.MathUtils.lerp(py, -0.14, ease);
+          pz = THREE.MathUtils.lerp(pz, -0.26, ease);
+          rx = THREE.MathUtils.lerp(rx, 0.12 + Math.abs(sideWave) * 0.08, ease);
+          ry = THREE.MathUtils.lerp(ry, 0.25 + sideWave * 0.78, ease);
+          rz = THREE.MathUtils.lerp(rz, -sideWave * 0.34, ease);
+        } else {
+          // Sniper (Lv.6 — 70cm + Scope): slow appreciative pan across the ENTIRE length on one side!
+          const panU = THREE.MathUtils.clamp((p - 0.14) / 0.72, 0, 1);
+          const panSmooth = panU * panU * (3 - 2 * panU);
+          px = THREE.MathUtils.lerp(px, THREE.MathUtils.lerp(-0.14, 0.34, panSmooth), ease);
+          py = THREE.MathUtils.lerp(py, -0.145, ease);
+          pz = THREE.MathUtils.lerp(pz, -0.32, ease);
+          rx = THREE.MathUtils.lerp(rx, 0.08, ease);
+          ry = THREE.MathUtils.lerp(ry, 1.18, ease);
+          rz = THREE.MathUtils.lerp(rz, -0.12, ease);
         }
       } else {
-        // Sniper (Lv.6 — 70cm + Scope): slow appreciative pan across the ENTIRE length on one side!
-        const panU = THREE.MathUtils.clamp((p - 0.14) / 0.72, 0, 1);
-        const panSmooth = panU * panU * (3 - 2 * panU);
-        // Slide weapon laterally across view from breech/scope toward the long 70cm muzzle tip
-        px = THREE.MathUtils.lerp(px, THREE.MathUtils.lerp(-0.14, 0.34, panSmooth), ease);
-        py = THREE.MathUtils.lerp(py, -0.145, ease);
-        pz = THREE.MathUtils.lerp(pz, -0.32, ease);
-        rx = THREE.MathUtils.lerp(rx, 0.08, ease);
-        ry = THREE.MathUtils.lerp(ry, 1.18, ease);
-        rz = THREE.MathUtils.lerp(rz, -0.12, ease);
+        // Inspeção com acessórios: breve olhada na arma -> tambor/porta-dardos (mão esq + holo esq) -> bocal (mão dir + holo dir)
+        const stage = this.inspectStages[Math.min(this.inspectStageIndex, this.inspectStages.length - 1)];
+        const st = Math.max(0, this.inspectStageTimer);
+        const overallIn = Math.min(1, this.inspectTimer / 0.22);
+        const overallOut = Math.min(1, Math.max(0, this.inspectDuration - this.inspectTimer) / 0.24);
+        const overallRaw = Math.min(overallIn, overallOut);
+        const overallEase = overallRaw * overallRaw * (3 - 2 * overallRaw);
+
+        if (stage.kind === 'weapon') {
+          if (this.inspectHoloGroup) this.inspectHoloGroup.visible = false;
+          const u = Math.min(1, st / Math.max(0.1, stage.duration));
+          if (active.level === 6) {
+            const panSmooth = u * u * (3 - 2 * u);
+            px = THREE.MathUtils.lerp(px, THREE.MathUtils.lerp(-0.08, 0.22, panSmooth), overallEase);
+            py = THREE.MathUtils.lerp(py, -0.145, overallEase);
+            pz = THREE.MathUtils.lerp(pz, -0.30, overallEase);
+            rx = THREE.MathUtils.lerp(rx, 0.09, overallEase);
+            ry = THREE.MathUtils.lerp(ry, 0.96, overallEase);
+            rz = THREE.MathUtils.lerp(rz, -0.14, overallEase);
+          } else {
+            const glance = Math.sin(u * Math.PI);
+            px = THREE.MathUtils.lerp(px, 0.06 + glance * 0.03, overallEase);
+            py = THREE.MathUtils.lerp(py, -0.145, overallEase);
+            pz = THREE.MathUtils.lerp(pz, -0.24, overallEase);
+            rx = THREE.MathUtils.lerp(rx, 0.14 + glance * 0.05, overallEase);
+            ry = THREE.MathUtils.lerp(ry, 0.56 + glance * 0.24, overallEase);
+            rz = THREE.MathUtils.lerp(rz, -0.22 - glance * 0.06, overallEase);
+          }
+        } else if (stage.kind === 'holder') {
+          // Desloca a arma suavemente para a direita para dar destaque à mão esquerda + holograma esquerdo
+          const stageIn = Math.min(1, st / 0.22);
+          const stageInEase = stageIn * stageIn * (3 - 2 * stageIn);
+          const poseBlend = overallEase * (0.45 + 0.55 * stageInEase);
+          px = THREE.MathUtils.lerp(px, 0.135, poseBlend);
+          py = THREE.MathUtils.lerp(py, -0.175, poseBlend);
+          pz = THREE.MathUtils.lerp(pz, -0.26, poseBlend);
+          rx = THREE.MathUtils.lerp(rx, 0.10, poseBlend);
+          ry = THREE.MathUtils.lerp(ry, 0.44, poseBlend);
+          rz = THREE.MathUtils.lerp(rz, -0.18, poseBlend);
+
+          const detachEnd = 0.35;
+          const inspectEnd = detachEnd + 2.3; // 2,3 segundos exatos inspecionando o tambor/porta-dardos
+          const mountX = spec.isDoubleBarrel ? -0.058 : -0.048;
+          const mountY = -0.008;
+          const mountZ = -0.19;
+          const holdX = -0.185;
+          const holdY = -0.02;
+          const holdZ = -0.175;
+
+          if (st < detachEnd) {
+            const u = st / detachEnd;
+            if (!this.inspectStageDetached && u >= 0.34) {
+              this.inspectStageDetached = true;
+              this.inspectHideAmmoHolder = true;
+              this.rebuildEquippedWeaponMesh();
+              this.sound.playAimShift();
+              const prop =
+                active.ammoHolder === 'drum'
+                  ? createDrumHolderMesh(this.weaponMats, active.holderDarts)
+                  : createQuiverMesh(this.weaponMats, active.holderDarts);
+              prop.scale.setScalar(1.22);
+              prop.traverse((o) => {
+                if (o instanceof THREE.Mesh) o.castShadow = false;
+              });
+              this.inspectPropMesh = prop;
+              this.weaponPivot.add(prop);
+            }
+            const pullU = THREE.MathUtils.clamp((u - 0.34) / 0.66, 0, 1);
+            const pullEase = pullU * pullU * (3 - 2 * pullU);
+            const lx = THREE.MathUtils.lerp(mountX, holdX, pullEase);
+            const ly = THREE.MathUtils.lerp(mountY, holdY, pullEase);
+            const lz = THREE.MathUtils.lerp(mountZ, holdZ, pullEase);
+            if (this.inspectPropMesh) {
+              this.inspectPropMesh.visible = true;
+              this.inspectPropMesh.position.set(lx, ly, lz);
+              this.inspectPropMesh.rotation.set(0.18 * pullEase, -0.35 * pullEase, 0.14 * pullEase);
+            }
+            const reach = Math.min(1, u / 0.34);
+            _reloadHandPos.set(lx - 0.018, ly - 0.02, lz + 0.024);
+            _reloadHandRot.set(0.24, 0.42, 0.62);
+            this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
+            if (this.inspectHoloGroup) this.inspectHoloGroup.visible = false;
+          } else if (st < inspectEnd) {
+            const u = (st - detachEnd) / 2.3;
+            // Gira lentamente para um lado e para o outro durante 2,3 segundos
+            const turn = Math.sin(u * Math.PI * 2);
+            const bob = Math.sin(u * Math.PI * 2) * 0.005;
+            const lx = holdX;
+            const ly = holdY + bob;
+            const lz = holdZ;
+            if (this.inspectPropMesh) {
+              this.inspectPropMesh.visible = true;
+              this.inspectPropMesh.position.set(lx, ly, lz);
+              this.inspectPropMesh.rotation.set(
+                0.18 + Math.sin(u * Math.PI) * 0.12,
+                -0.35 + turn * 0.72,
+                0.14 + turn * 0.14,
+              );
+            }
+            _reloadHandPos.set(lx - 0.018, ly - 0.02, lz + 0.024);
+            _reloadHandRot.set(
+              0.24 + Math.sin(u * Math.PI) * 0.06,
+              0.42 + turn * 0.24,
+              0.62 + turn * 0.16,
+            );
+            this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
+
+            const holoFadeIn = Math.min(1, (st - detachEnd) / 0.22);
+            const holoFadeOut = Math.min(1, (inspectEnd - st) / 0.22);
+            const holoAlpha = Math.min(holoFadeIn, holoFadeOut);
+            this.updateInspectHologram('left', active.ammoHolder, 0, holoAlpha);
+          } else {
+            if (this.inspectHoloGroup) this.inspectHoloGroup.visible = false;
+            const u = Math.min(1, (st - inspectEnd) / Math.max(0.05, stage.duration - inspectEnd));
+            if (u < 0.62) {
+              const retU = u / 0.62;
+              const accel = retU * retU * (3 - 2 * retU);
+              const lx = THREE.MathUtils.lerp(holdX, mountX, accel);
+              const ly = THREE.MathUtils.lerp(holdY, mountY, accel);
+              const lz = THREE.MathUtils.lerp(holdZ, mountZ, accel);
+              if (this.inspectPropMesh) {
+                this.inspectPropMesh.visible = true;
+                this.inspectPropMesh.position.set(lx, ly, lz);
+                this.inspectPropMesh.rotation.set(
+                  THREE.MathUtils.lerp(0.18, 0, accel),
+                  THREE.MathUtils.lerp(-0.35, 0, accel),
+                  THREE.MathUtils.lerp(0.14, 0, accel),
+                );
+              }
+              _reloadHandPos.set(lx - 0.016, ly - 0.018, lz + 0.022);
+              _reloadHandRot.set(0.22, 0.36, 0.62);
+              this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
+            } else {
+              if (!this.inspectStageReattached) {
+                this.inspectStageReattached = true;
+                if (this.inspectPropMesh) {
+                  this.weaponPivot.remove(this.inspectPropMesh);
+                  this.inspectPropMesh = null;
+                }
+                this.inspectHideAmmoHolder = false;
+                this.rebuildEquippedWeaponMesh();
+                this.sound.playAttachmentSnap();
+                this.recoilKick = Math.min(1, this.recoilKick + 0.14);
+              }
+              const backU = (u - 0.62) / 0.38;
+              const easeBack = 1 - backU * backU * (3 - 2 * backU);
+              _reloadHandPos.set(mountX - 0.016, mountY - 0.015, mountZ + 0.02);
+              _reloadHandRot.set(0.18, 0.28, 0.55);
+              this.hands.applyLeftHandTarget(easeBack, _reloadHandPos, _reloadHandRot);
+            }
+          }
+        } else if (stage.kind === 'mouthpiece') {
+          // Desloca a arma suavemente para a esquerda para dar destaque à mão direita + holograma direito
+          const stageIn = Math.min(1, st / 0.22);
+          const stageInEase = stageIn * stageIn * (3 - 2 * stageIn);
+          const poseBlend = overallEase * (0.45 + 0.55 * stageInEase);
+          px = THREE.MathUtils.lerp(px, -0.025, poseBlend);
+          py = THREE.MathUtils.lerp(py, -0.155, poseBlend);
+          pz = THREE.MathUtils.lerp(pz, -0.32, poseBlend);
+          rx = THREE.MathUtils.lerp(rx, 0.14, poseBlend);
+          ry = THREE.MathUtils.lerp(ry, 0.56, poseBlend);
+          rz = THREE.MathUtils.lerp(rz, -0.16, poseBlend);
+
+          const unscrewEnd = 0.46;
+          const inspectEnd = unscrewEnd + 2.3; // 2,3 segundos exatos inspecionando o bocal
+          const seatX = 0.0;
+          const seatY = 0.0;
+          const seatZ = 0.018;
+          const holdX = 0.155;
+          const holdY = -0.015;
+          const holdZ = -0.055;
+
+          if (st < unscrewEnd) {
+            const u = st / unscrewEnd;
+            if (!this.inspectStageSoundPlayed && u >= 0.18) {
+              this.inspectStageSoundPlayed = true;
+              this.sound.playMouthpieceScrew();
+            }
+            if (!this.inspectStageDetached && u >= 0.54) {
+              this.inspectStageDetached = true;
+              this.inspectHideMouthpiece = true;
+              this.rebuildEquippedWeaponMesh();
+              const prop = createMouthpieceMesh(
+                active.mouthpieceLevel === 0 ? 1 : active.mouthpieceLevel,
+                spec.isDoubleBarrel,
+                this.weaponMats,
+              );
+              prop.scale.setScalar(1.18);
+              prop.traverse((o) => {
+                if (o instanceof THREE.Mesh) o.castShadow = false;
+              });
+              this.inspectPropMesh = prop;
+              this.weaponPivot.add(prop);
+            }
+
+            if (u < 0.54) {
+              const twistU = THREE.MathUtils.clamp((u - 0.14) / 0.4, 0, 1);
+              const reach = Math.min(1, u / 0.18);
+              const twistRoll = Math.sin(twistU * Math.PI * 3) * 0.28;
+              _reloadHandPos.set(seatX + 0.025, seatY - 0.014, seatZ + 0.024 + twistU * 0.012);
+              _reloadHandRot.set(0.28, -0.45, 0.35 + twistRoll);
+              this.hands.applyReloadPose(0, reach, _reloadHandPos, _reloadHandRot);
+            } else {
+              const pullU = (u - 0.54) / 0.46;
+              const pullEase = pullU * pullU * (3 - 2 * pullU);
+              const mx = THREE.MathUtils.lerp(seatX, holdX, pullEase);
+              const my = THREE.MathUtils.lerp(seatY, holdY, pullEase);
+              const mz = THREE.MathUtils.lerp(seatZ + 0.015, holdZ, pullEase);
+              if (this.inspectPropMesh) {
+                this.inspectPropMesh.visible = true;
+                this.inspectPropMesh.position.set(mx, my, mz);
+                this.inspectPropMesh.rotation.set(0.22 * pullEase, 0.45 * pullEase, -0.12 * pullEase);
+              }
+              _reloadHandPos.set(mx + 0.022, my - 0.016, mz + 0.024);
+              _reloadHandRot.set(0.26, -0.45, 0.34);
+              this.hands.applyReloadPose(0, 1, _reloadHandPos, _reloadHandRot);
+            }
+            if (this.inspectHoloGroup) this.inspectHoloGroup.visible = false;
+          } else if (st < inspectEnd) {
+            const u = (st - unscrewEnd) / 2.3;
+            // Gira lentamente para um lado e para o outro durante 2,3 segundos
+            const turn = Math.sin(u * Math.PI * 2);
+            const bob = Math.sin(u * Math.PI * 2) * 0.005;
+            const mx = holdX;
+            const my = holdY + bob;
+            const mz = holdZ;
+            if (this.inspectPropMesh) {
+              this.inspectPropMesh.visible = true;
+              this.inspectPropMesh.position.set(mx, my, mz);
+              this.inspectPropMesh.rotation.set(
+                0.22 + Math.sin(u * Math.PI) * 0.12,
+                0.45 + turn * 0.72,
+                -0.12 - turn * 0.16,
+              );
+            }
+            _reloadHandPos.set(mx + 0.022, my - 0.016, mz + 0.024);
+            _reloadHandRot.set(
+              0.26 + Math.sin(u * Math.PI) * 0.06,
+              -0.45 + turn * 0.24,
+              0.34 - turn * 0.16,
+            );
+            this.hands.applyReloadPose(0, 1, _reloadHandPos, _reloadHandRot);
+
+            const holoFadeIn = Math.min(1, (st - unscrewEnd) / 0.22);
+            const holoFadeOut = Math.min(1, (inspectEnd - st) / 0.22);
+            const holoAlpha = Math.min(holoFadeIn, holoFadeOut);
+            this.updateInspectHologram('right', 'none', active.mouthpieceLevel, holoAlpha);
+          } else {
+            if (this.inspectHoloGroup) this.inspectHoloGroup.visible = false;
+            const u = Math.min(1, (st - inspectEnd) / Math.max(0.05, stage.duration - inspectEnd));
+            if (u < 0.38) {
+              const appU = u / 0.38;
+              const ease = appU * appU * (3 - 2 * appU);
+              const mx = THREE.MathUtils.lerp(holdX, seatX, ease);
+              const my = THREE.MathUtils.lerp(holdY, seatY, ease);
+              const mz = THREE.MathUtils.lerp(holdZ, seatZ + 0.012, ease);
+              if (this.inspectPropMesh) {
+                this.inspectPropMesh.visible = true;
+                this.inspectPropMesh.position.set(mx, my, mz);
+                this.inspectPropMesh.rotation.set(
+                  THREE.MathUtils.lerp(0.22, 0, ease),
+                  THREE.MathUtils.lerp(0.45, 0, ease),
+                  THREE.MathUtils.lerp(-0.12, 0, ease),
+                );
+              }
+              _reloadHandPos.set(mx + 0.024, my - 0.015, mz + 0.024);
+              _reloadHandRot.set(0.28, -0.45, 0.35);
+              this.hands.applyReloadPose(0, 1, _reloadHandPos, _reloadHandRot);
+            } else if (u < 0.78) {
+              if (this.inspectStageSoundPlayed) {
+                this.inspectStageSoundPlayed = false;
+                this.sound.playMouthpieceScrew();
+              }
+              const screwU = (u - 0.38) / 0.4;
+              const mz = THREE.MathUtils.lerp(seatZ + 0.012, seatZ - 0.002, screwU);
+              if (this.inspectPropMesh) {
+                this.inspectPropMesh.visible = true;
+                this.inspectPropMesh.position.set(seatX, seatY, mz);
+                this.inspectPropMesh.rotation.set(0, 0, screwU * Math.PI * 2.2);
+              }
+              const twistRoll = Math.sin(screwU * Math.PI * 3) * 0.28;
+              _reloadHandPos.set(seatX + 0.025, seatY - 0.014, mz + 0.024);
+              _reloadHandRot.set(0.28, -0.45, 0.35 + twistRoll);
+              this.hands.applyReloadPose(0, 1, _reloadHandPos, _reloadHandRot);
+            } else {
+              if (!this.inspectStageReattached) {
+                this.inspectStageReattached = true;
+                if (this.inspectPropMesh) {
+                  this.weaponPivot.remove(this.inspectPropMesh);
+                  this.inspectPropMesh = null;
+                }
+                this.inspectHideMouthpiece = false;
+                this.rebuildEquippedWeaponMesh();
+                this.recoilKick = Math.min(1, this.recoilKick + 0.1);
+              }
+              const retU = (u - 0.78) / 0.22;
+              const easeRet = 1 - retU * retU * (3 - 2 * retU);
+              _reloadHandPos.set(0.024, -0.012, 0.035);
+              _reloadHandRot.set(0.26, -0.48, 0.35);
+              this.hands.applyReloadPose(0, easeRet, _reloadHandPos, _reloadHandRot);
+            }
+          }
+        }
       }
     }
 
     if (this.posture !== 'attaching' && (this.attachAnimPropMesh || this.attachAnimOldPropMesh)) {
       this.clearAttachAnimation(true);
+    }
+
+    if (
+      this.posture !== 'inspecting' &&
+      (this.inspectPropMesh ||
+        this.inspectHideAmmoHolder ||
+        this.inspectHideMouthpiece ||
+        (this.inspectHoloGroup && this.inspectHoloGroup.visible))
+    ) {
+      this.clearInspectAnimation(true);
     }
 
     if (this.currentWeaponGroup) {
@@ -10777,6 +11126,277 @@ export class GameEngine {
     this.attachAnimSoundPlayed = false;
     this.attachAnimHadOldMouthpiece = false;
     this.attachAnimOldRemoved = false;
+  }
+
+  private finishCurrentInspectStage() {
+    if (this.inspectPropMesh) {
+      this.weaponPivot.remove(this.inspectPropMesh);
+      this.inspectPropMesh = null;
+    }
+    const needRebuild = this.inspectHideAmmoHolder || this.inspectHideMouthpiece;
+    this.inspectHideAmmoHolder = false;
+    this.inspectHideMouthpiece = false;
+    if (needRebuild) {
+      this.rebuildEquippedWeaponMesh();
+    }
+    if (this.inspectHoloGroup) {
+      this.inspectHoloGroup.visible = false;
+    }
+    this.inspectStageDetached = false;
+    this.inspectStageReattached = false;
+    this.inspectStageSoundPlayed = false;
+  }
+
+  private clearInspectAnimation(ensureWeaponRebuilt: boolean) {
+    if (this.inspectPropMesh) {
+      this.weaponPivot.remove(this.inspectPropMesh);
+      this.inspectPropMesh = null;
+    }
+    const hadHidden = this.inspectHideAmmoHolder || this.inspectHideMouthpiece;
+    this.inspectHideAmmoHolder = false;
+    this.inspectHideMouthpiece = false;
+    if (ensureWeaponRebuilt && hadHidden) {
+      this.rebuildEquippedWeaponMesh();
+    }
+    if (this.inspectHoloGroup) {
+      this.inspectHoloGroup.visible = false;
+    }
+    if (this.posture === 'inspecting') {
+      this.posture = 'idle';
+      this.hands.resetToRestPose();
+    }
+    this.inspectTimer = 0;
+    this.inspectTapSoundPlayed = false;
+    this.inspectStages = [];
+    this.inspectStageIndex = 0;
+    this.inspectStageTimer = 0;
+    this.inspectStageDetached = false;
+    this.inspectStageReattached = false;
+    this.inspectStageSoundPlayed = false;
+  }
+
+  /** Renders & positions the diegetic 3D attachment hologram on the left (holder) or right (mouthpiece) during inspect */
+  private updateInspectHologram(
+    side: 'left' | 'right',
+    holderKind: AmmoHolderKind,
+    mouthpieceLevel: MouthpieceLevel,
+    alpha: number,
+  ) {
+    if (!this.inspectHoloGroup) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 420;
+      canvas.height = 260;
+      this.inspectHoloCanvas = canvas;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.inspectHoloTex = tex;
+
+      const grp = new THREE.Group();
+      const geo = new THREE.PlaneGeometry(0.24, 0.148);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+      });
+      this.inspectHoloMat = mat;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = 25;
+      grp.add(mesh);
+      grp.visible = false;
+      this.camera.add(grp);
+      this.inspectHoloGroup = grp;
+    }
+
+    const cacheKey = side === 'left' ? `holder:${holderKind}` : `mouthpiece:${mouthpieceLevel}`;
+    if (this.lastInspectHoloKey !== cacheKey && this.inspectHoloCanvas && this.inspectHoloTex) {
+      this.lastInspectHoloKey = cacheKey;
+      const ctx = this.inspectHoloCanvas.getContext('2d')!;
+      const w = 420;
+      const h = 260;
+      ctx.clearRect(0, 0, w, h);
+
+      let accentHex = '#38bdf8';
+      let title = '';
+      let badge = '';
+      let stat1 = '';
+      let stat2 = '';
+
+      if (side === 'left') {
+        const hSpec = AMMO_HOLDER_SPECS[holderKind];
+        accentHex = holderKind === 'drum' ? '#f59e0b' : '#10b981';
+        title = hSpec.shortName;
+        badge = holderKind === 'drum' ? 'TAMBOR +6' : 'SUPORTE +3';
+        stat1 = `+${hSpec.capacity} DARDOS NA ARMA`;
+        stat2 =
+          holderKind === 'drum' ? 'RECARGA +5%  ·  MIRA -25%' : 'RECARGA +20%  ·  MIRA 100%';
+      } else {
+        const lvl = (mouthpieceLevel === 0 ? 1 : mouthpieceLevel) as 1 | 2 | 3;
+        const mSpec = MOUTHPIECE_SPECS[lvl];
+        accentHex = `#${TIER_AURA_SPECS[lvl].hex.toString(16).padStart(6, '0')}`;
+        title = mSpec.shortName;
+        badge = `NÍVEL ${lvl}`;
+        const spdPct = Math.round((mSpec.speedMult - 1) * 100);
+        const gravPct = Math.round((1 - mSpec.gravityMult) * 100);
+        stat1 = `+${spdPct}% FORÇA DE SOPRO`;
+        stat2 = `-${gravPct}% QUEDA DO DARDO`;
+      }
+
+      // Parse RGB for alpha fills
+      const r = parseInt(accentHex.slice(1, 3), 16);
+      const g = parseInt(accentHex.slice(3, 5), 16);
+      const b = parseInt(accentHex.slice(5, 7), 16);
+
+      // Dark translucent holographic panel with radial glow
+      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 18, w * 0.5, h * 0.5, w * 0.62);
+      bgGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.24)`);
+      bgGrad.addColorStop(1, 'rgba(6, 12, 20, 0.80)');
+      ctx.fillStyle = bgGrad;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, w - 20, h - 20, 16);
+      ctx.fill();
+
+      // Subtle holographic scanlines
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.06)`;
+      for (let y = 18; y < h - 18; y += 6) {
+        ctx.fillRect(14, y, w - 28, 2);
+      }
+
+      // Outer border
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.78)`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, w - 20, h - 20, 16);
+      ctx.stroke();
+
+      // Glowing corner brackets
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 4;
+      const br = 22;
+      const corners: Array<[number, number, number, number]> = [
+        [16, 16, 1, 1],
+        [w - 16, 16, -1, 1],
+        [16, h - 16, 1, -1],
+        [w - 16, h - 16, -1, -1],
+      ];
+      for (const [cx, cy, dx, dy] of corners) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + dy * br);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx + dx * br, cy);
+        ctx.stroke();
+      }
+
+      // Schematic vector icon in upper-center
+      ctx.save();
+      ctx.strokeStyle = accentHex;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.18)`;
+      ctx.lineWidth = 3;
+      const icx = w * 0.5;
+      const icy = 94;
+      if (side === 'left') {
+        if (holderKind === 'drum') {
+          // 6-tube revolver drum schematic
+          ctx.beginPath();
+          ctx.arc(icx, icy, 34, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 - Math.PI / 2;
+            ctx.beginPath();
+            ctx.arc(icx + Math.cos(ang) * 19, icy + Math.sin(ang) * 19, 7.5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(icx, icy, 6, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // 3-tube side quiver schematic
+          for (let i = -1; i <= 1; i++) {
+            const bx = icx + i * 24;
+            ctx.beginPath();
+            ctx.roundRect(bx - 8, icy - 28, 16, 56, 5);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.moveTo(icx - 36, icy - 8);
+          ctx.lineTo(icx + 36, icy - 8);
+          ctx.moveTo(icx - 36, icy + 8);
+          ctx.lineTo(icx + 36, icy + 8);
+          ctx.stroke();
+        }
+      } else {
+        // Tapered ergonomic mouthpiece schematic
+        ctx.beginPath();
+        ctx.moveTo(icx - 34, icy - 26);
+        ctx.lineTo(icx + 34, icy - 18);
+        ctx.lineTo(icx + 34, icy + 18);
+        ctx.lineTo(icx - 34, icy + 26);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Inner pressure rings
+        ctx.beginPath();
+        ctx.moveTo(icx - 10, icy - 22);
+        ctx.lineTo(icx - 10, icy + 22);
+        ctx.moveTo(icx + 12, icy - 19);
+        ctx.lineTo(icx + 12, icy + 19);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Top badge
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.26)`;
+      ctx.beginPath();
+      ctx.roundRect(w * 0.5 - 66, 22, 132, 24, 6);
+      ctx.fill();
+      ctx.fillStyle = accentHex;
+      ctx.font = 'bold 14px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, w * 0.5, 34);
+
+      // Title
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText(title, w * 0.5, 162);
+
+      // Divider line
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.45)`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(56, 182);
+      ctx.lineTo(w - 56, 182);
+      ctx.stroke();
+
+      // Stats
+      ctx.fillStyle = accentHex;
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText(stat1, w * 0.5, 206);
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.font = 'bold 14px monospace';
+      ctx.fillText(stat2, w * 0.5, 230);
+
+      this.inspectHoloTex.needsUpdate = true;
+    }
+
+    const clampedAlpha = THREE.MathUtils.clamp(alpha, 0, 1);
+    const smoothAlpha = clampedAlpha * clampedAlpha * (3 - 2 * clampedAlpha);
+    const bob = Math.sin(this.elapsedSeconds * 3.0) * 0.004;
+    const isLeft = side === 'left';
+
+    this.inspectHoloGroup.visible = smoothAlpha > 0.01;
+    this.inspectHoloGroup.position.set(isLeft ? -0.265 : 0.265, 0.035 + bob, -0.52);
+    // Perspectiva horizontal voltada suavemente para o centro da visão + leve inclinação lateral
+    this.inspectHoloGroup.rotation.set(0.02, isLeft ? 0.34 : -0.34, isLeft ? 0.05 : -0.05);
+    const scaleAnim = 0.88 + smoothAlpha * 0.12;
+    this.inspectHoloGroup.scale.setScalar(scaleAnim);
+    if (this.inspectHoloMat) {
+      this.inspectHoloMat.opacity = smoothAlpha * 0.94;
+    }
   }
 
   /** Lightweight 7-spark burst right along the barrel/attachment seam in weaponPivot local space */

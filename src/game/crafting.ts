@@ -13,6 +13,11 @@ const STACK_BASE_Y = -0.095;
 const STACK_BASE_Z = 0.008;
 const MAX_VISIBLE_STACK = 28;
 
+const SCISSORS_REST_X = 0.205;
+const SCISSORS_REST_Y = 0.105;
+const SCISSORS_REST_Z = 0.01;
+const SCISSORS_REST_ROT_Z = 0.34;
+
 const STRIP_W = 0.21;
 const STRIP_H = 0.064;
 const SHEET_TOTAL_H = STRIP_H * 4;
@@ -203,8 +208,8 @@ export class CraftingBenchRig {
   }
 
   private setScissorsRestPose() {
-    this.scissorsProp.position.set(0.165, 0.015, 0.006);
-    this.scissorsProp.rotation.set(0, 0, 0.44);
+    this.scissorsProp.position.set(SCISSORS_REST_X, SCISSORS_REST_Y, SCISSORS_REST_Z);
+    this.scissorsProp.rotation.set(0, 0, SCISSORS_REST_ROT_Z);
     this.setScissorsJawOpen(0.11);
   }
 
@@ -284,10 +289,10 @@ export class CraftingBenchRig {
       const midY = -0.015;
       const baseStripY = (idx: number) => (1.5 - idx) * STRIP_H + midY;
 
-      const scissorRestX = 0.165;
-      const scissorRestY = 0.015;
-      const scissorRestZ = 0.006;
-      const scissorRestRotZ = 0.44;
+      const scissorRestX = SCISSORS_REST_X;
+      const scissorRestY = SCISSORS_REST_Y;
+      const scissorRestZ = SCISSORS_REST_Z;
+      const scissorRestRotZ = SCISSORS_REST_ROT_Z;
       const cutStartX = STRIP_W * 0.5 + 0.068;
       const cutEndX = -STRIP_W * 0.5 + 0.015;
       const bottomCreaseCutY = midY + 0.002; // Cut #1: cuts along the BOTTOM folded crease!
