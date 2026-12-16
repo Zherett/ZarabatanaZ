@@ -189,13 +189,31 @@ const TARGET_ITEMS: WorkshopDisplayItem[] = [
 
 const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
   {
-    id: 'item_bag',
-    badge: 'INVENTÁRIO',
-    shortLabel: 'MOCHILA',
-    title: 'MOCHILA (BOLSA TÁTICA)',
-    subtitle: 'ESCALA DO NV. 1 AO NV. 3 NO JOGO',
-    description: `${BAG_SPECS[1].description} Evolui até o Nv. 3 (21 dardos, 14 folhas e 28 tiras).`,
-    highlightTag: 'CAPACIDADE DE CARGA',
+    id: 'item_bag_1',
+    badge: 'BOLSA · NV. 1',
+    shortLabel: 'BOLSA NV.1',
+    title: BAG_SPECS[1].name,
+    subtitle: 'SACOLA DE SUPERMERCADO · INVENTÁRIO NV. 1',
+    description: BAG_SPECS[1].description,
+    highlightTag: '15 DARDOS · 10 FOLHAS · 20 TIRAS',
+  },
+  {
+    id: 'item_bag_2',
+    badge: 'BOLSA · NV. 2',
+    shortLabel: 'BOLSA NV.2',
+    title: BAG_SPECS[2].name,
+    subtitle: 'MOCHILA TRANSVERSAL · INVENTÁRIO NV. 2',
+    description: BAG_SPECS[2].description,
+    highlightTag: '18 DARDOS · 12 FOLHAS · 24 TIRAS',
+  },
+  {
+    id: 'item_bag_3',
+    badge: 'BOLSA · NV. 3',
+    shortLabel: 'BOLSA NV.3',
+    title: BAG_SPECS[3].name,
+    subtitle: 'MOCHILA ESCOLAR · INVENTÁRIO NV. 3',
+    description: BAG_SPECS[3].description,
+    highlightTag: '21 DARDOS · 14 FOLHAS · 28 TIRAS',
   },
   {
     id: 'item_dart',

@@ -727,6 +727,26 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       )}
 
+      {/* DOUBLE HIT (COLLATERAL) BANNER */}
+      {!isCrafting && !isCountdown && hud.doubleHitBanner && (
+        <div
+          key={`double-hit-${hud.doubleHitBanner.id}`}
+          className="pointer-events-none select-none absolute top-[21%] left-1/2 -translate-x-1/2 flex flex-col items-center"
+        >
+          <div className="px-4 py-1.5 bg-[rgba(24,18,6,0.86)] border border-amber-300/85 rounded-sm shadow-[0_0_24px_rgba(251,191,36,0.42)] backdrop-blur-[2px] flex items-center gap-3">
+            <span className="font-display text-sm font-black tracking-[0.16em] text-amber-300 drop-shadow-[0_1px_6px_rgba(251,191,36,0.65)]">
+              ★ ACERTO DUPLO!
+            </span>
+            <span className="text-[11px] font-display font-bold tracking-[0.08em] text-white/90 uppercase">
+              {hud.doubleHitBanner.detail}
+            </span>
+            <span className="font-mono-num text-sm font-extrabold text-emerald-300">
+              +{hud.doubleHitBanner.totalPoints} PTS
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* TOP-LEFT BAR: Discreet Time & Targets counter in Modo Tempo (hidden on Crafting Bench) */}
       {!isCrafting && !isCountdown && hud.gameMode === 'time_attack' && (
         <div className="pointer-events-none select-none absolute top-5 left-6 flex items-center gap-7 px-3.5 py-2 bg-[rgba(10,13,16,0.42)] border border-white/10 rounded-sm backdrop-blur-[2px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">

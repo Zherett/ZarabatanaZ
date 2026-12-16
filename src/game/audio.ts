@@ -342,6 +342,47 @@ export class SoundEngine {
     });
   }
 
+  /** Bright collateral / double-hit celebratory chime when 1 dart scores 2 hits */
+  public playDoubleHit() {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime + 0.035;
+
+    // Rising triumphant arpeggio (G5 -> C6 -> E6 -> G6) with crisp harmonic shimmer
+    const notes = [783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.048;
+
+      const osc = ctx.createOscillator();
+      osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(idx === notes.length - 1 ? 0.19 : 0.14, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (idx === notes.length - 1 ? 0.42 : 0.22));
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
+
+    // Subtle octave sparkle on the peak note
+    const shimmer = ctx.createOscillator();
+    shimmer.type = 'sine';
+    const peakT = now + 3 * 0.048;
+    shimmer.frequency.setValueAtTime(3135.96, peakT);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.001, peakT);
+    sGain.gain.linearRampToValueAtTime(0.06, peakT + 0.015);
+    sGain.gain.exponentialRampToValueAtTime(0.001, peakT + 0.36);
+    shimmer.connect(sGain);
+    sGain.connect(ctx.destination);
+    shimmer.start(peakT);
+    shimmer.stop(peakT + 0.38);
+  }
+
   /** Soft paper cone tap on stone wall/floor */
   public playWallThud() {
     const ctx = this.ensureReady();

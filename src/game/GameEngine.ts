@@ -86,6 +86,7 @@ import {
   CraftingStage,
   DEFAULT_GAME_SETTINGS,
   DEFAULT_GAMEPAD_BINDINGS,
+  DoubleHitBanner,
   formatGamepadButtonLabel,
   formatKeyCodeLabel,
   GameHudState,
@@ -142,6 +143,7 @@ import {
   FirstPersonHands,
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
+  updateBagPickupVisual,
   updatePickupComparisonArrow,
   updatePickupTierAura,
   updateWeaponChamberVisuals,
@@ -406,6 +408,8 @@ interface FlyingDart {
   isSniper: boolean;
   pierceRemaining: number;
   hitBalloonIds: Set<number>;
+  hitPointsTotal: number;
+  hitLabels: string[];
 }
 
 interface EnemyDart {
@@ -808,6 +812,9 @@ export class GameEngine {
   private toast: HudToast | null = null;
   private toastTimer = 0;
   private toastCounter = 0;
+  private doubleHitBanner: DoubleHitBanner | null = null;
+  private doubleHitBannerTimer = 0;
+  private doubleHitCounter = 0;
   private nearbyPrompt: string | null = null;
   private nearbyPromptTone: 'default' | 'better' | 'worse' | 'item' | 'crate' = 'default';
   private outOfAmmoDelay = 0;
@@ -1368,8 +1375,8 @@ export class GameEngine {
     if (this.bagLevel >= 3) return;
     const nextTier = Math.min(3, this.bagLevel + 1) as 1 | 2 | 3;
     for (const p of this.pickups) {
-      if (!p.collected && p.kind === 'bag') {
-        updatePickupTierAura(p.group, nextTier);
+      if (!p.collected && p.kind === 'bag' && !p.forcedBagLevel) {
+        updateBagPickupVisual(p.group, nextTier);
       }
     }
   }
@@ -1533,6 +1540,8 @@ export class GameEngine {
     this.hintTimer = 0;
     this.toast = null;
     this.toastTimer = 0;
+    this.doubleHitBanner = null;
+    this.doubleHitBannerTimer = 0;
     this.nearbyPrompt = null;
     this.nearbyPromptTone = 'default';
     this.outOfAmmoDelay = 0;
@@ -1874,7 +1883,8 @@ export class GameEngine {
           ? shuffledWeaponCells[weaponCellCursor++]
           : { col: def.col, row: def.row };
       const pos = cellToWorld(cellCoord.col, cellCoord.row);
-      const bagNextTier = Math.min(3, this.bagLevel + 1) as 1 | 2 | 3;
+      const forcedBagLevel = mode === 'robot_invasion' && def.kind === 'bag' ? 1 : undefined;
+      const bagNextTier = (forcedBagLevel ?? Math.min(3, this.bagLevel + 1)) as 1 | 2 | 3;
       const mesh = createPickupDisplay(
         def.kind,
         def.weaponLevel,
@@ -1900,7 +1910,7 @@ export class GameEngine {
         weaponMouthpieceLevel: 0,
         mouthpieceLevel: def.mouthpieceLevel,
         scissorsLevel: def.scissorsLevel,
-        forcedBagLevel: mode === 'robot_invasion' && def.kind === 'bag' ? 1 : undefined,
+        forcedBagLevel,
         ammoAmount: def.ammoAmount,
         label: mode === 'robot_invasion' && def.kind === 'bag' ? 'BOLSA SIMPLES (NV.1)' : def.label,
         x: pos.x,
@@ -2098,9 +2108,13 @@ export class GameEngine {
       case 'target_drone':
         return { raw: createFlyingDroneMesh().group, fitSize: 0.68, initRot: [0.16, 0.45, 0] };
 
-      // ITENS (todos os 17)
-      case 'item_bag':
-        return { raw: createBagPickupMesh(this.weaponMats), fitSize: 0.62, initRot: [0.08, 0.35, 0] };
+      // ITENS (todos os 19)
+      case 'item_bag_1':
+        return { raw: createBagPickupMesh(1), fitSize: 0.62, initRot: [0.06, 0.35, 0] };
+      case 'item_bag_2':
+        return { raw: createBagPickupMesh(2), fitSize: 0.62, initRot: [0.06, 0.35, 0] };
+      case 'item_bag_3':
+        return { raw: createBagPickupMesh(3), fitSize: 0.62, initRot: [0.06, 0.35, 0] };
       case 'item_dart':
         return { raw: createPaperDartMesh(this.weaponMats, 1.0), fitSize: 0.64, initRot: [0.18, Math.PI * 0.42, 0.08] };
       case 'item_ammo_crate':
@@ -3130,6 +3144,8 @@ export class GameEngine {
             isSniper: false,
             pierceRemaining: 1,
             hitBalloonIds: new Set<number>(),
+            hitPointsTotal: 0,
+            hitLabels: [],
           };
           this.handleBalloonPop(b, fakeDart);
           return;
@@ -3807,6 +3823,29 @@ export class GameEngine {
     this.toastTimer = 2.6;
   }
 
+  private recordDartHit(dart: FlyingDart, label: string, points: number) {
+    dart.hitLabels.push(label);
+    dart.hitPointsTotal += points;
+    if (dart.hitLabels.length >= 2) {
+      const detail =
+        dart.hitLabels.length === 2 &&
+        dart.hitLabels[0] === 'Balão' &&
+        dart.hitLabels[1] === 'Balão'
+          ? '2 Balões'
+          : dart.hitLabels.join(' + ');
+      this.doubleHitCounter += 1;
+      this.doubleHitBanner = {
+        id: this.doubleHitCounter,
+        detail,
+        totalPoints: dart.hitPointsTotal,
+      };
+      this.doubleHitBannerTimer = 2.4;
+      this.sound.playDoubleHit();
+      this.triggerGamepadRumble(180, 0.55, 0.55);
+      this.showToast(`ACERTO DUPLO! ${detail} · +${dart.hitPointsTotal} pts!`, 'gold');
+    }
+  }
+
   private showHint(text: string, duration = 1.9) {
     this.hintText = text;
     this.hintTimer = duration;
@@ -4080,6 +4119,8 @@ export class GameEngine {
       isSniper: spec.hasScope,
       pierceRemaining: 2,
       hitBalloonIds: new Set<number>(),
+      hitPointsTotal: 0,
+      hitLabels: [],
     });
 
     if (this.multiplayerMode !== null) {
@@ -4489,6 +4530,7 @@ export class GameEngine {
     opts?: {
       weaponLevel?: WeaponLevel;
       mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+      bagLevel?: Exclude<BagLevel, 0>;
     },
   ) {
     if (chest.revealMesh) {
@@ -4716,7 +4758,9 @@ export class GameEngine {
       this.bagLevel = (this.bagLevel + 1) as BagLevel;
       this.refreshBagPickupAuras();
       const bSpec = BAG_SPECS[this.bagLevel];
-      this.spawnChestReveal(chest, 'bag');
+      this.spawnChestReveal(chest, 'bag', {
+        bagLevel: Math.max(1, this.bagLevel) as Exclude<BagLevel, 0>,
+      });
       this.showToast(
         `Baú aberto! ${bSpec.name} — Limites: ${bSpec.maxDarts} dardos · ${bSpec.maxSheets} folhas · ${bSpec.maxStrips} tiras`,
         'gold',
@@ -7980,6 +8024,7 @@ export class GameEngine {
       `DRONE ABATIDO! +${points} pts (${shotDist.toFixed(1)}m) · ${dropLabel}! (Respawn ${DRONE_RESPAWN_SECONDS}s)`,
       'cyan',
     );
+    this.recordDartHit(dart, 'Drone', points);
     this.emitHud();
     this.emitRadar();
   }
@@ -8142,252 +8187,229 @@ export class GameEngine {
         }
       }
 
-      // 1-gallery. Check swept hit against standing 3D hinged rail targets (GALERIA DE TIRO)
-      if (!dart.bounced && this.galleryRailTargets.length > 0 && segLen > 1e-4) {
-        let hitGallery: GalleryRailTarget | null = null;
-        let hitGalleryPoint: THREE.Vector3 | null = null;
-        let bestGalleryT = wallHitT;
-        const segLenSq = segLen * segLen;
-        for (const gt of this.galleryRailTargets) {
-          if (gt.state !== 'standing') continue;
-          const boardMinY = gt.hingeY + gt.stemHeight - 0.04;
-          const boardMaxY = gt.hingeY + gt.stemHeight + gt.boardHeight + 0.05;
-          const centerY = (boardMinY + boardMaxY) * 0.5;
-          _v3.set(gt.x - prevPos.x, centerY - prevPos.y, gt.z - prevPos.z);
-          const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
-          if (proj > bestGalleryT + 0.04) continue;
-          const closest = prevPos.clone().addScaledVector(segVec, proj);
-          if (
-            Math.abs(closest.z - gt.z) <= 0.16 &&
-            Math.abs(closest.x - gt.x) <= gt.halfW + 0.06 &&
-            closest.y >= boardMinY &&
-            closest.y <= boardMaxY
-          ) {
-            bestGalleryT = proj;
-            hitGallery = gt;
-            hitGalleryPoint = closest;
-          }
-        }
-        if (hitGallery && hitGalleryPoint) {
-          this.handleGalleryTargetHit(hitGallery, dart, hitGalleryPoint);
-          this.flyingDarts.splice(i, 1);
-          continue;
-        }
-      }
-
-      // 1-can. Check swept hit against standing 3D tin cans (Modo Latas) BEFORE wallHitT
-      if (!dart.bounced && this.canTargets.length > 0 && segLen > 1e-4) {
-        let hitCan: (typeof this.canTargets)[number] | null = null;
-        let hitCanPoint: THREE.Vector3 | null = null;
-        let bestCanT = wallHitT;
-        const segLenSq = segLen * segLen;
-        for (const c of this.canTargets) {
-          if (c.state !== 'standing' && c.state !== 'falling_upright') continue;
-          const centerY = c.y + c.height * 0.5;
-          _v3.set(c.x - prevPos.x, centerY - prevPos.y, c.z - prevPos.z);
-          const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
-          if (proj > bestCanT + 0.04) continue;
-          const closest = prevPos.clone().addScaledVector(segVec, proj);
-          const horizDist = Math.hypot(closest.x - c.x, closest.z - c.z);
-          const withinY = closest.y >= c.y - 0.06 && closest.y <= c.y + c.height + 0.08;
-          if (withinY && horizDist <= c.radius + 0.09) {
-            bestCanT = proj;
-            hitCan = c;
-            hitCanPoint = closest;
-          }
-        }
-        if (hitCan && hitCanPoint) {
-          this.handleCanHit(hitCan, dart, hitCanPoint);
-          this.flyingDarts.splice(i, 1);
-          continue;
-        }
-      }
-
-      // 1a. Check swept hit against alive targets (floating & wall-mounted) BEFORE wallHitT
-      let hitTarget: FloatingTarget | null = null;
-      let hitPoint: THREE.Vector3 | null = null;
-      let hitRadialDist = 0;
-      let bestTargetT = wallHitT;
-
+      // 1a-1d. Resolve earliest solid hit along the swept segment [0, wallHitT], then pierce balloons
+      //        in front of it (sorted by distance along the dart path) before applying the solid impact!
       if (!dart.bounced && segLen > 1e-4) {
         const segLenSq = segLen * segLen;
+        let bestSolidT = wallHitT;
+        let solidHit:
+          | { kind: 'gallery'; target: GalleryRailTarget; point: THREE.Vector3 }
+          | { kind: 'can'; can: GameEngine['canTargets'][number]; point: THREE.Vector3 }
+          | { kind: 'target'; target: FloatingTarget; point: THREE.Vector3; radialDist: number }
+          | { kind: 'drone'; drone: FlyingDrone }
+          | { kind: 'peer'; peerId: string; headshot: boolean; point: THREE.Vector3 }
+          | { kind: 'robot'; robot: ActiveRobot; headTarget: boolean; point: THREE.Vector3 }
+          | null = null;
+
+        // 1-gallery. Standing 3D hinged rail targets (GALERIA DE TIRO)
+        if (this.galleryRailTargets.length > 0) {
+          for (const gt of this.galleryRailTargets) {
+            if (gt.state !== 'standing') continue;
+            const boardMinY = gt.hingeY + gt.stemHeight - 0.04;
+            const boardMaxY = gt.hingeY + gt.stemHeight + gt.boardHeight + 0.05;
+            const centerY = (boardMinY + boardMaxY) * 0.5;
+            _v3.set(gt.x - prevPos.x, centerY - prevPos.y, gt.z - prevPos.z);
+            const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+            if (proj > bestSolidT + 0.04) continue;
+            const closest = prevPos.clone().addScaledVector(segVec, proj);
+            if (
+              Math.abs(closest.z - gt.z) <= 0.16 &&
+              Math.abs(closest.x - gt.x) <= gt.halfW + 0.06 &&
+              closest.y >= boardMinY &&
+              closest.y <= boardMaxY
+            ) {
+              bestSolidT = proj;
+              solidHit = { kind: 'gallery', target: gt, point: closest };
+            }
+          }
+        }
+
+        // 1-can. Standing 3D tin cans (Modo Latas)
+        if (this.canTargets.length > 0) {
+          for (const c of this.canTargets) {
+            if (c.state !== 'standing' && c.state !== 'falling_upright') continue;
+            const centerY = c.y + c.height * 0.5;
+            _v3.set(c.x - prevPos.x, centerY - prevPos.y, c.z - prevPos.z);
+            const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+            if (proj > bestSolidT + 0.04) continue;
+            const closest = prevPos.clone().addScaledVector(segVec, proj);
+            const horizDist = Math.hypot(closest.x - c.x, closest.z - c.z);
+            const withinY = closest.y >= c.y - 0.06 && closest.y <= c.y + c.height + 0.08;
+            if (withinY && horizDist <= c.radius + 0.09) {
+              bestSolidT = proj;
+              solidHit = { kind: 'can', can: c, point: closest };
+            }
+          }
+        }
+
+        // 1a. Alive targets (floating & wall-mounted)
         for (const t of this.targets) {
           if (t.state !== 'alive') continue;
           const toCenter = _v3.subVectors(t.group.position, prevPos);
           const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
-          if (proj > bestTargetT + 0.04) continue;
+          if (proj > bestSolidT + 0.04) continue;
           const closest = prevPos.clone().addScaledVector(segVec, proj);
           const distToCenter = closest.distanceTo(t.group.position);
-
           if (distToCenter <= t.radius + 0.095) {
-            bestTargetT = proj;
-            hitTarget = t;
-            hitPoint = closest;
-            hitRadialDist = distToCenter;
-          }
-        }
-      }
-
-      if (hitTarget && hitPoint) {
-        this.handleTargetHit(hitTarget, dart, hitPoint, hitRadialDist);
-        this.flyingDarts.splice(i, 1);
-        continue;
-      }
-
-      // 1b. Check swept hit against roaming goofy-face balloons (Modo Livre) BEFORE wallHitT
-      //     Darts PIERCE through balloons (up to 2 balloons, or 1 balloon + 1 solid target/robot!)
-      if (!dart.bounced && this.balloons.length > 0 && segLen > 1e-4) {
-        const segLenSq = segLen * segLen;
-        let dartExhausted = false;
-        for (const b of this.balloons) {
-          if (b.state !== 'alive' || dart.hitBalloonIds.has(b.id)) continue;
-          const toCenter = _v3.subVectors(b.group.position, prevPos);
-          const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
-          if (proj > wallHitT + 0.04) continue;
-          const closest = prevPos.clone().addScaledVector(segVec, proj);
-          if (closest.distanceTo(b.group.position) <= b.radius + 0.095) {
-            dart.hitBalloonIds.add(b.id);
-            dart.pierceRemaining -= 1;
-            const keepFlying = dart.pierceRemaining > 0;
-            this.handleBalloonPop(b, dart, keepFlying);
-            if (keepFlying) {
-              dart.vel.multiplyScalar(0.9);
-            } else {
-              this.flyingDarts.splice(i, 1);
-              dartExhausted = true;
-              break;
-            }
-          }
-        }
-        if (dartExhausted) continue;
-      }
-
-      // 1c. Check swept hit against patrolling flying drones BEFORE wallHitT
-      let hitDrone: FlyingDrone | null = null;
-      let bestDroneT = wallHitT;
-      if (!dart.bounced && this.drones.length > 0 && segLen > 1e-4) {
-        const segLenSq = segLen * segLen;
-        for (const d of this.drones) {
-          if (d.state !== 'alive') continue;
-          const toCenter = _v3.subVectors(d.group.position, prevPos);
-          const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
-          if (proj > bestDroneT + 0.04) continue;
-          const closest = prevPos.clone().addScaledVector(segVec, proj);
-          if (closest.distanceTo(d.group.position) <= d.radius + 0.1) {
-            bestDroneT = proj;
-            hitDrone = d;
-          }
-        }
-      }
-
-      if (hitDrone) {
-        this.handleDroneHit(hitDrone, dart);
-        this.flyingDarts.splice(i, 1);
-        continue;
-      }
-
-      // 1-pvp. Multiplayer ARENA: Check swept hit against Remote Players!
-      if (!dart.bounced && this.multiplayerMode === 'arena' && this.remoteAvatars.size > 0 && segLen > 1e-4) {
-        let hitPeerId: string | null = null;
-        let hitPeerHeadshot = false;
-        let hitPeerPoint: THREE.Vector3 | null = null;
-        let bestPeerT = wallHitT;
-        const segLenSq = segLen * segLen;
-
-        for (const [peerId, av] of this.remoteAvatars.entries()) {
-          const ax = av.root.position.x;
-          const ay = av.root.position.y;
-          const az = av.root.position.z;
-          const hScale = av.root.scale.y || 1;
-          const centerY = ay + 0.9 * hScale;
-          _v3.set(ax - prevPos.x, centerY - prevPos.y, az - prevPos.z);
-          const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
-          if (proj > bestPeerT + 0.04) continue;
-          const closest = prevPos.clone().addScaledVector(segVec, proj);
-          const horizD = Math.hypot(closest.x - ax, closest.z - az);
-          if (horizD <= 0.48 && closest.y >= ay && closest.y <= ay + 1.85 * hScale) {
-            bestPeerT = proj;
-            hitPeerId = peerId;
-            hitPeerHeadshot = closest.y >= ay + 1.38 * hScale;
-            hitPeerPoint = closest;
+            bestSolidT = proj;
+            solidHit = { kind: 'target', target: t, point: closest, radialDist: distToCenter };
           }
         }
 
-        if (hitPeerId && hitPeerPoint) {
-          this.worldDynamicGroup.remove(dart.mesh);
-          this.flyingDarts.splice(i, 1);
-          const dmg = hitPeerHeadshot ? 40 : 20;
-          this.shotsHit += 1;
-          this.hitMarker = hitPeerHeadshot ? 'bullseye' : 'hit';
-          this.hitMarkerTimer = 0.22;
-          this.sound.playTargetHit(hitPeerHeadshot);
-          this.spawnImpactBurst(hitPeerPoint, hitPeerHeadshot, hitPeerHeadshot ? 0xfbbf24 : 0xef4444);
-          this.mpCallbacks?.onPlayerHit(hitPeerId, dmg, hitPeerHeadshot);
-          continue;
-        }
-      }
-
-      // 1d. Check swept hit against Cardboard Robots (Invasão Robótica):
-      //     Head-top bullseye target = damage; any other part of robot body = dart crumples & falls!
-      if (!dart.bounced && this.robots.length > 0 && segLen > 1e-4) {
-        let hitRobot: ActiveRobot | null = null;
-        let hitRobotHeadTarget = false;
-        let hitRobotPoint: THREE.Vector3 | null = null;
-        let bestRobotT = wallHitT;
-        const segLenSq = segLen * segLen;
-
-        for (const r of this.robots) {
-          // 1) Check head-top bullseye target world center
-          const targetWorldPos = r.model.targetLocalCenter.clone();
-          r.model.headPivot.localToWorld(targetWorldPos);
-          _v3.subVectors(targetWorldPos, prevPos);
-          const projT = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
-          if (projT <= bestRobotT + 0.04) {
-            const closestT = prevPos.clone().addScaledVector(segVec, projT);
-            if (closestT.distanceTo(targetWorldPos) <= r.model.targetRadius + 0.095) {
-              bestRobotT = projT;
-              hitRobot = r;
-              hitRobotHeadTarget = true;
-              hitRobotPoint = closestT;
-              continue;
-            }
-          }
-
-          // 2) Check armored cardboard body cylinder (non-target -> crumple & drop!)
-          const bodyCenterY = r.y + r.model.bodyHeight * 0.5;
-          _v3.set(r.x - prevPos.x, bodyCenterY - prevPos.y, r.z - prevPos.z);
-          const projB = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
-          if (projB <= bestRobotT + 0.04) {
-            const closestB = prevPos.clone().addScaledVector(segVec, projB);
-            const horizD = Math.hypot(closestB.x - r.x, closestB.z - r.z);
-            if (closestB.y >= r.y + 0.04 && closestB.y <= r.y + r.model.bodyHeight + 0.02 && horizD <= r.model.bodyRadius) {
-              bestRobotT = projB;
-              hitRobot = r;
-              hitRobotHeadTarget = false;
-              hitRobotPoint = closestB;
-            }
-          }
-        }
-
-        // Near-miss shot detection: if a dart zips within 2.2m of a robot without hitting it, robot investigates origin!
-        if (!hitRobot) {
-          for (const r of this.robots) {
-            const centerY = r.y + r.model.bodyHeight * 0.6;
-            _v3.set(r.x - prevPos.x, centerY - prevPos.y, r.z - prevPos.z);
-            const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
-            if (proj > wallHitT) continue;
+        // 1c. Patrolling flying drones
+        if (this.drones.length > 0) {
+          for (const d of this.drones) {
+            if (d.state !== 'alive') continue;
+            const toCenter = _v3.subVectors(d.group.position, prevPos);
+            const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
+            if (proj > bestSolidT + 0.04) continue;
             const closest = prevPos.clone().addScaledVector(segVec, proj);
-            if (Math.hypot(closest.x - r.x, closest.z - r.z) <= 2.2 && Math.abs(closest.y - centerY) <= 1.8) {
-              this.alertRobotToNoise(r, dart.originPos.x, dart.originPos.z, 'near_miss');
+            if (closest.distanceTo(d.group.position) <= d.radius + 0.1) {
+              bestSolidT = proj;
+              solidHit = { kind: 'drone', drone: d };
             }
           }
         }
 
-        if (hitRobot && hitRobotPoint) {
-          if (hitRobotHeadTarget) {
-            this.handleRobotTargetHit(hitRobot, dart, hitRobotPoint);
-          } else {
-            this.handleRobotBodyDeflect(dart, hitRobotPoint);
+        // 1-pvp. Multiplayer ARENA: Remote Players
+        if (this.multiplayerMode === 'arena' && this.remoteAvatars.size > 0) {
+          for (const [peerId, av] of this.remoteAvatars.entries()) {
+            const ax = av.root.position.x;
+            const ay = av.root.position.y;
+            const az = av.root.position.z;
+            const hScale = av.root.scale.y || 1;
+            const centerY = ay + 0.9 * hScale;
+            _v3.set(ax - prevPos.x, centerY - prevPos.y, az - prevPos.z);
+            const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+            if (proj > bestSolidT + 0.04) continue;
+            const closest = prevPos.clone().addScaledVector(segVec, proj);
+            const horizD = Math.hypot(closest.x - ax, closest.z - az);
+            if (horizD <= 0.48 && closest.y >= ay && closest.y <= ay + 1.85 * hScale) {
+              bestSolidT = proj;
+              solidHit = {
+                kind: 'peer',
+                peerId,
+                headshot: closest.y >= ay + 1.38 * hScale,
+                point: closest,
+              };
+            }
+          }
+        }
+
+        // 1d. Cardboard Robots (Invasão Robótica)
+        if (this.robots.length > 0) {
+          let hitRobot = false;
+          for (const r of this.robots) {
+            // 1) Check head-top bullseye target world center
+            const targetWorldPos = r.model.targetLocalCenter.clone();
+            r.model.headPivot.localToWorld(targetWorldPos);
+            _v3.subVectors(targetWorldPos, prevPos);
+            const projT = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+            if (projT <= bestSolidT + 0.04) {
+              const closestT = prevPos.clone().addScaledVector(segVec, projT);
+              if (closestT.distanceTo(targetWorldPos) <= r.model.targetRadius + 0.095) {
+                bestSolidT = projT;
+                solidHit = { kind: 'robot', robot: r, headTarget: true, point: closestT };
+                hitRobot = true;
+                continue;
+              }
+            }
+
+            // 2) Check armored cardboard body cylinder (non-target -> crumple & drop!)
+            const bodyCenterY = r.y + r.model.bodyHeight * 0.5;
+            _v3.set(r.x - prevPos.x, bodyCenterY - prevPos.y, r.z - prevPos.z);
+            const projB = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+            if (projB <= bestSolidT + 0.04) {
+              const closestB = prevPos.clone().addScaledVector(segVec, projB);
+              const horizD = Math.hypot(closestB.x - r.x, closestB.z - r.z);
+              if (
+                closestB.y >= r.y + 0.04 &&
+                closestB.y <= r.y + r.model.bodyHeight + 0.02 &&
+                horizD <= r.model.bodyRadius
+              ) {
+                bestSolidT = projB;
+                solidHit = { kind: 'robot', robot: r, headTarget: false, point: closestB };
+                hitRobot = true;
+              }
+            }
+          }
+
+          // Near-miss shot detection: if a dart zips within 2.2m of a robot without hitting it, robot investigates origin!
+          if (!hitRobot) {
+            for (const r of this.robots) {
+              const centerY = r.y + r.model.bodyHeight * 0.6;
+              _v3.set(r.x - prevPos.x, centerY - prevPos.y, r.z - prevPos.z);
+              const proj = THREE.MathUtils.clamp(_v3.dot(segVec) / segLenSq, 0, 1);
+              if (proj > bestSolidT) continue;
+              const closest = prevPos.clone().addScaledVector(segVec, proj);
+              if (Math.hypot(closest.x - r.x, closest.z - r.z) <= 2.2 && Math.abs(closest.y - centerY) <= 1.8) {
+                this.alertRobotToNoise(r, dart.originPos.x, dart.originPos.z, 'near_miss');
+              }
+            }
+          }
+        }
+
+        // 1b. Piercing balloons BEFORE the earliest solid hit (sorted nearest-first along the dart trajectory!)
+        //     Darts PIERCE through balloons (up to 2 balloons, or 1 balloon + 1 solid target/drone/robot!)
+        if (this.balloons.length > 0) {
+          const balloonHits: Array<{ balloon: RoamingBalloon; proj: number }> = [];
+          for (const b of this.balloons) {
+            if (b.state !== 'alive' || dart.hitBalloonIds.has(b.id)) continue;
+            const toCenter = _v3.subVectors(b.group.position, prevPos);
+            const proj = THREE.MathUtils.clamp(toCenter.dot(segVec) / segLenSq, 0, 1);
+            if (proj > bestSolidT + 0.04) continue;
+            const closest = prevPos.clone().addScaledVector(segVec, proj);
+            if (closest.distanceTo(b.group.position) <= b.radius + 0.095) {
+              balloonHits.push({ balloon: b, proj });
+            }
+          }
+
+          if (balloonHits.length > 0) {
+            balloonHits.sort((a, b) => a.proj - b.proj);
+            let dartExhausted = false;
+            for (const bh of balloonHits) {
+              if (bh.balloon.state !== 'alive' || dart.hitBalloonIds.has(bh.balloon.id)) continue;
+              dart.hitBalloonIds.add(bh.balloon.id);
+              dart.pierceRemaining -= 1;
+              const keepFlying = dart.pierceRemaining > 0;
+              this.handleBalloonPop(bh.balloon, dart, keepFlying);
+              if (keepFlying) {
+                dart.vel.multiplyScalar(0.9);
+              } else {
+                this.flyingDarts.splice(i, 1);
+                dartExhausted = true;
+                break;
+              }
+            }
+            if (dartExhausted) continue;
+          }
+        }
+
+        // Apply the earliest solid hit if the dart still has pierce/flight remaining
+        if (solidHit) {
+          if (solidHit.kind === 'gallery') {
+            this.handleGalleryTargetHit(solidHit.target, dart, solidHit.point);
+          } else if (solidHit.kind === 'can') {
+            this.handleCanHit(solidHit.can, dart, solidHit.point);
+          } else if (solidHit.kind === 'target') {
+            this.handleTargetHit(solidHit.target, dart, solidHit.point, solidHit.radialDist);
+          } else if (solidHit.kind === 'drone') {
+            this.handleDroneHit(solidHit.drone, dart);
+          } else if (solidHit.kind === 'peer') {
+            this.worldDynamicGroup.remove(dart.mesh);
+            const dmg = solidHit.headshot ? 40 : 20;
+            this.shotsHit += 1;
+            this.hitMarker = solidHit.headshot ? 'bullseye' : 'hit';
+            this.hitMarkerTimer = 0.22;
+            this.sound.playTargetHit(solidHit.headshot);
+            this.spawnImpactBurst(solidHit.point, solidHit.headshot, solidHit.headshot ? 0xfbbf24 : 0xef4444);
+            this.mpCallbacks?.onPlayerHit(solidHit.peerId, dmg, solidHit.headshot);
+          } else if (solidHit.kind === 'robot') {
+            if (solidHit.headTarget) {
+              this.handleRobotTargetHit(solidHit.robot, dart, solidHit.point);
+            } else {
+              this.handleRobotBodyDeflect(dart, solidHit.point);
+            }
           }
           this.flyingDarts.splice(i, 1);
           continue;
@@ -8538,6 +8560,7 @@ export class GameEngine {
       }
 
       this.showToast(`BALÃO VANT! Radar 10s · ${vantDrops.join(' · ')}!`, 'cyan');
+      this.recordDartHit(dart, 'Balão VANT', points);
       this.emitRadar();
       this.emitHud();
       return;
@@ -8722,6 +8745,7 @@ export class GameEngine {
         : `BALÃO ESTOURADO! +${points} pts (${shotDist.toFixed(1)}m) · Dardo caiu!`,
       'gold',
     );
+    this.recordDartHit(dart, 'Balão', points);
     this.emitHud();
   }
 
@@ -8771,6 +8795,7 @@ export class GameEngine {
       `${isBullseye ? 'NO CENTRO!' : 'ALVO ATINGIDO!'} +${points} pts · ${sizeSpec.label} (${sizeSpec.scoreMult}x) · ${shotDist.toFixed(1)}m`,
       isBullseye ? 'gold' : 'default',
     );
+    this.recordDartHit(dart, isBullseye ? 'Alvo no Centro' : 'Alvo', points);
     this.emitHud();
   }
 
@@ -10752,6 +10777,7 @@ export class GameEngine {
               ? 'Robô 5 Canos'
               : 'Robô 1 Cano';
       this.showToast(`Alvo acertado em ${name}! (${r.hitsRemaining}/${r.hitsMax} restantes)`, 'gold');
+      this.recordDartHit(dart, name, 120);
       this.emitHud();
       return;
     }
@@ -10779,12 +10805,14 @@ export class GameEngine {
         this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
       }
       this.showToast(`Aranha #${order}/5 derrotada! Drops: ${dropSummary}`, 'gold');
+      this.recordDartHit(dart, 'Aranha Robótica', 350);
       this.emitHud();
       return;
     }
 
+    const robotPts = isBoss ? 1500 : r.variant === 'five' ? 450 : 300;
     this.robotsDefeated += 1;
-    this.score += isBoss ? 1500 : r.variant === 'five' ? 450 : 300;
+    this.score += robotPts;
 
     // Fixed scripted drop table per defeated tank robot (1st through 9th)!
     const dropSummary = isBoss ? '' : this.spawnFixedRobotDrops(this.robotsDefeated, r.x, r.z);
@@ -10810,6 +10838,7 @@ export class GameEngine {
         : `Robô #${this.robotsDefeated}/10 derrotado! Drops: ${dropSummary}`,
       'gold',
     );
+    this.recordDartHit(dart, isBoss ? 'Robô Chefe' : 'Robô', robotPts);
     this.checkVictoryCondition();
     this.emitHud();
   }
@@ -11704,6 +11733,7 @@ export class GameEngine {
       hintText: this.hintText,
       hitMarker: this.hitMarker,
       toast: this.toast,
+      doubleHitBanner: this.doubleHitBanner,
       muted: this.sound.isMuted(),
       pointerLocked: this.pointerLocked,
       gamepadConnected: this.gamepadConnected,
@@ -11965,6 +11995,10 @@ export class GameEngine {
       if (this.toastTimer > 0) {
         this.toastTimer -= dt;
         if (this.toastTimer <= 0) this.toast = null;
+      }
+      if (this.doubleHitBannerTimer > 0) {
+        this.doubleHitBannerTimer -= dt;
+        if (this.doubleHitBannerTimer <= 0) this.doubleHitBanner = null;
       }
 
       this.hudThrottle += dt;

@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  ActiveBagLevel,
+  createBagPickupMesh as createBagGlbMesh,
+  preloadBagModels,
+} from './bagModels';
 import { createBrownCapyCanModel, createPobrickersBarModel } from './consumableModels';
 import { applyHandPose, buildArticulatedHand, HandPoseName } from './characterModels';
 import { attachKarambitGlbMesh, preloadKarambitModel } from './karambitModel';
@@ -42,8 +47,9 @@ export interface WeaponMaterials {
 }
 
 export function createWeaponMaterials(textures: ProceduralTextures): WeaponMaterials {
-  // Preload the optimized Karambit GLB in the background so switching to slot [1] is instant
+  // Preload the optimized Karambit & Backpack GLBs in the background so pickups/Arsenal appear instantly
   void preloadKarambitModel();
+  preloadBagModels();
 
   // Smooth satin-matte taupe-brown weldable PVC matching the reference photo (zero stripes or harsh ridges)
   const pvc = new THREE.MeshStandardMaterial({
@@ -747,51 +753,10 @@ export function createDrumHolderMesh(mats: WeaponMaterials, visibleDarts = 6): T
 }
 
 /**
- * Handcrafted Tactical Bag / Backpack ("Bolsa") pickup mesh (expands dart, sheet & strip limits).
+ * Optimized 3D Backpack/Bag pickup mesh (Lv.1 supermarket bag, Lv.2 sling bag, Lv.3 school backpack).
  */
-export function createBagPickupMesh(mats: WeaponMaterials): THREE.Group {
-  const group = new THREE.Group();
-
-  // Main olive canvas body
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.14), mats.bagFabric);
-  body.castShadow = true;
-  group.add(body);
-
-  // Rounded top flap
-  const topFlap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.258, 12), mats.bagPocket);
-  topFlap.rotation.z = Math.PI / 2;
-  topFlap.position.set(0, 0.145, 0);
-  group.add(topFlap);
-
-  // Front utility pouch pocket
-  const frontPocket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.055), mats.bagPocket);
-  frontPocket.position.set(0, -0.05, 0.09);
-  group.add(frontPocket);
-
-  // Side pockets
-  for (const sx of [-0.145, 0.145]) {
-    const sidePocket = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.13, 0.09), mats.bagPocket);
-    sidePocket.position.set(sx, -0.055, 0);
-    group.add(sidePocket);
-  }
-
-  // Two vertical black straps + brass buckles on front
-  for (const sx of [-0.068, 0.068]) {
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.24, 0.018), mats.tape);
-    strap.position.set(sx, 0.02, 0.088);
-    group.add(strap);
-
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.034, 0.026), mats.bagBuckle);
-    buckle.position.set(sx, 0.015, 0.094);
-    group.add(buckle);
-  }
-
-  // Top carry loop handle
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.01, 8, 14, Math.PI), mats.tape);
-  handle.position.set(0, 0.205, 0);
-  group.add(handle);
-
-  return group;
+export function createBagPickupMesh(level: ActiveBagLevel = 1): THREE.Group {
+  return createBagGlbMesh(level);
 }
 
 /**
@@ -2096,6 +2061,7 @@ export function createItemShowcaseMesh(
     weaponLevel?: WeaponLevel;
     mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
     scissorsLevel?: Exclude<ScissorsLevel, 0>;
+    bagLevel?: ActiveBagLevel;
     weaponAmmoHolder?: AmmoHolderKind;
     weaponMouthpieceLevel?: MouthpieceLevel;
     weaponHolderDarts?: number;
@@ -2135,9 +2101,8 @@ export function createItemShowcaseMesh(
     const sLvl = opts?.scissorsLevel ?? 1;
     holder.add(createScissorsPickupMesh(sLvl));
   } else if (kind === 'bag') {
-    const bag = createBagPickupMesh(mats);
-    bag.scale.setScalar(1.35);
-    bag.rotation.set(0.12, 0.35, 0);
+    const bag = createBagPickupMesh(opts?.bagLevel ?? 1);
+    bag.rotation.set(0.08, 0.35, 0);
     holder.add(bag);
   } else if (kind === 'paper_sheet') {
     const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.006, 0.36), mats.paper);
@@ -2195,6 +2160,24 @@ export function updatePickupTierAura(pickupGroup: THREE.Group, tier: 1 | 2 | 3) 
     mat.color.setHex(aura.hex);
     mat.opacity = aura.opacity * 0.34;
   }
+}
+
+/**
+ * Updates both the ground tier aura and the floating 3D backpack model on a dynamic floor bag pickup
+ * when the player's bag level advances (Lv.1 shopping bag -> Lv.2 sling bag -> Lv.3 school backpack).
+ */
+export function updateBagPickupVisual(pickupGroup: THREE.Group, tier: 1 | 2 | 3) {
+  updatePickupTierAura(pickupGroup, tier);
+  const floatHolder = pickupGroup.getObjectByName('pickupFloat') as THREE.Group | undefined;
+  if (!floatHolder) return;
+  const currentChild = floatHolder.children[0];
+  if (currentChild?.userData?.bagLevel === tier) return;
+  while (floatHolder.children.length > 0) {
+    floatHolder.remove(floatHolder.children[0]);
+  }
+  const nextBag = createBagPickupMesh(tier);
+  nextBag.rotation.set(0.08, 0.35, 0);
+  floatHolder.add(nextBag);
 }
 
 /**
@@ -2280,6 +2263,7 @@ export function createPickupDisplay(
     weaponLevel,
     mouthpieceLevel,
     scissorsLevel,
+    bagLevel: kind === 'bag' ? (bagNextTier ?? 1) : undefined,
     weaponAmmoHolder,
     weaponMouthpieceLevel,
     weaponHolderDarts,

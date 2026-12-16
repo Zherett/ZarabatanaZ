@@ -115,6 +115,7 @@ const INITIAL_HUD: GameHudState = {
   hintText: null,
   hitMarker: 'none',
   toast: null,
+  doubleHitBanner: null,
   muted: false,
   pointerLocked: false,
   gamepadConnected: false,

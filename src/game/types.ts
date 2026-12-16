@@ -14,7 +14,9 @@ export type WorkshopItemId =
   | 'target_can'
   | 'target_bottle'
   | 'target_drone'
-  | 'item_bag'
+  | 'item_bag_1'
+  | 'item_bag_2'
+  | 'item_bag_3'
   | 'item_dart'
   | 'item_ammo_crate'
   | 'item_quiver'
@@ -900,6 +902,12 @@ export interface HudToast {
   accent?: 'default' | 'gold' | 'cyan' | 'red';
 }
 
+export interface DoubleHitBanner {
+  id: number;
+  detail: string;
+  totalPoints: number;
+}
+
 export interface RadarBlip {
   x: number;
   z: number;
@@ -998,6 +1006,7 @@ export interface GameHudState {
   hintText: string | null;
   hitMarker: 'none' | 'hit' | 'bullseye';
   toast: HudToast | null;
+  doubleHitBanner: DoubleHitBanner | null;
   muted: boolean;
   pointerLocked: boolean;
   gamepadConnected: boolean;
