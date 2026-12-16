@@ -269,33 +269,44 @@ export const DartTargetEmblem: React.FC<{ className?: string }> = ({ className =
   </svg>
 );
 
-/** Flat white vector silhouette of the Cardboard Karambit melee weapon */
+/** Flat vector silhouette of the Karambit melee weapon */
 export const KarambitSilhouette: React.FC<{ className?: string }> = ({
   className = 'w-28 h-11',
 }) => (
   <svg
-    viewBox="0 0 140 62"
+    viewBox="0 0 138 80"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
     className={className}
     aria-hidden="true"
   >
-    {/* Curved claw blade */}
     <path
-      d="M16 42 C24 22, 42 13, 62 12 L71 19 C54 22, 39 30, 26 44 Z"
+      fillRule="evenodd"
+      clipRule="evenodd"
       fill="currentColor"
+      d="
+        M 9 27
+        C 25 9, 53 3, 77 14
+        L 79.5 13
+        C 83.5 15, 87 18.5, 91 21.5
+        C 99.5 25, 109.5 32.5, 118 44
+        C 122.5 50.5, 125.5 56, 126.5 62
+        C 127 65.5, 125.8 69.5, 126.2 74.5
+        C 126.3 75.8, 124.8 75.8, 121.8 74.2
+        C 116 76.4, 108 75.2, 103.5 70.2
+        C 99.5 65.6, 99.2 58.8, 102.2 53.5
+        C 103 50.2, 100.2 46.8, 95.2 46.5
+        C 95.4 41.2, 91.5 37.2, 85.4 37.2
+        C 84.5 31.4, 79.2 27.6, 72.5 29.2
+        C 69.2 30, 66.2 32, 64 34.4
+        L 61.5 31.4
+        C 61.8 29.6, 60.4 27.8, 58 26.2
+        C 45.5 18.2, 27.5 17.5, 9 27 Z
+        M 113.5 53.5
+        A 8.5 8.5 0 1 0 113.5 70.5
+        A 8.5 8.5 0 1 0 113.5 53.5 Z
+      "
     />
-    {/* Bolster & curved taped handle */}
-    <path
-      d="M60 11 L73 16 C86 19, 98 25, 108 34 L100 43 C90 34, 78 28, 66 26 L58 20 Z"
-      fill="currentColor"
-    />
-    {/* Tape wrap accent notches */}
-    <line x1="72" y1="16" x2="66" y2="27" stroke="#0b0f13" strokeWidth="2.4" opacity="0.6" />
-    <line x1="84" y1="20" x2="78" y2="32" stroke="#0b0f13" strokeWidth="2.4" opacity="0.6" />
-    <line x1="95" y1="26" x2="89" y2="38" stroke="#0b0f13" strokeWidth="2.4" opacity="0.6" />
-    {/* Pommel finger ring */}
-    <circle cx="113" cy="43" r="9.5" stroke="currentColor" strokeWidth="4.5" fill="none" />
   </svg>
 );
 
