@@ -242,7 +242,7 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
     title: MOUTHPIECE_SPECS[1].name,
     subtitle: 'ACABAMENTO EM PVC MARROM',
     description: MOUTHPIECE_SPECS[1].description,
-    highlightTag: '+12% SOPRO · -20% QUEDA',
+    highlightTag: '+10% SOPRO · -17% QUEDA',
   },
   {
     id: 'item_bocal_2',
@@ -251,7 +251,7 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
     title: MOUTHPIECE_SPECS[2].name,
     subtitle: 'PVC MARROM COM BORDA DE FITA PRETA',
     description: MOUTHPIECE_SPECS[2].description,
-    highlightTag: '+24% SOPRO · -38% QUEDA',
+    highlightTag: '+20% SOPRO · -32% QUEDA',
   },
   {
     id: 'item_bocal_3',
@@ -260,7 +260,7 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
     title: MOUTHPIECE_SPECS[3].name,
     subtitle: '100% REVESTIDO EM FITA ISOLANTE PRETA',
     description: MOUTHPIECE_SPECS[3].description,
-    highlightTag: '+38% SOPRO · -56% QUEDA',
+    highlightTag: '+30% SOPRO · -44% QUEDA',
   },
   {
     id: 'item_sheet',

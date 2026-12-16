@@ -3216,6 +3216,9 @@ export class GameEngine {
     }
 
     this.phase = 'crafting';
+    if (this.craftHoloGroup) {
+      this.craftHoloGroup.visible = false;
+    }
     this.activeCrate = crate;
     this.craftingStage = 'idle';
     this.craftingTimer = 0;
@@ -8919,8 +8922,13 @@ export class GameEngine {
       this.craftHoloGroup = grp;
     }
 
-    if (this.lastCraftHoloKey !== keyLbl && this.craftHoloCanvas && this.craftHoloTex) {
-      this.lastCraftHoloKey = keyLbl;
+    const useGamepad = this.gamepadConnected;
+    const gpBtn = this.settings.gamepadBindings.interact;
+    const gpStyle = this.settings.gamepadIconStyle;
+    const holoCacheKey = useGamepad ? `gp:${gpStyle}:${gpBtn}` : `kb:${keyLbl}`;
+
+    if (this.lastCraftHoloKey !== holoCacheKey && this.craftHoloCanvas && this.craftHoloTex) {
+      this.lastCraftHoloKey = holoCacheKey;
       const ctx = this.craftHoloCanvas.getContext('2d')!;
       const w = 256;
       const h = 176;
@@ -8949,7 +8957,7 @@ export class GameEngine {
 
       // Vectorized paper blowgun dart cone icon (angled diagonally, glowing cyan-blue)
       ctx.save();
-      ctx.translate(w / 2, 62);
+      ctx.translate(w / 2, 60);
       ctx.rotate(-0.32);
       ctx.strokeStyle = '#7dd3fc';
       ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
@@ -8974,20 +8982,132 @@ export class GameEngine {
       ctx.stroke();
       ctx.restore();
 
-      // Key badge & short suggestive label
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(42, 110, w - 84, 38, 10);
-      ctx.fill();
-      ctx.stroke();
+      const cx = w / 2;
+      const cy = 128;
 
-      ctx.fillStyle = '#e0f2fe';
-      ctx.font = 'bold 21px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`[${keyLbl}] CRAFT`, w / 2, 130);
+      if (useGamepad) {
+        // Draw real handcrafted controller icon matching GamepadIcons.tsx (no "CRAFT" text)
+        if (gpBtn >= 0 && gpBtn <= 3) {
+          const rOuter = 22;
+          const rInner = 18.5;
+          if (gpStyle === 'ps') {
+            const colors = ['#60a5fa', '#f87171', '#f472b6', '#4ade80']; // Cross, Circle, Square, Triangle
+            const c = colors[gpBtn];
+            ctx.beginPath();
+            ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+            ctx.fillStyle = '#181715';
+            ctx.fill();
+            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = '#090807';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
+            ctx.fillStyle = '#232220';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = c;
+            ctx.globalAlpha = 0.65;
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+
+            ctx.strokeStyle = c;
+            ctx.lineWidth = 4.2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            if (gpBtn === 0) {
+              // Cross
+              ctx.beginPath();
+              ctx.moveTo(cx - 8, cy - 8);
+              ctx.lineTo(cx + 8, cy + 8);
+              ctx.moveTo(cx + 8, cy - 8);
+              ctx.lineTo(cx - 8, cy + 8);
+              ctx.stroke();
+            } else if (gpBtn === 1) {
+              // Circle
+              ctx.beginPath();
+              ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+              ctx.stroke();
+            } else if (gpBtn === 2) {
+              // Square
+              ctx.beginPath();
+              ctx.roundRect(cx - 8.5, cy - 8.5, 17, 17, 2);
+              ctx.stroke();
+            } else {
+              // Triangle
+              ctx.beginPath();
+              ctx.moveTo(cx, cy - 9.5);
+              ctx.lineTo(cx + 9.5, cy + 7.5);
+              ctx.lineTo(cx - 9.5, cy + 7.5);
+              ctx.closePath();
+              ctx.stroke();
+            }
+          } else {
+            // Xbox (A, B, X, Y)
+            const xMeta: Record<number, { letter: string; color: string; bg: string }> = {
+              0: { letter: 'A', color: '#86efac', bg: '#166534' },
+              1: { letter: 'B', color: '#fca5a5', bg: '#991b1b' },
+              2: { letter: 'X', color: '#93c5fd', bg: '#1e40af' },
+              3: { letter: 'Y', color: '#fde047', bg: '#854d0e' },
+            };
+            const m = xMeta[gpBtn];
+            ctx.beginPath();
+            ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+            ctx.fillStyle = '#141312';
+            ctx.fill();
+            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = '#090807';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
+            ctx.fillStyle = m.bg;
+            ctx.fill();
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = m.color;
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '900 24px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(m.letter, cx, cy + 1);
+          }
+        } else {
+          // Shoulder / trigger / stick button badge
+          const btnLabel = formatGamepadButtonLabel(gpBtn, gpStyle);
+          const pillW = Math.max(66, btnLabel.length * 16 + 26);
+          ctx.fillStyle = '#1c1b19';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(cx - pillW / 2, cy - 19, pillW, 38, 12);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '900 20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(btnLabel, cx, cy + 1);
+        }
+      } else {
+        // PC: compact keycap badge with ONLY the key letter (no brackets, no "CRAFT")
+        const keyW = Math.max(52, keyLbl.length * 16 + 24);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.roundRect(cx - keyW / 2, cy - 20, keyW, 40, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = 'bold 23px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(keyLbl, cx, cy + 1);
+      }
 
       this.craftHoloTex.needsUpdate = true;
     }
