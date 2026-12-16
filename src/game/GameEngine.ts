@@ -628,6 +628,7 @@ export class GameEngine {
   private attachAnimHadOldMouthpiece = false;
   private attachAnimOldRemoved = false;
   private attachAnimHideMouthpiece = false;
+  private attachAnimHideAmmoHolder = false;
   private attachAnimOldPropMesh: THREE.Group | null = null;
   private attachAnimPropMesh: THREE.Group | null = null;
   private attachAnimSparks: Array<{
@@ -1319,7 +1320,7 @@ export class GameEngine {
     const active = this.getActiveWeapon();
     const model = createWeaponModel(
       active.level,
-      active.ammoHolder,
+      this.attachAnimHideAmmoHolder ? 'none' : active.ammoHolder,
       this.weaponMats,
       this.attachAnimHideMouthpiece ? 0 : active.mouthpieceLevel,
       active.holderDarts,
@@ -2852,6 +2853,7 @@ export class GameEngine {
       if (weapon.mouthpieceLevel === 0) return;
       const lvl = weapon.mouthpieceLevel;
       weapon.mouthpieceLevel = 0;
+      weapon.blockAutoUpgradeMouthpiece = false;
       if (!isGalleryNoDrop) {
         this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
           mouthpieceLevel: lvl,
@@ -2868,6 +2870,7 @@ export class GameEngine {
       const oldDarts = weapon.holderDarts;
       weapon.ammoHolder = 'none';
       weapon.holderDarts = 0;
+      weapon.blockAutoUpgradeAmmoHolder = false;
       if (!isGalleryNoDrop) {
         const spec = AMMO_HOLDER_SPECS[oldKind];
         this.spawnDynamicPickup(oldKind, dropX, dropZ, {
@@ -4534,45 +4537,42 @@ export class GameEngine {
     }
     this.spawnImpactBurst(new THREE.Vector3(chest.x, chest.y + 0.55, chest.z), true, 0xfbbf24);
 
-    // Compute clean floor drop spot in front of the chest (guaranteed outside slim half-walls when perched!)
+    // Compute clean floor drop spot strictly in FRONT of the chest (never behind the lid/hinges!)
     const grid = this.getCurrentGrid();
     const isElevated = chest.y > 0.2;
     const popFromY = isElevated ? chest.y + 0.36 : 0;
+    const frontX = Math.sin(chest.rotY);
+    const frontZ = Math.cos(chest.rotY);
+
     let dx = this.playerPos.x - chest.x;
     let dz = this.playerPos.z - chest.z;
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
 
-    let dropX = chest.x + dx * 1.35;
-    let dropZ = chest.z + dz * 1.35;
-    if (isElevated) {
-      // Prefer throwing perpendicular off the slim half-wall toward the player's side so it never clips or stalls on the wall
-      const frontX = Math.sin(chest.rotY);
-      const frontZ = Math.cos(chest.rotY);
-      const sideSign = dx * frontX + dz * frontZ >= 0 ? 1 : -1;
-      const outX = frontX * sideSign;
-      const outZ = frontZ * sideSign;
-      // Blend perpendicular outward direction with slight bias toward player
-      let dirX = outX * 0.78 + dx * 0.22;
-      let dirZ = outZ * 0.78 + dz * 0.22;
+    // Only bias gently toward the player when the player is on the front side of the chest
+    const forwardDot = dx * frontX + dz * frontZ;
+    let dirX = frontX;
+    let dirZ = frontZ;
+    if (forwardDot > 0.15) {
+      dirX = frontX * 0.82 + dx * 0.18;
+      dirZ = frontZ * 0.82 + dz * 0.18;
       const dLen = Math.hypot(dirX, dirZ) || 1;
       dirX /= dLen;
       dirZ /= dLen;
-      const resolved = resolveMazeCollision(
-        chest.x + dirX * 1.28,
-        chest.z + dirZ * 1.28,
-        0.46,
-        grid,
-        0,
-      );
-      dropX = resolved.x;
-      dropZ = resolved.z;
-    } else {
-      const resolved = resolveMazeCollision(dropX, dropZ, 0.36, grid, 0);
-      dropX = resolved.x;
-      dropZ = resolved.z;
     }
+
+    const throwDist = isElevated ? 1.28 : 1.32;
+    const colRadius = isElevated ? 0.46 : 0.36;
+    const resolved = resolveMazeCollision(
+      chest.x + dirX * throwDist,
+      chest.z + dirZ * throwDist,
+      colRadius,
+      grid,
+      0,
+    );
+    const dropX = resolved.x;
+    const dropZ = resolved.z;
 
     const isRobotMode = this.gameMode === 'robot_invasion';
     const active = this.getActiveWeapon();
@@ -5052,6 +5052,12 @@ export class GameEngine {
 
       active.ammoHolder = targetHolder;
       active.holderDarts = Math.min(targetSpec.capacity, incomingDarts);
+      if (oldHolder === 'drum' && targetHolder === 'quiver') {
+        // Player explicitly downgraded Drum (6) -> Quiver (3): disable auto-equip of Drums on this weapon
+        active.blockAutoUpgradeAmmoHolder = true;
+      } else if (targetHolder === 'drum') {
+        active.blockAutoUpgradeAmmoHolder = false;
+      }
 
       if (oldHolder !== 'none') {
         // Swap old ammo holder (and its stored darts!) back onto the floor so nothing is ever lost
@@ -5060,6 +5066,7 @@ export class GameEngine {
         p.kind = oldHolder === 'drum' ? 'drum' : 'quiver';
         p.holderDarts = oldDarts;
         p.label = `${oldSpec.name} (${oldDarts}/${oldSpec.capacity})`;
+        p.noAutoLootUntil = this.elapsedSeconds + 3.5;
         p.group = createPickupDisplay(p.kind, undefined, this.weaponMats, active.level);
         p.group.position.set(p.x, 0, p.z);
         this.worldDynamicGroup.add(p.group);
@@ -5069,7 +5076,7 @@ export class GameEngine {
       }
 
       if (this.activeSlot !== 1) {
-        this.startAttachmentAnimation(targetHolder);
+        this.startAttachmentAnimation(targetHolder, undefined, 0, oldHolder !== 'none');
       } else {
         this.rebuildEquippedWeaponMesh();
         this.sound.playAttachmentSnap();
@@ -5235,12 +5242,19 @@ export class GameEngine {
       const oldBocal = active.mouthpieceLevel;
       const newBocal = p.mouthpieceLevel;
       active.mouthpieceLevel = newBocal;
+      if (oldBocal > newBocal) {
+        // Player explicitly downgraded mouthpiece: disable auto-equip of higher mouthpieces on this weapon
+        active.blockAutoUpgradeMouthpiece = true;
+      } else if (newBocal > oldBocal) {
+        active.blockAutoUpgradeMouthpiece = false;
+      }
 
       if (oldBocal !== 0) {
         // Swap old Bocal back onto the ground so the player never loses attachments!
         this.worldDynamicGroup.remove(p.group);
         p.mouthpieceLevel = oldBocal;
         p.label = MOUTHPIECE_SPECS[oldBocal].name;
+        p.noAutoLootUntil = this.elapsedSeconds + 3.5;
         p.group = createPickupDisplay('mouthpiece', undefined, this.weaponMats, active.level, oldBocal);
         p.group.position.set(p.x, 0, p.z);
         this.worldDynamicGroup.add(p.group);
@@ -6524,6 +6538,7 @@ export class GameEngine {
         } else {
           if (!this.attachAnimSwapped) {
             this.attachAnimSwapped = true;
+            this.attachAnimHideAmmoHolder = false;
             if (this.attachAnimPropMesh) {
               this.weaponPivot.remove(this.attachAnimPropMesh);
               this.attachAnimPropMesh = null;
@@ -8501,6 +8516,7 @@ export class GameEngine {
         if (
           supports &&
           this.settings.autoLootAttachments &&
+          !active.blockAutoUpgradeMouthpiece &&
           canAutoLoot &&
           popSettled &&
           dist <= 1.25 &&
@@ -8526,6 +8542,7 @@ export class GameEngine {
         if (
           supports &&
           this.settings.autoLootAttachments &&
+          !active.blockAutoUpgradeAmmoHolder &&
           canAutoLoot &&
           popSettled &&
           dist <= 1.25 &&
@@ -10567,6 +10584,7 @@ export class GameEngine {
     kind: 'quiver' | 'drum' | 'mouthpiece',
     mouthpieceLevel?: Exclude<MouthpieceLevel, 0>,
     oldMouthpieceLevel: MouthpieceLevel = 0,
+    hadOldAmmoHolder = false,
   ) {
     this.clearAttachAnimation(false);
     this.posture = 'attaching';
@@ -10575,10 +10593,15 @@ export class GameEngine {
     this.attachAnimHadOldMouthpiece = kind === 'mouthpiece' && oldMouthpieceLevel > 0;
     this.attachAnimOldRemoved = false;
     this.attachAnimHideMouthpiece = false;
+    this.attachAnimHideAmmoHolder = kind !== 'mouthpiece' && hadOldAmmoHolder;
     this.attachAnimDuration =
       kind === 'mouthpiece' ? (this.attachAnimHadOldMouthpiece ? 1.58 : 1.32) : 1.28;
     this.attachAnimSwapped = false;
     this.attachAnimSoundPlayed = false;
+
+    if (this.attachAnimHideAmmoHolder) {
+      this.rebuildEquippedWeaponMesh();
+    }
 
     if (this.attachAnimHadOldMouthpiece && oldMouthpieceLevel !== 0) {
       const oldProp = createMouthpieceMesh(oldMouthpieceLevel, false, this.weaponMats);
@@ -10615,8 +10638,13 @@ export class GameEngine {
       this.attachAnimOldPropMesh = null;
     }
     const hadHiddenBocal = this.attachAnimHideMouthpiece;
+    const hadHiddenHolder = this.attachAnimHideAmmoHolder;
     this.attachAnimHideMouthpiece = false;
-    if (ensureWeaponRebuilt && ((!this.attachAnimSwapped && this.attachAnimKind !== 'none') || hadHiddenBocal)) {
+    this.attachAnimHideAmmoHolder = false;
+    if (
+      ensureWeaponRebuilt &&
+      ((!this.attachAnimSwapped && this.attachAnimKind !== 'none') || hadHiddenBocal || hadHiddenHolder)
+    ) {
       this.rebuildEquippedWeaponMesh();
     }
     if (this.posture === 'attaching') {

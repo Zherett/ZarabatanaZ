@@ -576,6 +576,10 @@ export interface WeaponSlotItem {
   ammoHolder: AmmoHolderKind; // Independent Porta-Dardos (+3) or Tambor (+6) mounted on THIS weapon
   holderDarts: number; // Independent darts tucked inside THIS weapon's ammo holder (0..3 or 0..6)
   mouthpieceLevel: MouthpieceLevel; // Independent Bocal mounted on THIS weapon
+  /** Set when player manually downgrades ammoHolder (e.g. drum -> quiver) so higher holders won't auto-equip */
+  blockAutoUpgradeAmmoHolder?: boolean;
+  /** Set when player manually downgrades mouthpiece (e.g. Lv.3 -> Lv.1) so higher mouthpieces won't auto-equip */
+  blockAutoUpgradeMouthpiece?: boolean;
 }
 
 export type GamePhase =
