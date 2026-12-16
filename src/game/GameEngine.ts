@@ -550,7 +550,14 @@ export class GameEngine {
   private galleryInteractables: GalleryWallInteractable[] = [];
   private galleryRailTargets: GalleryRailTarget[] = [];
   private galleryInfiniteMode = false;
-  private gallerySetNotebookMode: ((infinite: boolean) => void) | null = null;
+  private galleryNotebookHoloGroup: THREE.Group | null = null;
+  private gallerySetNotebookMode: ((infinite: boolean, keyLabel?: string) => void) | null = null;
+  private lastNotebookHoloKey = 'E';
+  // Discreet floating blue hologram above the focused crafting workbench
+  private craftHoloGroup: THREE.Group | null = null;
+  private craftHoloTex: THREE.CanvasTexture | null = null;
+  private craftHoloCanvas: HTMLCanvasElement | null = null;
+  private lastCraftHoloKey = '';
   private canTargets: Array<{
     id: number;
     group: THREE.Group;
@@ -1252,6 +1259,7 @@ export class GameEngine {
     }
     this.galleryInteractables = [];
     this.galleryRailTargets = [];
+    this.galleryNotebookHoloGroup = null;
     this.gallerySetNotebookMode = null;
     if (mode === 'gallery_range') {
       const built = buildGalleryRangeGeometry(this.textures, this.weaponMats);
@@ -1259,6 +1267,7 @@ export class GameEngine {
       this.mazeDispose = built.dispose;
       this.galleryInteractables = built.interactables;
       this.galleryRailTargets = built.railTargets;
+      this.galleryNotebookHoloGroup = built.notebookHoloGroup;
       this.gallerySetNotebookMode = built.setNotebookMode;
     } else {
       const built =
@@ -1885,9 +1894,19 @@ export class GameEngine {
       });
     });
 
-    // 5. Spawn hidden loose white paper sheets ONLY in crafting modes (Modo Livre & Invasão Robótica)
+    // 5. Spawn hidden loose white paper sheets ONLY in crafting modes (9 in Modo Livre; 5 spread spots in Invasão Robótica)
     if (mode === 'free_play' || mode === 'robot_invasion') {
-      PAPER_SHEET_SPAWNS.forEach((def) => {
+      const sheetDefs =
+        mode === 'robot_invasion'
+          ? PAPER_SHEET_SPAWNS.filter((d) =>
+              d.id === 'paper-1' ||
+              d.id === 'paper-3' ||
+              d.id === 'paper-4' ||
+              d.id === 'paper-7' ||
+              d.id === 'paper-9',
+            )
+          : PAPER_SHEET_SPAWNS;
+      sheetDefs.forEach((def) => {
         const cell = cellToWorld(def.col, def.row);
         const sx = cell.x + def.ox;
         const sz = cell.z + def.oz;
@@ -4246,7 +4265,7 @@ export class GameEngine {
 
     if (item.kind === 'notebook') {
       this.galleryInfiniteMode = !this.galleryInfiniteMode;
-      this.gallerySetNotebookMode?.(this.galleryInfiniteMode);
+      this.gallerySetNotebookMode?.(this.galleryInfiniteMode, this.lastNotebookHoloKey);
       this.resetAllGalleryTargetsUpright();
       this.sound.playPickup('dart');
       this.showToast(
@@ -4557,6 +4576,39 @@ export class GameEngine {
         return;
       }
       this.chestsWithoutAmmoCrate += 1;
+    }
+
+    // Invasão Robótica: Scaling loose dart chance in chests (1% base + 1% per defeated tank robot -> +2 darts!)
+    if (isRobotMode) {
+      const chestDartChance = 0.01 * (1 + this.robotsDefeated);
+      if (Math.random() < chestDartChance) {
+        const res = this.addDartsToPlayer(2);
+        if (res.added > 0) {
+          this.spawnChestReveal(chest, 'ammo');
+          const leftover = 2 - res.added;
+          if (leftover > 0) {
+            this.spawnDynamicPickup('ammo', dropX, dropZ, {
+              ammoAmount: leftover,
+              label: `DARDOS DO BAÚ (+${leftover})`,
+              popFromX: chest.x,
+              popFromY,
+              popFromZ: chest.z,
+            });
+          }
+          this.showToast(`Baú aberto! +${res.added} Dardos de Papel`, 'gold');
+        } else {
+          this.spawnDynamicPickup('ammo', dropX, dropZ, {
+            ammoAmount: 2,
+            label: 'DARDOS DO BAÚ (+2)',
+            popFromX: chest.x,
+            popFromY,
+            popFromZ: chest.z,
+          });
+          this.showToast('Baú aberto! +2 Dardos deixados à frente (bolsa cheia)', 'gold');
+        }
+        this.emitHud();
+        return;
+      }
     }
 
     const roll = Math.random();
@@ -8046,17 +8098,17 @@ export class GameEngine {
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
 
-    // Special VANT green crazy-face balloon: activates 10-second live enemy radar + guaranteed 3 darts + 10% heal + tiered mouthpieces!
+    // Special VANT green crazy-face balloon: activates 10-second live enemy radar + guaranteed 2 darts + 10% heal + tiered mouthpieces!
     if (balloon.isVant) {
       this.vantRevealTimer = this.vantRevealDuration;
       this.sound.playVantRadarPulse();
 
       const grid = this.getCurrentGrid();
-      const vantDrops: string[] = ['+3 Dardos'];
+      const vantDrops: string[] = ['+2 Dardos'];
       const dartSpot = resolveMazeCollision(balloon.x + 0.65, balloon.z, 0.36, grid, 0);
       this.spawnDynamicPickup('ammo', dartSpot.x, dartSpot.z, {
-        ammoAmount: 3,
-        label: 'DARDOS VANT (+3)',
+        ammoAmount: 2,
+        label: 'DARDOS VANT (+2)',
         popFromX: balloon.x,
         popFromZ: balloon.z,
       });
@@ -8211,8 +8263,11 @@ export class GameEngine {
       }
     }
 
-    const balloonAmmoCutoff = isRobotMode ? 0.67 : 0.72;
-    if (!robotMouthpieceDropped && bonusRoll < 0.28) {
+    // Invasão Robótica: 30% Strips (+2), 20% Page (+1), 2% Extra Dart (+1), 48% Accessories
+    const stripCutoff = isRobotMode ? 0.30 : 0.28;
+    const sheetCutoff = isRobotMode ? 0.50 : 0.52;
+    const balloonAmmoCutoff = isRobotMode ? 0.52 : 0.72;
+    if (!robotMouthpieceDropped && bonusRoll < stripCutoff) {
       this.spawnDynamicPickup('paper_strip', bonusSpot.x, bonusSpot.z, {
         stripAmount: 2,
         label: 'TIRAS DE PAPEL (+2)',
@@ -8220,7 +8275,7 @@ export class GameEngine {
         popFromZ: balloon.z,
       });
       bonusLabel = '+2 Tiras';
-    } else if (!robotMouthpieceDropped && bonusRoll < 0.52) {
+    } else if (!robotMouthpieceDropped && bonusRoll < sheetCutoff) {
       this.spawnDynamicPickup('paper_sheet', bonusSpot.x, bonusSpot.z, {
         label: 'FOLHA DE PAPEL (+1)',
         popFromX: balloon.x,
@@ -8761,8 +8816,161 @@ export class GameEngine {
       }
     }
 
+    // Update interactive 3D blue holograms (Notebook selector in Galeria de Tiro & Craft table indicator!)
+    if (this.galleryNotebookHoloGroup) {
+      const showNotebookHolo =
+        this.gameMode === 'gallery_range' &&
+        focused?.type === 'gallery_item' &&
+        focused.item.kind === 'notebook';
+      this.galleryNotebookHoloGroup.visible = showNotebookHolo;
+      if (showNotebookHolo) {
+        if (this.lastNotebookHoloKey !== keyLbl) {
+          this.lastNotebookHoloKey = keyLbl;
+          this.gallerySetNotebookMode?.(this.galleryInfiniteMode, keyLbl);
+        }
+        const bob = Math.sin(elapsed * 2.8) * 0.014;
+        this.galleryNotebookHoloGroup.position.y = focused.item.y + 0.30 + bob;
+        this.galleryNotebookHoloGroup.lookAt(
+          this.camera.position.x,
+          this.galleryNotebookHoloGroup.position.y,
+          this.camera.position.z,
+        );
+      }
+    }
+
+    if (focused?.type === 'workbench' && this.phase === 'playing') {
+      this.updateCraftTableHologram(focused.crate, keyLbl, elapsed);
+    } else if (this.craftHoloGroup) {
+      this.craftHoloGroup.visible = false;
+    }
+
     this.nearbyPrompt = prompt;
     this.nearbyPromptTone = promptTone;
+  }
+
+  /** Lazily creates and updates the discreet blue vector-dart hologram above a targeted crafting workbench */
+  private updateCraftTableHologram(crate: CrateWorkbenchDef, keyLbl: string, elapsed: number) {
+    if (!this.craftHoloGroup) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 176;
+      this.craftHoloCanvas = canvas;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.craftHoloTex = tex;
+
+      const grp = new THREE.Group();
+      const panelGeo = new THREE.PlaneGeometry(0.38, 0.26);
+      const panelMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const panel = new THREE.Mesh(panelGeo, panelMat);
+      grp.add(panel);
+
+      // Subtle holographic blue projection cone
+      const beamGeo = new THREE.ConeGeometry(0.11, 0.16, 14, 1, true);
+      beamGeo.rotateX(Math.PI);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = -0.18;
+      grp.add(beam);
+
+      grp.visible = false;
+      this.scene.add(grp);
+      this.craftHoloGroup = grp;
+    }
+
+    if (this.lastCraftHoloKey !== keyLbl && this.craftHoloCanvas && this.craftHoloTex) {
+      this.lastCraftHoloKey = keyLbl;
+      const ctx = this.craftHoloCanvas.getContext('2d')!;
+      const w = 256;
+      const h = 176;
+      ctx.clearRect(0, 0, w, h);
+
+      // Discreet translucent blue holographic pill
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, 'rgba(10, 38, 72, 0.78)');
+      bg.addColorStop(1, 'rgba(7, 24, 50, 0.84)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, w - 20, h - 20, 18);
+      ctx.fill();
+
+      // Subtle scanlines
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      for (let y = 16; y < h - 16; y += 6) {
+        ctx.fillRect(14, y, w - 28, 2);
+      }
+
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, w - 20, h - 20, 18);
+      ctx.stroke();
+
+      // Vectorized paper blowgun dart cone icon (angled diagonally, glowing cyan-blue)
+      ctx.save();
+      ctx.translate(w / 2, 62);
+      ctx.rotate(-0.32);
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+      ctx.lineWidth = 3.5;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(64, 0); // Sharp dart tip
+      ctx.lineTo(-54, -22);
+      ctx.lineTo(-42, 0);
+      ctx.lineTo(-54, 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Inner rolled paper seam lines
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(62, 0);
+      ctx.lineTo(-42, 0);
+      ctx.moveTo(12, -10);
+      ctx.lineTo(-22, 13);
+      ctx.stroke();
+      ctx.restore();
+
+      // Key badge & short suggestive label
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(42, 110, w - 84, 38, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 21px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`[${keyLbl}] CRAFT`, w / 2, 130);
+
+      this.craftHoloTex.needsUpdate = true;
+    }
+
+    const bob = Math.sin(elapsed * 2.6) * 0.016;
+    this.craftHoloGroup.visible = true;
+    this.craftHoloGroup.position.set(crate.x, crate.size + 0.38 + bob, crate.z);
+    this.craftHoloGroup.lookAt(
+      this.camera.position.x,
+      this.craftHoloGroup.position.y,
+      this.camera.position.z,
+    );
   }
 
   private updateCraftingState(dt: number) {
@@ -10320,17 +10528,15 @@ export class GameEngine {
 
     switch (spiderOrder) {
       case 1:
-        dropDarts(0, 3);
-        dropStrips(1, 4);
-        return '3 Dardos · 4 Tiras';
+        dropStrips(0, 4);
+        return '4 Tiras';
       case 2:
         dropHealth(0);
         dropStrips(1, 10);
         return 'Buff Vida · 10 Tiras';
       case 3:
-        dropDarts(0, 2);
-        dropWeapon(1, 5);
-        return '2 Dardos · Arma 2 Tiros';
+        dropWeapon(0, 5);
+        return 'Arma 2 Tiros';
       case 4:
         dropBag3(0);
         dropStrips(1, 10);

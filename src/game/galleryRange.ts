@@ -94,7 +94,8 @@ export interface GalleryRangeBuildResult {
   wallMeshes: THREE.Object3D[];
   interactables: GalleryWallInteractable[];
   railTargets: GalleryRailTarget[];
-  setNotebookMode: (infiniteMode: boolean) => void;
+  notebookHoloGroup: THREE.Group;
+  setNotebookMode: (infiniteMode: boolean, keyLabel?: string) => void;
   dispose: () => void;
 }
 
@@ -968,6 +969,139 @@ export function buildGalleryRangeGeometry(
   group.add(notebookGroup);
   disposables.push(nbCoverGeo, nbCoverMat, nbPagesGeo, nbPageSideMat, nbPageTopMat, spiralGeo, penGeo, penMat);
 
+  // Interactive 3D Floating Blue Hologram above the notebook (visible when player aims at the notebook!)
+  const holoCanvas = document.createElement('canvas');
+  holoCanvas.width = 512;
+  holoCanvas.height = 300;
+  const hCtx = holoCanvas.getContext('2d')!;
+  const holoTex = new THREE.CanvasTexture(holoCanvas);
+  holoTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(holoTex);
+
+  const drawNotebookHologram = (infiniteMode: boolean, keyLabel = 'E') => {
+    const w = 512;
+    const h = 300;
+    hCtx.clearRect(0, 0, w, h);
+
+    // Translucent holographic blue backdrop with subtle scanlines
+    const bg = hCtx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, 'rgba(8, 36, 62, 0.86)');
+    bg.addColorStop(1, 'rgba(6, 22, 42, 0.90)');
+    hCtx.fillStyle = bg;
+    hCtx.beginPath();
+    hCtx.roundRect(10, 10, w - 20, h - 20, 18);
+    hCtx.fill();
+
+    // Scanlines
+    hCtx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+    for (let y = 16; y < h - 16; y += 6) {
+      hCtx.fillRect(14, y, w - 28, 2);
+    }
+
+    // Glowing cyan border
+    hCtx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+    hCtx.lineWidth = 4;
+    hCtx.beginPath();
+    hCtx.roundRect(10, 10, w - 20, h - 20, 18);
+    hCtx.stroke();
+
+    // Header
+    hCtx.fillStyle = '#7dd3fc';
+    hCtx.font = 'bold 20px monospace';
+    hCtx.textAlign = 'center';
+    hCtx.fillText('SELETOR DE MODO · GALERIA 30M', w / 2, 46);
+
+    const drawHoloOption = (y: number, title: string, desc: string, active: boolean) => {
+      hCtx.fillStyle = active ? 'rgba(56, 189, 248, 0.26)' : 'rgba(15, 23, 42, 0.45)';
+      hCtx.strokeStyle = active ? '#38bdf8' : 'rgba(148, 163, 184, 0.35)';
+      hCtx.lineWidth = active ? 3.5 : 2;
+      hCtx.beginPath();
+      hCtx.roundRect(32, y, w - 64, 78, 12);
+      hCtx.fill();
+      hCtx.stroke();
+
+      // Active dot / ring
+      hCtx.beginPath();
+      hCtx.arc(64, y + 39, 12, 0, Math.PI * 2);
+      hCtx.strokeStyle = active ? '#38bdf8' : 'rgba(148, 163, 184, 0.5)';
+      hCtx.lineWidth = 3;
+      hCtx.stroke();
+      if (active) {
+        hCtx.fillStyle = '#7dd3fc';
+        hCtx.beginPath();
+        hCtx.arc(64, y + 39, 6, 0, Math.PI * 2);
+        hCtx.fill();
+      }
+
+      hCtx.textAlign = 'left';
+      hCtx.fillStyle = active ? '#e0f2fe' : '#94a3b8';
+      hCtx.font = 'bold 24px sans-serif';
+      hCtx.fillText(title, 92, y + 34);
+
+      hCtx.fillStyle = active ? '#7dd3fc' : '#64748b';
+      hCtx.font = '16px sans-serif';
+      hCtx.fillText(desc, 92, y + 60);
+
+      if (active) {
+        hCtx.textAlign = 'right';
+        hCtx.fillStyle = '#38bdf8';
+        hCtx.font = 'bold 16px monospace';
+        hCtx.fillText('ATIVO', w - 48, y + 44);
+      }
+    };
+
+    drawHoloOption(68, 'MODO PADRÃO', '15 alvos — ficam caídos ao acertar', !infiniteMode);
+    drawHoloOption(158, 'MODO INFINITO', 'Alvos se reerguem após 10 segundos', infiniteMode);
+
+    hCtx.textAlign = 'center';
+    hCtx.fillStyle = '#bae6fd';
+    hCtx.font = 'bold 18px monospace';
+    hCtx.fillText(`[${keyLabel}] ALTERNAR MODO`, w / 2, 272);
+
+    holoTex.needsUpdate = true;
+  };
+  drawNotebookHologram(false, 'E');
+
+  const notebookHoloGroup = new THREE.Group();
+  notebookHoloGroup.position.set(
+    GALLERY_RANGE_NOTEBOOK_POS.x,
+    GALLERY_RANGE_NOTEBOOK_POS.y + 0.34,
+    GALLERY_RANGE_NOTEBOOK_POS.z,
+  );
+  notebookHoloGroup.visible = false;
+
+  const holoPlaneGeo = new THREE.PlaneGeometry(0.56, 0.33);
+  const holoPlaneMat = new THREE.MeshBasicMaterial({
+    map: holoTex,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const holoPlane = new THREE.Mesh(holoPlaneGeo, holoPlaneMat);
+  notebookHoloGroup.add(holoPlane);
+
+  // Subtle holographic projection beam under the floating panel
+  const holoBeamGeo = new THREE.ConeGeometry(0.18, 0.22, 16, 1, true);
+  holoBeamGeo.rotateX(Math.PI);
+  const holoBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const holoBeamMesh = new THREE.Mesh(holoBeamGeo, holoBeamMat);
+  holoBeamMesh.position.y = -0.22;
+  notebookHoloGroup.add(holoBeamMesh);
+  group.add(notebookHoloGroup);
+  disposables.push(holoPlaneGeo, holoPlaneMat, holoBeamGeo, holoBeamMat);
+
+  const setNotebookMode = (infiniteMode: boolean, keyLabel = 'E') => {
+    drawNotebookPages(infiniteMode);
+    drawNotebookHologram(infiniteMode, keyLabel);
+  };
+
   interactables.push({
     id: 'counter-mode-notebook',
     kind: 'notebook',
@@ -1151,7 +1285,7 @@ export function buildGalleryRangeGeometry(
     });
     mesh.position.set(b.maxX - 0.19, sp.y, sp.z);
     mesh.rotation.y = -Math.PI / 2;
-    mesh.scale.setScalar(sp.kind === 'mouthpiece' ? 1.15 : 0.92);
+    mesh.scale.setScalar(sp.kind === 'mouthpiece' ? 0.72 : 0.92);
     group.add(mesh);
 
     const tTex = createSmallTagTexture(sp.shortTag, '#fbbf24');
@@ -1706,7 +1840,8 @@ export function buildGalleryRangeGeometry(
     wallMeshes,
     interactables,
     railTargets,
-    setNotebookMode: drawNotebookPages,
+    notebookHoloGroup,
+    setNotebookMode,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

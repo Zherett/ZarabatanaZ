@@ -926,14 +926,24 @@ export function createMouthpieceMesh(
   if (level === 2) {
     const tapeLen = coneLen * 0.36;
     const tStart = 1 - 0.36;
-    const tapeFrontR = THREE.MathUtils.lerp(frontR, rearR, tStart) + 0.0007;
-    const tapeRearR = rearR + 0.0007;
+    const coneStartR = THREE.MathUtils.lerp(frontR, rearR, tStart);
+    const tapeThick = 0.00045;
+    const tapeFrontR = coneStartR + tapeThick;
+    const tapeRearR = rearR + tapeThick;
     const tapeGeo = new THREE.CylinderGeometry(tapeRearR, tapeFrontR, tapeLen, 24, 1, true);
     tapeGeo.rotateX(Math.PI / 2);
     const tapeMesh = new THREE.Mesh(tapeGeo, mats.tape);
     tapeMesh.position.z = coneLen - tapeLen * 0.5 - 0.004;
     group.add(tapeMesh);
 
+    // Close the front step edge of the tape wrap cleanly against the PVC cone (-Z)
+    const tapeFrontRimGeo = new THREE.RingGeometry(coneStartR - 0.00015, tapeFrontR, 24);
+    const tapeFrontRim = new THREE.Mesh(tapeFrontRimGeo, mats.tape);
+    tapeFrontRim.rotation.y = Math.PI;
+    tapeFrontRim.position.z = coneLen - tapeLen - 0.004;
+    group.add(tapeFrontRim);
+
+    // Close the rear lip edge of the tape wrap flush at the mouth (+Z)
     const tapeRimGeo = new THREE.RingGeometry(rearR - 0.0002, tapeRearR, 24);
     const tapeRim = new THREE.Mesh(tapeRimGeo, mats.tape);
     tapeRim.position.z = coneLen - 0.0038;
