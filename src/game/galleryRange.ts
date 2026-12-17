@@ -685,16 +685,7 @@ export function buildGalleryRangeGeometry(
   wallMeshes.push(ground);
   disposables.push(groundGeo);
 
-  const skyGeo = new THREE.SphereGeometry(140, 28, 18);
-  const skyMat = new THREE.MeshBasicMaterial({
-    map: textures.skyMap,
-    side: THREE.BackSide,
-    fog: false,
-  });
-  const sky = new THREE.Mesh(skyGeo, skyMat);
-  sky.position.set(boothCx, 12, 22);
-  group.add(sky);
-  disposables.push(skyGeo, skyMat);
+  // Sky dome is now managed globally by AtmosphereController (fixed Noon for shooting ranges)
 
   // 2. Shooting Booth ("Quadradinho" reused from canRange!)
   const matGeo = new THREE.BoxGeometry(boothW - 0.16, 0.05, boothD - 0.16);

@@ -300,6 +300,18 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   const floorBump = textures.concreteFloorBump.clone();
   floorBump.repeat.set(16, 40);
   floorBump.needsUpdate = true;
+  const useFloorPbr = Boolean(textures.concreteFloorNormal);
+  let floorNormal: THREE.CanvasTexture | undefined;
+  let floorRoughness: THREE.CanvasTexture | undefined;
+  if (useFloorPbr) {
+    floorNormal = textures.concreteFloorNormal!.clone();
+    floorNormal.repeat.set(16, 40);
+    floorNormal.needsUpdate = true;
+    floorRoughness = textures.concreteFloorRoughness!.clone();
+    floorRoughness.repeat.set(16, 40);
+    floorRoughness.needsUpdate = true;
+    disposables.push(floorNormal, floorRoughness);
+  }
   disposables.push(floorMap, floorBump);
 
   const longWallMap = textures.concreteWallMap.clone();
@@ -330,9 +342,18 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   const floorGeo = new THREE.PlaneGeometry(W, D);
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorMap,
-    bumpMap: floorBump,
-    bumpScale: 0.045,
-    roughness: 0.9,
+    ...(useFloorPbr
+      ? {
+          normalMap: floorNormal,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap: floorRoughness,
+          roughness: 1.0,
+        }
+      : {
+          bumpMap: floorBump,
+          bumpScale: 0.045,
+          roughness: 0.9,
+        }),
     metalness: 0.02,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -768,17 +789,7 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
     }
   }
 
-  // 6. Vast open sunlit sky dome surrounding the 136m range
-  const skyGeo = new THREE.SphereGeometry(245, 28, 18);
-  const skyMat = new THREE.MeshBasicMaterial({
-    map: textures.skyMap,
-    side: THREE.BackSide,
-    fog: false,
-  });
-  const sky = new THREE.Mesh(skyGeo, skyMat);
-  sky.position.set(W / 2, 16, D / 2);
-  group.add(sky);
-  disposables.push(skyGeo, skyMat);
+  // Sky dome is now managed globally by AtmosphereController (fixed Noon for shooting ranges)
 
   return {
     group,

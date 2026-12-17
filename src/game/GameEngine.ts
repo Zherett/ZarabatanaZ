@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { AtmosphereController, TimeOfDayPreset } from './atmosphere';
 import { SoundEngine } from './audio';
 import { createGlassBottleModel } from './bottleModel';
 import { createBrownCapyCanModel, createPobrickersBarModel } from './consumableModels';
@@ -515,6 +516,7 @@ export class GameEngine {
   private isSoftwareGl: boolean;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
+  private atmosphere: AtmosphereController;
   private camera: THREE.PerspectiveCamera;
   private textures: ProceduralTextures;
   private weaponMats: WeaponMaterials;
@@ -925,40 +927,13 @@ export class GameEngine {
     this.scene.environment = envTexture;
     pmrem.dispose();
 
-    // Camera
-    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.03, 360);
+    // Camera (far = 950 so physical Sky & night starfield dome never clip in 136m shooting range)
+    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.03, 950);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
-    // Balanced warm sun key light + cool sky hemisphere fill + rim
-    const hemiLight = new THREE.HemisphereLight(0xbbe0ff, 0x4f493f, 0.85);
-    hemiLight.position.set(0, 40, 0);
-    this.scene.add(hemiLight);
-
-    const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
-    sunLight.castShadow = !this.isSoftwareGl;
-    if (!this.isSoftwareGl) {
-      sunLight.shadow.mapSize.width = 1024;
-      sunLight.shadow.mapSize.height = 1024;
-      const d = 38;
-      sunLight.shadow.camera.left = -d;
-      sunLight.shadow.camera.right = d;
-      sunLight.shadow.camera.top = d;
-      sunLight.shadow.camera.bottom = -d;
-      sunLight.shadow.camera.near = 5;
-      sunLight.shadow.camera.far = 110;
-      sunLight.shadow.bias = -0.0005;
-      sunLight.shadow.normalBias = 0.03;
-    }
-    const mazeCenter = (MAZE_GRID.length * CELL_SIZE) / 2;
-    sunLight.position.set(mazeCenter - 16, 44, mazeCenter - 14);
-    sunLight.target.position.set(mazeCenter, 0, mazeCenter);
-    this.scene.add(sunLight);
-    this.scene.add(sunLight.target);
-
-    const rimLight = new THREE.DirectionalLight(0xa3c9ee, 0.42);
-    rimLight.position.set(mazeCenter + 24, 18, mazeCenter + 26);
-    this.scene.add(rimLight);
+    // Dynamic Atmosphere, Physical Sky, 3D Moon, Clouds & 2048x2048 Shadows
+    this.atmosphere = new AtmosphereController(this.scene, this.renderer, this.isSoftwareGl);
 
     // Procedural Textures & Materials
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -1317,14 +1292,8 @@ export class GameEngine {
     this.builtArenaMode = mode;
     this.scene.add(this.mazeGroup);
 
-    // Subtle atmosphere tint matching each mode
-    if (mode === 'can_range' || mode === 'gallery_range') {
-      this.scene.fog = new THREE.FogExp2(0xcbdbe8, mode === 'gallery_range' ? 0.0042 : 0.0038);
-    } else if (mode === 'free_play' || mode === 'robot_invasion') {
-      this.scene.fog = new THREE.FogExp2(0xc4d5e3, 0.0135);
-    } else {
-      this.scene.fog = new THREE.FogExp2(0xb6cde0, 0.0175);
-    }
+    // Sync atmosphere center, fog density, shadow frustum & mode time-of-day schedule
+    this.atmosphere.configureForMode(mode, false);
   }
 
   private rebuildEquippedWeaponMesh() {
@@ -2409,6 +2378,7 @@ export class GameEngine {
 
   private beginMatchCountdown(targetMode: GameMode) {
     this.resetWorldEntities(targetMode);
+    this.atmosphere.configureForMode(targetMode, true);
     this.camera.fov = 75;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(this.playerPos.x, this.eyeHeight, this.playerPos.z);
@@ -2422,6 +2392,10 @@ export class GameEngine {
     this.requestPointerLock();
     this.emitHud();
     this.emitRadar();
+  }
+
+  public setTimeOfDayOverride(preset: TimeOfDayPreset | null) {
+    this.atmosphere.setDebugOverride(preset);
   }
 
   public startGame(mode?: GameMode) {
@@ -12157,6 +12131,7 @@ export class GameEngine {
       }
     }
 
+    this.atmosphere.update(dt, this.phase === 'playing');
     this.updateRemotePlayers(dt);
 
     if (this.arsenalActive && this.phase === 'menu') {
@@ -12207,6 +12182,7 @@ export class GameEngine {
 
     this.clearDynamicWorld();
     this.craftingRig.dispose();
+    this.atmosphere.dispose();
     this.mazeDispose();
     this.weaponMats.dispose();
     this.textures.dispose();

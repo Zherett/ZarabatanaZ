@@ -1,14 +1,25 @@
 import * as THREE from 'three';
 
+export interface PbrTextureSet {
+  map: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+}
+
 export interface ProceduralTextures {
   wallMap: THREE.CanvasTexture;
   wallBump: THREE.CanvasTexture;
   redBrickMap: THREE.CanvasTexture;
   redBrickBump: THREE.CanvasTexture;
+  redBrickNormal?: THREE.CanvasTexture;
+  redBrickRoughness?: THREE.CanvasTexture;
+  redBrickVariants?: PbrTextureSet[];
   floorMap: THREE.CanvasTexture;
   floorBump: THREE.CanvasTexture;
   concreteFloorMap: THREE.CanvasTexture;
   concreteFloorBump: THREE.CanvasTexture;
+  concreteFloorNormal?: THREE.CanvasTexture;
+  concreteFloorRoughness?: THREE.CanvasTexture;
   concreteWallMap: THREE.CanvasTexture;
   concreteWallBump: THREE.CanvasTexture;
   targetMap: THREE.CanvasTexture;
@@ -164,7 +175,63 @@ function generateWallTextures(maxAniso: number): { map: THREE.CanvasTexture; bum
   };
 }
 
-/** Authentic Brazilian red clay brick ("tijolo de barro vermelho") wall + mortar bump map (Modo Livre) */
+/**
+ * Toggles for photorealistic PBR environment textures (`public/assets/textures/*`).
+ * Set any flag to `false` to immediately restore the saved legacy procedural texture.
+ */
+export const USE_PBR_ENV_TEXTURES = {
+  redBrick: true,
+  concreteFloor: true,
+} as const;
+
+function getBaseUrl(): string {
+  const raw =
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return raw.endsWith('/') ? raw : `${raw}/`;
+}
+
+/**
+ * Loads an external seamless texture into a power-of-two CanvasTexture with an immediate fallback fill
+ * (either a solid neutral color or a legacy procedural canvas) so surfaces never flash while loading
+ * and automatically stay on the legacy texture if the file fails to load.
+ */
+function loadPhotoTextureIntoCanvas(
+  relativeAssetPath: string,
+  size: number,
+  isColor: boolean,
+  maxAniso: number,
+  repeatX: number,
+  repeatY: number,
+  fallbackFill: string | HTMLCanvasElement,
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(size, size);
+  if (typeof fallbackFill === 'string') {
+    ctx.fillStyle = fallbackFill;
+    ctx.fillRect(0, 0, size, size);
+  } else {
+    ctx.drawImage(fallbackFill, 0, 0, size, size);
+  }
+
+  const tex = configureTexture(c, isColor, maxAniso, repeatX, repeatY);
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    ctx.drawImage(img, 0, 0, size, size);
+    tex.needsUpdate = true;
+  };
+  img.onerror = () => {
+    console.warn(`[textures] Failed to load ${relativeAssetPath} — keeping fallback texture.`);
+  };
+  img.src = `${getBaseUrl()}${relativeAssetPath}`;
+
+  return tex;
+}
+
+/**
+ * [LEGACY / BACKUP] Authentic Brazilian red clay brick ("tijolo de barro vermelho") wall + mortar bump map (Modo Livre).
+ * Kept intact so we can revert at any time via USE_PBR_ENV_TEXTURES.redBrick = false.
+ */
 function generateRedBrickTextures(maxAniso: number): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const size = 512;
   const [c, ctx] = createCanvas(size, size);
@@ -237,6 +304,94 @@ function generateRedBrickTextures(maxAniso: number): { map: THREE.CanvasTexture;
   };
 }
 
+/**
+ * Loads the photorealistic PBR red clay brick set (`public/assets/textures/brick-red-*.jpg`)
+ * with instant legacy procedural fallback while streaming in.
+ * Set `USE_PBR_ENV_TEXTURES.redBrick = false` to revert immediately to the legacy procedural brick.
+ */
+function createRedBrickTextures(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  normal?: THREE.CanvasTexture;
+  roughness?: THREE.CanvasTexture;
+  variants?: PbrTextureSet[];
+} {
+  const legacy = generateRedBrickTextures(maxAniso);
+  if (!USE_PBR_ENV_TEXTURES.redBrick) {
+    return legacy;
+  }
+
+  // Repeat 2x2 across each 3.8m x 4.2m wall block -> realistic ~17.5cm x 31cm Brazilian ceramic bricks
+  const repeatX = 2;
+  const repeatY = 2;
+  const legacyCanvas = legacy.map.image as HTMLCanvasElement;
+
+  const loadBrickVariant = (prefix: string, rx: number, ry: number): PbrTextureSet => ({
+    map: loadPhotoTextureIntoCanvas(
+      `assets/textures/${prefix}-albedo.jpg`,
+      1024,
+      true,
+      maxAniso,
+      rx,
+      ry,
+      legacyCanvas,
+    ),
+    normal: loadPhotoTextureIntoCanvas(
+      `assets/textures/${prefix}-normal.jpg`,
+      1024,
+      false,
+      maxAniso,
+      rx,
+      ry,
+      '#8080ff',
+    ),
+    roughness: loadPhotoTextureIntoCanvas(
+      `assets/textures/${prefix}-roughness.jpg`,
+      1024,
+      false,
+      maxAniso,
+      rx,
+      ry,
+      '#dedede',
+    ),
+  });
+
+  // Base clean brick repeats 2x2 across each 3.8m x 4.2m wall block
+  const base = loadBrickVariant('brick-red', repeatX, repeatY);
+
+  // 12 full-wall 2x2 mosaic variants (3 per category) use repeat 1x1 so each weathered detail appears ONCE per wall
+  const variantPrefixes = [
+    // Category 1: Broken bricks with holes
+    'brick-red-broken-1',
+    'brick-red-broken-2',
+    'brick-red-broken-3',
+    // Category 2: Broken bricks + dampness + moss
+    'brick-red-moss-1',
+    'brick-red-moss-2',
+    'brick-red-moss-3',
+    // Category 3: Partial cement plaster (reboco)
+    'brick-red-plaster-1',
+    'brick-red-plaster-2',
+    'brick-red-plaster-3',
+    // Category 4: Plaster + chapisco + moss
+    'brick-red-plaster-moss-1',
+    'brick-red-plaster-moss-2',
+    'brick-red-plaster-moss-3',
+  ];
+  const variants: PbrTextureSet[] = variantPrefixes.map((prefix) => loadBrickVariant(prefix, 1, 1));
+
+  // Dispose unused legacy wrapper textures (their pixels were already copied into the fallback canvases)
+  legacy.map.dispose();
+
+  return {
+    map: base.map,
+    bump: legacy.bump,
+    normal: base.normal,
+    roughness: base.roughness,
+    variants,
+  };
+}
+
 /** Flagstone / cobblestone floor texture + bump map (Modo Tempo) */
 function generateFloorTextures(maxAniso: number): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const size = 512;
@@ -302,7 +457,10 @@ function generateFloorTextures(maxAniso: number): { map: THREE.CanvasTexture; bu
   };
 }
 
-/** Weathered, aged & slightly cracked poured concrete floor texture + bump (seamless, ZERO tile lines — Modo Livre) */
+/**
+ * [LEGACY / BACKUP] Weathered, aged & slightly cracked poured concrete floor texture + bump (seamless, ZERO tile lines — Modo Livre).
+ * Kept intact so we can revert at any time via USE_PBR_ENV_TEXTURES.concreteFloor = false.
+ */
 function generateConcreteFloorTextures(maxAniso: number): {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
@@ -551,6 +709,63 @@ function generateConcreteFloorTextures(maxAniso: number): {
   return {
     map: configureTexture(c, true, maxAniso, 11, 11),
     bump: configureTexture(bc, false, maxAniso, 11, 11),
+  };
+}
+
+/**
+ * Loads the photorealistic PBR weathered poured concrete floor set (`public/assets/textures/concrete-floor-*.jpg`)
+ * with instant legacy procedural fallback while streaming in.
+ * Set `USE_PBR_ENV_TEXTURES.concreteFloor = false` to revert immediately to the legacy procedural concrete.
+ */
+function createConcreteFloorTextures(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  normal?: THREE.CanvasTexture;
+  roughness?: THREE.CanvasTexture;
+} {
+  const legacy = generateConcreteFloorTextures(maxAniso);
+  if (!USE_PBR_ENV_TEXTURES.concreteFloor) {
+    return legacy;
+  }
+
+  // Repeat 18x18 across the ~68.6m arena -> ~3.8m per tile (crisp cement grain up close)
+  const repeatX = 18;
+  const repeatY = 18;
+  const map = loadPhotoTextureIntoCanvas(
+    'assets/textures/concrete-floor-albedo.jpg',
+    1024,
+    true,
+    maxAniso,
+    repeatX,
+    repeatY,
+    legacy.map.image as HTMLCanvasElement,
+  );
+  const normal = loadPhotoTextureIntoCanvas(
+    'assets/textures/concrete-floor-normal.jpg',
+    1024,
+    false,
+    maxAniso,
+    repeatX,
+    repeatY,
+    '#8080ff',
+  );
+  const roughness = loadPhotoTextureIntoCanvas(
+    'assets/textures/concrete-floor-roughness.jpg',
+    1024,
+    false,
+    maxAniso,
+    repeatX,
+    repeatY,
+    '#e4e4e4',
+  );
+
+  legacy.map.dispose();
+
+  return {
+    map,
+    bump: legacy.bump,
+    normal,
+    roughness,
   };
 }
 
@@ -1314,9 +1529,9 @@ function generateConcreteWallTextures(maxAniso: number): {
 
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
   const wall = generateWallTextures(maxAnisotropy);
-  const redBrick = generateRedBrickTextures(maxAnisotropy);
+  const redBrick = createRedBrickTextures(maxAnisotropy);
   const floor = generateFloorTextures(maxAnisotropy);
-  const concreteFloor = generateConcreteFloorTextures(maxAnisotropy);
+  const concreteFloor = createConcreteFloorTextures(maxAnisotropy);
   const concreteWall = generateConcreteWallTextures(maxAnisotropy);
   const targetMap = generateTargetTexture(maxAnisotropy);
   const pvcMap = createPvcTexture(maxAnisotropy);
@@ -1336,10 +1551,17 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     wall.bump,
     redBrick.map,
     redBrick.bump,
+    ...(redBrick.normal ? [redBrick.normal] : []),
+    ...(redBrick.roughness ? [redBrick.roughness] : []),
+    ...(redBrick.variants
+      ? redBrick.variants.flatMap((v) => [v.map, v.normal, v.roughness])
+      : []),
     floor.map,
     floor.bump,
     concreteFloor.map,
     concreteFloor.bump,
+    ...(concreteFloor.normal ? [concreteFloor.normal] : []),
+    ...(concreteFloor.roughness ? [concreteFloor.roughness] : []),
     concreteWall.map,
     concreteWall.bump,
     targetMap,
@@ -1361,10 +1583,15 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     wallBump: wall.bump,
     redBrickMap: redBrick.map,
     redBrickBump: redBrick.bump,
+    redBrickNormal: redBrick.normal,
+    redBrickRoughness: redBrick.roughness,
+    redBrickVariants: redBrick.variants,
     floorMap: floor.map,
     floorBump: floor.bump,
     concreteFloorMap: concreteFloor.map,
     concreteFloorBump: concreteFloor.bump,
+    concreteFloorNormal: concreteFloor.normal,
+    concreteFloorRoughness: concreteFloor.roughness,
     concreteWallMap: concreteWall.map,
     concreteWallBump: concreteWall.bump,
     targetMap,

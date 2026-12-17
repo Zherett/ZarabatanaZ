@@ -509,14 +509,24 @@ export function buildMazeGeometry(
   const worldW = cols * CELL_SIZE;
   const worldD = rows * CELL_SIZE;
 
-  // 1. Floor (Clean seamless poured concrete in Modo Livre; flagstone in Modo Tempo)
+  // 1. Floor (PBR poured concrete across maze modes when enabled; legacy flagstone in Modo Tempo if disabled)
   const floorGeo = new THREE.PlaneGeometry(worldW + 4, worldD + 4);
   floorGeo.rotateX(-Math.PI / 2);
+  const useConcretePbr = Boolean(textures.concreteFloorNormal);
   const floorMat = new THREE.MeshStandardMaterial({
-    map: isFreePlay ? textures.concreteFloorMap : textures.floorMap,
-    bumpMap: isFreePlay ? textures.concreteFloorBump : textures.floorBump,
-    bumpScale: isFreePlay ? 0.085 : 0.08,
-    roughness: isFreePlay ? 0.94 : 0.88,
+    map: useConcretePbr || isFreePlay ? textures.concreteFloorMap : textures.floorMap,
+    ...(useConcretePbr
+      ? {
+          normalMap: textures.concreteFloorNormal,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap: textures.concreteFloorRoughness,
+          roughness: 1.0,
+        }
+      : {
+          bumpMap: isFreePlay ? textures.concreteFloorBump : textures.floorBump,
+          bumpScale: isFreePlay ? 0.085 : 0.08,
+          roughness: isFreePlay ? 0.94 : 0.88,
+        }),
     metalness: 0.01,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -560,24 +570,173 @@ export function buildMazeGeometry(
     }
   }
 
-  const wallMap = isFreePlay ? textures.redBrickMap : textures.wallMap;
-  const wallBump = isFreePlay ? textures.redBrickBump : textures.wallBump;
+  const useBrickPbr = Boolean(textures.redBrickNormal);
+  const wallMap = useBrickPbr || isFreePlay ? textures.redBrickMap : textures.wallMap;
+  const wallBump = useBrickPbr || isFreePlay ? textures.redBrickBump : textures.wallBump;
 
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallMap,
-    bumpMap: wallBump,
-    bumpScale: isFreePlay ? 0.1 : 0.14,
-    roughness: 0.87,
+    ...(useBrickPbr
+      ? {
+          normalMap: textures.redBrickNormal,
+          normalScale: new THREE.Vector2(1.15, 1.15),
+          roughnessMap: textures.redBrickRoughness,
+          roughness: 1.0,
+        }
+      : {
+          bumpMap: wallBump,
+          bumpScale: isFreePlay ? 0.1 : 0.14,
+          roughness: 0.87,
+        }),
     metalness: 0.02,
   });
+
+  // Build multi-variant brick materials:
+  // 0 = clean base (repeat 2x2)
+  // 1..3 = broken-1..3, 4..6 = moss-1..3, 7..9 = plaster-1..3, 10..12 = plaster-moss-1..3 (all full-wall 1x1 mosaics)
+  const wallMats: THREE.MeshStandardMaterial[] = [wallMat];
+  if (useBrickPbr && textures.redBrickVariants && textures.redBrickVariants.length > 0) {
+    for (const v of textures.redBrickVariants) {
+      const mat = new THREE.MeshStandardMaterial({
+        map: v.map,
+        normalMap: v.normal,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughnessMap: v.roughness,
+        roughness: 1.0,
+        metalness: 0.02,
+      });
+      wallMats.push(mat);
+      disposables.push(mat);
+    }
+  }
+
+  // Deterministic anti-clustering spatial distribution (~72% clean brick, ~28% weathered split evenly across 4 categories)
+  const cellVariantMap = new Map<string, number>();
+  const cellCategoryMap = new Map<string, number>(); // 0 = clean, 1..4 = weathered categories
+  {
+    let seed = isFreePlay ? 94217 : 51829;
+    const nextRand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    const assignCell = (c: number, r: number, cleanChance: number, bottomOnly: boolean) => {
+      const key = `${c},${r}`;
+      if (wallMats.length < 13) {
+        cellVariantMap.set(key, 0);
+        cellCategoryMap.set(key, 0);
+        return;
+      }
+
+      // Inspect nearby already-assigned walls to prevent clumping & same-category neighbors
+      const forbiddenCats = new Set<number>();
+      let nearbyWeathered = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dc === 0 && dr === 0) continue;
+          const nCat = cellCategoryMap.get(`${c + dc},${r + dr}`) ?? 0;
+          if (nCat > 0) {
+            nearbyWeathered++;
+            forbiddenCats.add(nCat);
+          }
+        }
+      }
+      // Also avoid same category directly across a 1-cell corridor (distance 2 orthogonally)
+      for (const [dc, dr] of [
+        [-2, 0],
+        [2, 0],
+        [0, -2],
+        [0, 2],
+      ]) {
+        const nCat = cellCategoryMap.get(`${c + dc},${r + dr}`) ?? 0;
+        if (nCat > 0) forbiddenCats.add(nCat);
+      }
+
+      const roll = nextRand();
+      if (roll < cleanChance || nearbyWeathered >= 2) {
+        cellVariantMap.set(key, 0);
+        cellCategoryMap.set(key, 0);
+        return;
+      }
+
+      const allowedCats = [1, 2, 3, 4].filter((cat) => !forbiddenCats.has(cat));
+      if (allowedCats.length === 0) {
+        cellVariantMap.set(key, 0);
+        cellCategoryMap.set(key, 0);
+        return;
+      }
+
+      const cat = allowedCats[Math.floor(nextRand() * allowedCats.length)];
+      // Bottom-quadrant variants per category so low half-walls actually show the weathered detail:
+      // Cat 1 (broken): 1,2 | Cat 2 (moss): 4,6 | Cat 3 (plaster): 7,9 | Cat 4 (plaster-moss): 10,11
+      const bottomVariantsByCat: Record<number, number[]> = {
+        1: [1, 2],
+        2: [4, 6],
+        3: [7, 9],
+        4: [10, 11],
+      };
+      const allVariantsByCat: Record<number, number[]> = {
+        1: [1, 2, 3],
+        2: [4, 5, 6],
+        3: [7, 8, 9],
+        4: [10, 11, 12],
+      };
+      const pool = bottomOnly ? bottomVariantsByCat[cat] : allVariantsByCat[cat];
+      const variantIdx = pool[Math.floor(nextRand() * pool.length)];
+      cellVariantMap.set(key, variantIdx);
+      cellCategoryMap.set(key, cat);
+    };
+
+    for (const { c, r } of tallCoords) assignCell(c, r, 0.72, false);
+    for (const { c, r } of halfCoords) assignCell(c, r, 0.82, true);
+    for (const al of carvedAlcoves) assignCell(al.wc, al.wr, 0.78, true);
+  }
+
+  const pickWallVariantIdx = (c: number, r: number): number => cellVariantMap.get(`${c},${r}`) ?? 0;
+  let capMap: THREE.CanvasTexture | undefined;
+  let capNormal: THREE.CanvasTexture | undefined;
+  let capRoughness: THREE.CanvasTexture | undefined;
+  if (useConcretePbr) {
+    capMap = textures.concreteFloorMap.clone();
+    capMap.repeat.set(1, 1);
+    capMap.needsUpdate = true;
+    capNormal = textures.concreteFloorNormal!.clone();
+    capNormal.repeat.set(1, 1);
+    capNormal.needsUpdate = true;
+    capRoughness = textures.concreteFloorRoughness!.clone();
+    capRoughness.repeat.set(1, 1);
+    capRoughness.needsUpdate = true;
+    disposables.push(capMap, capNormal, capRoughness);
+  }
+
   const capMat = new THREE.MeshStandardMaterial({
-    color: isFreePlay ? 0x9b9d99 : 0x6f6c64,
-    roughness: 0.9,
+    color: useConcretePbr ? 0xdad8d2 : isFreePlay ? 0x9b9d99 : 0x6f6c64,
+    ...(useConcretePbr
+      ? {
+          map: capMap,
+          normalMap: capNormal,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          roughnessMap: capRoughness,
+          roughness: 1.0,
+        }
+      : {
+          roughness: 0.9,
+        }),
     metalness: 0.02,
   });
   const plinthMat = new THREE.MeshStandardMaterial({
-    color: isFreePlay ? 0x80827e : 0x52524a,
-    roughness: 0.92,
+    color: useConcretePbr ? 0xb4b2ac : isFreePlay ? 0x80827e : 0x52524a,
+    ...(useConcretePbr
+      ? {
+          map: capMap,
+          normalMap: capNormal,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          roughnessMap: capRoughness,
+          roughness: 1.0,
+        }
+      : {
+          roughness: 0.92,
+        }),
     metalness: 0.02,
   });
   disposables.push(wallMat, capMat, plinthMat);
@@ -585,29 +744,97 @@ export function buildMazeGeometry(
   const wallMeshes: THREE.Object3D[] = [floor];
   const dummy = new THREE.Object3D();
 
-  // Tall walls (4.2m)
+  /** Scales BoxGeometry UVs proportionally to world-space meters so thin caps/plinths & alcove bricks never stretch */
+  const scaleBoxUVs = (
+    geo: THREE.BoxGeometry,
+    bw: number,
+    bh: number,
+    bd: number,
+    refW = CELL_SIZE,
+    refH = WALL_HEIGHT,
+  ) => {
+    const uv = geo.attributes.uv;
+    const vScale = bh / refH;
+    const uX = bw / refW;
+    const uZ = bd / refW;
+    // BoxGeometry face order: +X (0..3), -X (4..7), +Y (8..11), -Y (12..15), +Z (16..19), -Z (20..23)
+    for (let i = 0; i < uv.count; i++) {
+      const face = Math.floor(i / 4);
+      const u = uv.getX(i);
+      const v = uv.getY(i);
+      if (face === 0 || face === 1) {
+        uv.setXY(i, u * uZ, v * vScale);
+      } else if (face === 4 || face === 5) {
+        uv.setXY(i, u * uX, v * vScale);
+      } else {
+        uv.setXY(i, u * uX, v * uZ);
+      }
+    }
+    uv.needsUpdate = true;
+  };
+
+  const CONCRETE_TILE_M = 3.0;
+
+  // Tall walls (4.2m) — weathered variants apply ONLY to face 0 (+X) while the other 5 faces stay clean brick,
+  // and each instance rotates around Y so the weathered face points into an open corridor (zero corner duplication!)
   if (tallCoords.length > 0) {
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
-    const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, tallCoords.length);
-    wallInst.castShadow = true;
-    wallInst.receiveShadow = true;
+    const buckets: Array<Array<{ c: number; r: number }>> = wallMats.map(() => []);
+    for (const coord of tallCoords) {
+      buckets[pickWallVariantIdx(coord.c, coord.r)].push(coord);
+    }
+
+    const pickOpenCorridorRotY = (c: number, r: number): number => {
+      // Local +X rotated by ry: 0 -> East (+X), PI -> West (-X), -PI/2 -> South (+Z), PI/2 -> North (-Z)
+      const candidates: number[] = [];
+      const isOpen = (cc: number, rr: number) =>
+        rr >= 0 && rr < rows && cc >= 0 && cc < cols && grid[rr][cc] !== 1;
+      if (isOpen(c + 1, r)) candidates.push(0);
+      if (isOpen(c - 1, r)) candidates.push(Math.PI);
+      if (isOpen(c, r + 1)) candidates.push(-Math.PI / 2);
+      if (isOpen(c, r - 1)) candidates.push(Math.PI / 2);
+      if (candidates.length === 0) return 0;
+      return candidates[(c * 31 + r * 17) % candidates.length];
+    };
+
+    buckets.forEach((coords, variantIdx) => {
+      if (coords.length === 0) return;
+      const instMat: THREE.Material | THREE.Material[] =
+        variantIdx === 0
+          ? wallMat
+          : [wallMats[variantIdx], wallMat, wallMat, wallMat, wallMat, wallMat];
+      const wallInst = new THREE.InstancedMesh(wallGeo, instMat, coords.length);
+      wallInst.castShadow = true;
+      wallInst.receiveShadow = true;
+      coords.forEach(({ c, r }, idx) => {
+        const { x, z } = cellToWorld(c, r);
+        dummy.position.set(x, WALL_HEIGHT / 2, z);
+        dummy.rotation.set(0, variantIdx === 0 ? 0 : pickOpenCorridorRotY(c, r), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        wallInst.setMatrixAt(idx, dummy.matrix);
+      });
+      wallInst.instanceMatrix.needsUpdate = true;
+      wallInst.computeBoundingSphere();
+      group.add(wallInst);
+      wallMeshes.push(wallInst);
+    });
 
     const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12);
+    scaleBoxUVs(capGeo, CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12, CONCRETE_TILE_M, CONCRETE_TILE_M);
     const capInst = new THREE.InstancedMesh(capGeo, capMat, tallCoords.length);
     capInst.castShadow = true;
     capInst.receiveShadow = true;
 
     const plinthGeo = new THREE.BoxGeometry(CELL_SIZE + 0.1, 0.26, CELL_SIZE + 0.1);
+    scaleBoxUVs(plinthGeo, CELL_SIZE + 0.1, 0.26, CELL_SIZE + 0.1, CONCRETE_TILE_M, CONCRETE_TILE_M);
     const plinthInst = new THREE.InstancedMesh(plinthGeo, plinthMat, tallCoords.length);
     plinthInst.receiveShadow = true;
 
     tallCoords.forEach(({ c, r }, idx) => {
       const { x, z } = cellToWorld(c, r);
-      dummy.position.set(x, WALL_HEIGHT / 2, z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      wallInst.setMatrixAt(idx, dummy.matrix);
 
       dummy.position.set(x, WALL_HEIGHT + 0.08, z);
       dummy.updateMatrix();
@@ -617,41 +844,17 @@ export function buildMazeGeometry(
       dummy.updateMatrix();
       plinthInst.setMatrixAt(idx, dummy.matrix);
     });
-    wallInst.instanceMatrix.needsUpdate = true;
     capInst.instanceMatrix.needsUpdate = true;
     plinthInst.instanceMatrix.needsUpdate = true;
-    wallInst.computeBoundingSphere();
     capInst.computeBoundingSphere();
     plinthInst.computeBoundingSphere();
 
-    group.add(wallInst, capInst, plinthInst);
-    wallMeshes.push(wallInst);
+    group.add(capInst, plinthInst);
     disposables.push(wallGeo, capGeo, plinthGeo);
   }
 
   // Half-height slim red clay brick walls (0.62m thick, 1.54m top — fits supply chests snugly!)
   if (halfCoords.length > 0) {
-    const scaleBoxUVs = (geo: THREE.BoxGeometry, bw: number, bh: number, bd: number) => {
-      const uv = geo.attributes.uv;
-      const vScale = bh / WALL_HEIGHT;
-      const uX = bw / CELL_SIZE;
-      const uZ = bd / CELL_SIZE;
-      // BoxGeometry face order: +X (0..3), -X (4..7), +Y (8..11), -Y (12..15), +Z (16..19), -Z (20..23)
-      for (let i = 0; i < uv.count; i++) {
-        const face = Math.floor(i / 4);
-        const u = uv.getX(i);
-        const v = uv.getY(i);
-        if (face === 0 || face === 1) {
-          uv.setXY(i, u * uZ, v * vScale);
-        } else if (face === 4 || face === 5) {
-          uv.setXY(i, u * uX, v * vScale);
-        } else {
-          uv.setXY(i, u * uX, v * uZ);
-        }
-      }
-      uv.needsUpdate = true;
-    };
-
     const cachedWallGeos = new Map<string, THREE.BoxGeometry>();
     const cachedCapGeos = new Map<string, THREE.BoxGeometry>();
 
@@ -674,11 +877,21 @@ export function buildMazeGeometry(
         let cGeo = cachedCapGeos.get(key);
         if (!cGeo) {
           cGeo = new THREE.BoxGeometry(bw + 0.08, 0.12, bd + 0.08);
+          scaleBoxUVs(cGeo, bw + 0.08, 0.12, bd + 0.08, CONCRETE_TILE_M, CONCRETE_TILE_M);
           cachedCapGeos.set(key, cGeo);
           disposables.push(cGeo);
         }
 
-        const wMesh = new THREE.Mesh(wGeo, wallMat);
+        const variantIdx = pickWallVariantIdx(c, r);
+        let halfMeshMat: THREE.Material | THREE.Material[] = wallMat;
+        if (variantIdx > 0) {
+          const vMat = wallMats[variantIdx];
+          // Apply weathered texture to only ONE long side face so front/back & ends stay clean brick
+          const isHoriz = bw >= bd;
+          const targetFace = isHoriz ? ((c + r) % 2 === 0 ? 4 : 5) : (c + r) % 2 === 0 ? 0 : 1;
+          halfMeshMat = [0, 1, 2, 3, 4, 5].map((f) => (f === targetFace ? vMat : wallMat));
+        }
+        const wMesh = new THREE.Mesh(wGeo, halfMeshMat);
         wMesh.position.set(bx, HALF_WALL_HEIGHT * 0.5, bz);
         wMesh.castShadow = true;
         wMesh.receiveShadow = true;
@@ -694,8 +907,8 @@ export function buildMazeGeometry(
     }
   }
 
-  // 3. Hanging ivy / vines ONLY in classic mossy Modo Tempo
-  if (!isFreePlay && tallCoords.length > 0) {
+  // 3. Hanging ivy / vines ONLY when using legacy mossy Modo Tempo walls (hidden when PBR red brick is active)
+  if (!isFreePlay && !useBrickPbr && tallCoords.length > 0) {
     const vineTransforms: {
       x: number;
       y: number;
@@ -840,12 +1053,19 @@ export function buildMazeGeometry(
     const backD = CELL_SIZE - openD; // 2.65m solid wall behind the alcove
 
     const cheekGeo = new THREE.BoxGeometry(cheekW, WALL_HEIGHT, CELL_SIZE);
+    scaleBoxUVs(cheekGeo, cheekW, WALL_HEIGHT, CELL_SIZE);
     const upperGeo = new THREE.BoxGeometry(openW, upperH, CELL_SIZE);
+    scaleBoxUVs(upperGeo, openW, upperH, CELL_SIZE);
     const backGeo = new THREE.BoxGeometry(openW, openH, backD);
+    scaleBoxUVs(backGeo, openW, openH, backD);
     const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12);
+    scaleBoxUVs(capGeo, CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12, CONCRETE_TILE_M, CONCRETE_TILE_M);
     const jambGeo = new THREE.BoxGeometry(0.12, openH + 0.04, 0.14);
+    scaleBoxUVs(jambGeo, 0.12, openH + 0.04, 0.14, CONCRETE_TILE_M, CONCRETE_TILE_M);
     const lintelGeo = new THREE.BoxGeometry(openW + 0.28, 0.14, 0.16);
+    scaleBoxUVs(lintelGeo, openW + 0.28, 0.14, 0.16, CONCRETE_TILE_M, CONCRETE_TILE_M);
     const sidePlinthGeo = new THREE.BoxGeometry(cheekW + 0.06, 0.26, CELL_SIZE + 0.1);
+    scaleBoxUVs(sidePlinthGeo, cheekW + 0.06, 0.26, CELL_SIZE + 0.1, CONCRETE_TILE_M, CONCRETE_TILE_M);
     disposables.push(cheekGeo, upperGeo, backGeo, capGeo, jambGeo, lintelGeo, sidePlinthGeo);
 
     for (const al of carvedAlcoves) {
@@ -854,22 +1074,23 @@ export function buildMazeGeometry(
       aGroup.position.set(center.x, 0, center.z);
       aGroup.rotation.y = al.rotY; // Local +Z opens straight into the corridor!
 
-      const leftCheek = new THREE.Mesh(cheekGeo, wallMat);
+      const alcoveMat = wallMats[pickWallVariantIdx(al.wc, al.wr)];
+      const leftCheek = new THREE.Mesh(cheekGeo, alcoveMat);
       leftCheek.position.set(-(openW * 0.5 + cheekW * 0.5), WALL_HEIGHT * 0.5, 0);
       leftCheek.castShadow = true;
       leftCheek.receiveShadow = true;
 
-      const rightCheek = new THREE.Mesh(cheekGeo, wallMat);
+      const rightCheek = new THREE.Mesh(cheekGeo, alcoveMat);
       rightCheek.position.set(openW * 0.5 + cheekW * 0.5, WALL_HEIGHT * 0.5, 0);
       rightCheek.castShadow = true;
       rightCheek.receiveShadow = true;
 
-      const upperWall = new THREE.Mesh(upperGeo, wallMat);
+      const upperWall = new THREE.Mesh(upperGeo, alcoveMat);
       upperWall.position.set(0, openH + upperH * 0.5, 0);
       upperWall.castShadow = true;
       upperWall.receiveShadow = true;
 
-      const backWall = new THREE.Mesh(backGeo, wallMat);
+      const backWall = new THREE.Mesh(backGeo, alcoveMat);
       backWall.position.set(0, openH * 0.5, -CELL_SIZE * 0.5 + backD * 0.5);
       backWall.castShadow = true;
       backWall.receiveShadow = true;
@@ -898,17 +1119,7 @@ export function buildMazeGeometry(
     }
   }
 
-  // 5. Sunlit open sky dome surrounding the labyrinth
-  const skyGeo = new THREE.SphereGeometry(140, 28, 18);
-  const skyMat = new THREE.MeshBasicMaterial({
-    map: textures.skyMap,
-    side: THREE.BackSide,
-    fog: false,
-  });
-  const sky = new THREE.Mesh(skyGeo, skyMat);
-  sky.position.set(worldW / 2, 12, worldD / 2);
-  group.add(sky);
-  disposables.push(skyGeo, skyMat);
+  // Sky dome is now managed globally by AtmosphereController (physical Sky + clouds + night starfield & 3D moon)
 
   return {
     group,
