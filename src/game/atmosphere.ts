@@ -370,6 +370,7 @@ export class AtmosphereController {
   private currentMode: GameMode = 'time_attack';
   private arenaCenter = new THREE.Vector3();
   private cycleElapsed = 0;
+  private updateThrottle = 0;
   private debugOverride: TimeOfDayPreset | null = null;
   private fogDensity = 0.014;
 
@@ -397,17 +398,18 @@ export class AtmosphereController {
     this.sunLight = new THREE.DirectionalLight(0xffe4b8, 1.85);
     this.sunLight.castShadow = !isSoftwareGl;
     if (!isSoftwareGl) {
-      this.sunLight.shadow.mapSize.width = 2048;
-      this.sunLight.shadow.mapSize.height = 2048;
-      const d = 42;
+      // 1024x1024 with tight frustum (d = 35) keeps crisp shadows at 4x lower GPU cost than 2048x2048
+      this.sunLight.shadow.mapSize.width = 1024;
+      this.sunLight.shadow.mapSize.height = 1024;
+      const d = 35;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
       this.sunLight.shadow.camera.bottom = -d;
       this.sunLight.shadow.camera.near = 4;
-      this.sunLight.shadow.camera.far = 140;
-      this.sunLight.shadow.bias = -0.0004;
-      this.sunLight.shadow.normalBias = 0.028;
+      this.sunLight.shadow.camera.far = 135;
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.032;
     }
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
@@ -434,11 +436,10 @@ export class AtmosphereController {
       fog: false,
     });
     this.starDome = new THREE.Mesh(starGeo, this.starMat);
-    this.starDome.renderOrder = -20;
     this.skyRoot.add(this.starDome);
 
     const cloudTex = createCloudLayerTexture();
-    const cloudGeo = new THREE.SphereGeometry(290, 32, 20);
+    const cloudGeo = new THREE.SphereGeometry(290, 24, 16);
     this.cloudMat = new THREE.MeshBasicMaterial({
       map: cloudTex,
       color: 0xffffff,
@@ -449,7 +450,6 @@ export class AtmosphereController {
       fog: false,
     });
     this.cloudDome = new THREE.Mesh(cloudGeo, this.cloudMat);
-    this.cloudDome.renderOrder = -10;
     this.skyRoot.add(this.cloudDome);
 
     // 3D Moon + Halo
@@ -519,7 +519,7 @@ export class AtmosphereController {
     } else {
       this.arenaCenter.set(mazeCenter, 0, mazeCenter);
       this.fogDensity = mode === 'time_attack' ? 0.0115 : 0.0105;
-      this.updateShadowFrustum(42);
+      this.updateShadowFrustum(35);
     }
 
     this.skyRoot.position.set(this.arenaCenter.x, 12, this.arenaCenter.z);
@@ -541,7 +541,12 @@ export class AtmosphereController {
     if (advanceCycle && !this.debugOverride) {
       if (this.currentMode === 'free_play' || this.currentMode === 'robot_invasion') {
         this.cycleElapsed += dt;
-        this.applyCurrentState();
+        // Throttle uniform/light updates to 10Hz (imperceptible on a 3-4 min cycle, saves per-frame CPU/GPU overhead)
+        this.updateThrottle += dt;
+        if (this.updateThrottle >= 0.1) {
+          this.updateThrottle = 0;
+          this.applyCurrentState();
+        }
       }
     }
   }

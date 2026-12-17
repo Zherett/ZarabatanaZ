@@ -2385,20 +2385,15 @@ export function createMenuCrateDiorama(
   const tableHeight = 0.86;
   const topY = tableHeight + 0.004;
 
-  // Lightweight fallback tabletop until mesa-bar.glb finishes loading
-  const fallbackTop = new THREE.Mesh(
-    new THREE.BoxGeometry(0.92, 0.06, 0.92),
-    new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.78, metalness: 0.04 }),
-  );
-  fallbackTop.position.y = tableHeight - 0.03;
-  root.add(fallbackTop);
+  // Keep the menu table diorama hidden until mesa-bar.glb finishes loading so no floating legless plank ever flashes
+  root.visible = false;
 
   loadBarTableTemplate().then((template) => {
     if (!template) return;
-    fallbackTop.visible = false;
     const table = template.clone(true);
     table.scale.setScalar(tableHeight);
     root.add(table);
+    root.visible = true;
   });
 
   // 1. Level 3 Blowgun (Dois Cabos) equipped with 6-Dart Drum resting diagonally on the bar table

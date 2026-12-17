@@ -66,7 +66,7 @@ function configureTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = Math.min(maxAnisotropy, 8);
+  tex.anisotropy = Math.min(maxAnisotropy, isColor ? 8 : 4);
   tex.needsUpdate = true;
   return tex;
 }
