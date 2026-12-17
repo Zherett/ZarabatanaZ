@@ -53,6 +53,7 @@ import {
 } from '../game/types';
 import { ArsenalCarouselModal, ArsenalStageControls } from './ArsenalCarouselModal';
 import { GamepadActionIcon, GamepadButtonIcon } from './GamepadIcons';
+import { isModeBriefingSkipped, ModeBriefingModal } from './ModeBriefingModal';
 import { MultiplayerSnapshot } from '../game/multiplayer';
 import {
   DartTargetEmblem,
@@ -835,6 +836,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 }) => {
   const [modeSelectOpen, setModeSelectOpen] = useState(false);
   const [rangeSelectOpen, setRangeSelectOpen] = useState(false);
+  const [briefingMode, setBriefingMode] = useState<GameMode | null>(null);
+  const [briefingOrigin, setBriefingOrigin] = useState<'modes' | 'range'>('modes');
   const [workshopHubOpen, setWorkshopHubOpen] = useState(false);
   const [workshopCategory, setWorkshopCategory] = useState<WorkshopCategory>('weapons');
   const [arsenalOpen, setArsenalOpen] = useState(false);
@@ -935,6 +938,26 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       }
     });
   }, [settingsOpen, settingsFocusIdx, hud.gamepadConnected, hud.settings.gamepadEnabled]);
+
+  const launchOrShowBriefing = (mode: GameMode, origin: 'modes' | 'range') => {
+    setHowToPlayOpen(false);
+    setSettingsOpen(false);
+    if (isModeBriefingSkipped(mode)) {
+      setRangeSelectOpen(false);
+      setModeSelectOpen(false);
+      setBriefingMode(null);
+      onStart(mode);
+      return;
+    }
+    setBriefingOrigin(origin);
+    setBriefingMode(mode);
+  };
+
+  useEffect(() => {
+    if (hud.phase !== 'menu' && briefingMode !== null) {
+      setBriefingMode(null);
+    }
+  }, [hud.phase, briefingMode]);
 
   // Unified Gamepad UI Navigation across Main Menu, Mode Select, Pause, Settings, How To Play, and End Screens
   useEffect(() => {
@@ -1059,6 +1082,20 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
       // 3. Main Menu or Mode Select
       if (hud.phase === 'menu') {
         if (arsenalOpen) return;
+        if (briefingMode) {
+          if (action === 'back') {
+            onPlayMenuNavSound(false);
+            setBriefingMode(null);
+          } else if (action === 'confirm' || action === 'menu') {
+            onPlayMenuNavSound(true);
+            const target = briefingMode;
+            setBriefingMode(null);
+            setModeSelectOpen(false);
+            setRangeSelectOpen(false);
+            onStart(target);
+          }
+          return;
+        }
         if (multiplayerOpen) {
           if (action === 'back' || action === 'menu') {
             onPlayMenuNavSound(false);
@@ -1073,8 +1110,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
             setModeSelectOpen(true);
           } else if (action === 'confirm' || action === 'menu') {
             onPlayMenuNavSound(true);
-            setRangeSelectOpen(false);
-            onStart('can_range');
+            launchOrShowBriefing('can_range', 'range');
           }
           return;
         }
@@ -1098,17 +1134,14 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
           } else if (action === 'confirm' || action === 'menu') {
             onPlayMenuNavSound(true);
             if (modeFocusIdx === 0) {
-              setModeSelectOpen(false);
-              onStart('time_attack');
+              launchOrShowBriefing('time_attack', 'modes');
             } else if (modeFocusIdx === 1) {
-              setModeSelectOpen(false);
-              onStart('free_play');
+              launchOrShowBriefing('free_play', 'modes');
             } else if (modeFocusIdx === 2) {
               setModeSelectOpen(false);
               setRangeSelectOpen(true);
             } else if (modeFocusIdx === 3) {
-              setModeSelectOpen(false);
-              onStart('robot_invasion');
+              launchOrShowBriefing('robot_invasion', 'modes');
             } else {
               setModeSelectOpen(false);
             }
@@ -1210,6 +1243,11 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
     settingsOpen,
     howToPlayOpen,
     modeSelectOpen,
+    rangeSelectOpen,
+    briefingMode,
+    arsenalOpen,
+    multiplayerOpen,
+    workshopHubOpen,
     capturingGamepadBind,
     mainFocusIdx,
     modeFocusIdx,
@@ -1387,6 +1425,30 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         subscribeGamepadNav={subscribeGamepadNav}
         onPlayMenuNavSound={onPlayMenuNavSound}
         stageControls={arsenalStageControls}
+      />
+    );
+  }
+
+  if (isMenu && briefingMode) {
+    return (
+      <ModeBriefingModal
+        mode={briefingMode}
+        onBack={() => {
+          onPlayMenuNavSound(false);
+          setBriefingMode(null);
+          if (briefingOrigin === 'range') {
+            setRangeSelectOpen(true);
+          } else {
+            setModeSelectOpen(true);
+          }
+        }}
+        onStartMode={(targetMode) => {
+          onPlayMenuNavSound(true);
+          setBriefingMode(null);
+          setModeSelectOpen(false);
+          setRangeSelectOpen(false);
+          onStart(targetMode);
+        }}
       />
     );
   }
@@ -2374,11 +2436,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setRangeSelectOpen(false);
-                        setModeSelectOpen(false);
-                        setHowToPlayOpen(false);
-                        setSettingsOpen(false);
-                        onStart('can_range');
+                        onPlayMenuNavSound(true);
+                        launchOrShowBriefing('can_range', 'range');
                       }}
                       className="group relative w-full text-left px-5 py-4 bg-[rgba(14,28,38,0.9)] hover:bg-[rgba(20,42,56,0.96)] border-2 border-cyan-400/90 shadow-[0_0_22px_rgba(34,211,238,0.24)] rounded-sm transition-all cursor-pointer"
                     >
@@ -2405,11 +2464,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setRangeSelectOpen(false);
-                        setModeSelectOpen(false);
-                        setHowToPlayOpen(false);
-                        setSettingsOpen(false);
-                        onStart('gallery_range');
+                        onPlayMenuNavSound(true);
+                        launchOrShowBriefing('gallery_range', 'range');
                       }}
                       className="group relative w-full text-left px-5 py-4 bg-[rgba(34,24,14,0.9)] hover:bg-[rgba(48,34,18,0.96)] border-2 border-amber-400/90 shadow-[0_0_22px_rgba(251,191,36,0.22)] rounded-sm transition-all cursor-pointer"
                     >
@@ -2608,10 +2664,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       type="button"
                       onMouseEnter={() => setModeFocusIdx(0)}
                       onClick={() => {
-                        setModeSelectOpen(false);
-                        setHowToPlayOpen(false);
-                        setSettingsOpen(false);
-                        onStart('time_attack');
+                        onPlayMenuNavSound(true);
+                        launchOrShowBriefing('time_attack', 'modes');
                       }}
                       className={`group relative w-full text-left px-5 py-4 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400/95 shadow-[0_0_22px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer ${
                         modeFocusIdx === 0 ? 'ring-2 ring-amber-300/80' : ''
@@ -2650,10 +2704,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       type="button"
                       onMouseEnter={() => setModeFocusIdx(1)}
                       onClick={() => {
-                        setModeSelectOpen(false);
-                        setHowToPlayOpen(false);
-                        setSettingsOpen(false);
-                        onStart('free_play');
+                        onPlayMenuNavSound(true);
+                        launchOrShowBriefing('free_play', 'modes');
                       }}
                       className={`group relative w-full text-left px-5 py-4 bg-[rgba(18,32,26,0.88)] hover:bg-[rgba(24,48,38,0.95)] border-2 border-emerald-400/85 shadow-[0_0_20px_rgba(16,185,129,0.22)] rounded-sm transition-all cursor-pointer ${
                         modeFocusIdx === 1 ? 'ring-2 ring-emerald-300/80' : ''
@@ -2734,10 +2786,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       type="button"
                       onMouseEnter={() => setModeFocusIdx(3)}
                       onClick={() => {
-                        setModeSelectOpen(false);
-                        setHowToPlayOpen(false);
-                        setSettingsOpen(false);
-                        onStart('robot_invasion');
+                        onPlayMenuNavSound(true);
+                        launchOrShowBriefing('robot_invasion', 'modes');
                       }}
                       className={`group relative w-full text-left px-5 py-4 bg-[rgba(40,14,16,0.9)] hover:bg-[rgba(58,18,22,0.96)] border-2 border-red-400/90 shadow-[0_0_22px_rgba(239,68,68,0.26)] rounded-sm transition-all cursor-pointer ${
                         modeFocusIdx === 3 ? 'ring-2 ring-red-300/80' : ''
