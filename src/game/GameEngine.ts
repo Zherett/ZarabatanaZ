@@ -463,6 +463,7 @@ interface ActiveRobot {
   reloadTimer: number;
   reloadDuration: number;
   hitFlashTimer: number;
+  stepSoundTimer: number;
 }
 
 interface CollectibleDropDart {
@@ -704,6 +705,14 @@ export class GameEngine {
 
   // Player preferences & chest-exclusive temporary boosts
   private stealthNoiseThrottle = 0;
+  private soundRipples: Array<{
+    x: number;
+    z: number;
+    maxRadius: number;
+    age: number;
+    duration: number;
+    kind: 'player' | 'balloon';
+  }> = [];
   private settings: GameSettings = loadSavedSettings();
   private boostTimers: Record<BoostKind, number> = {
     stamina: 0,
@@ -2949,6 +2958,9 @@ export class GameEngine {
     if (this.weaponSwapTimer <= 0) {
       this.weaponSwapTimer = this.weaponSwapDuration;
       this.sound.playAimShift();
+      if (this.phase === 'playing') {
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 3.0, 'player');
+      }
     } else if (this.weaponSwapTimer < this.weaponSwapDuration * 0.55) {
       this.weaponSwapTimer = this.weaponSwapDuration * 0.65;
     }
@@ -3448,7 +3460,7 @@ export class GameEngine {
         this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
-        this.emitNoise(this.playerPos.x, this.playerPos.z, 6.0, 'player');
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 7.3, 'player');
       }
     } else if (e.code === 'KeyC' && !e.repeat) {
       if (!this.isGrounded) {
@@ -4016,7 +4028,7 @@ export class GameEngine {
     );
 
     this.sound.playBlow(spec.hasScope, spec.isDoubleBarrel || spec.isFiveBarrel);
-    this.emitNoise(this.playerPos.x, this.playerPos.z, 3.0, 'player');
+    this.emitNoise(this.playerPos.x, this.playerPos.z, 4.0, 'player');
     this.triggerGamepadRumble(spec.hasScope ? 140 : 75, spec.hasScope ? 0.5 : 0.25, spec.hasScope ? 0.45 : 0.15);
 
     this.camera.updateMatrixWorld(true);
@@ -4624,6 +4636,7 @@ export class GameEngine {
           : -1;
 
     this.sound.playChestOpen();
+    this.emitNoise(chest.x, chest.z, 8.0, 'player');
     if (this.multiplayerMode !== null) {
       this.mpCallbacks?.onChestOpened(chest.id);
     }
@@ -5534,7 +5547,7 @@ export class GameEngine {
         this.playerVy = 8.05;
         this.isGrounded = false;
         this.sound.playJump();
-        this.emitNoise(this.playerPos.x, this.playerPos.z, 6.0, 'player');
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 7.3, 'player');
       }
       if (justPressed('slide')) {
         if (!this.isGrounded) {
@@ -8498,7 +8511,7 @@ export class GameEngine {
     balloon.respawnTimer = balloon.isVant ? this.getNextVantSpawnDelay() : BALLOON_RESPAWN_SECONDS;
 
     // Notify robots within 15m of the balloon pop (+4s speed boost & investigation unless player was spotted closer!)
-    this.emitNoise(balloon.x, balloon.z, 15.0, 'balloon');
+    this.emitNoise(balloon.x, balloon.z, 18.0, 'balloon');
 
     // 100% guaranteed dart recovery right where the balloon popped!
     this.spawnTargetDartDrop(balloon.x, balloon.y, balloon.z);
@@ -10251,6 +10264,7 @@ export class GameEngine {
       reloadTimer: 0,
       reloadDuration: isBoss ? 2.6 : isFive ? 3.2 : 2.2,
       hitFlashTimer: 0,
+      stepSoundTimer: 0.12 + Math.random() * 0.15,
     });
 
     if (isBoss) {
@@ -10267,7 +10281,83 @@ export class GameEngine {
   }
 
   /** Emits an acoustic event to all active robots within `radius` meters */
+  /** Computes spatial distance (m) and stereo pan (-0.88..+0.88) from a world point to the player */
+  private getSpatialAudioParams(x: number, z: number): { dist: number; pan: number } {
+    const dx = x - this.playerPos.x;
+    const dz = z - this.playerPos.z;
+    const dist = Math.hypot(dx, dz);
+    // Player camera right vector in XZ plane: yaw=0 faces -Z, so +X is right -> (cos(yaw), -sin(yaw))
+    const rightX = Math.cos(this.playerYaw);
+    const rightZ = -Math.sin(this.playerYaw);
+    const pan = THREE.MathUtils.clamp((dx * rightX + dz * rightZ) / Math.max(2.5, dist), -0.88, 0.88);
+    return { dist, pan };
+  }
+
+  /** Picks a walkable flanking waypoint on a side/opposite corridor around the player relative to the spotting robot */
+  private pickFlankTargetAroundPlayer(
+    ally: ActiveRobot,
+    spotter: ActiveRobot,
+    grid: number[][],
+  ): { x: number; z: number } {
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const isSpider = ally.variant === 'spider';
+    const px = this.playerPos.x;
+    const pz = this.playerPos.z;
+    const pCol = THREE.MathUtils.clamp(Math.floor(px / CELL_SIZE), 1, cols - 2);
+    const pRow = THREE.MathUtils.clamp(Math.floor(pz / CELL_SIZE), 1, rows - 2);
+
+    // Direction from spotter -> player; flankers prefer cells perpendicular or behind the player!
+    const spDx = px - spotter.x;
+    const spDz = pz - spotter.z;
+    const spLen = Math.max(0.001, Math.hypot(spDx, spDz));
+    const fwdX = spDx / spLen;
+    const fwdZ = spDz / spLen;
+    // Pick left or right flank side based on ally's current side relative to spotter->player line
+    const cross = (ally.x - spotter.x) * fwdZ - (ally.z - spotter.z) * fwdX;
+    const sideSign = cross >= 0 ? 1 : -1;
+    const perpX = -fwdZ * sideSign;
+    const perpZ = fwdX * sideSign;
+
+    let bestScore = -Infinity;
+    let bestPt = { x: px, z: pz };
+    for (let dr = -3; dr <= 3; dr++) {
+      for (let dc = -3; dc <= 3; dc++) {
+        const cc = pCol + dc;
+        const rr = pRow + dr;
+        if (rr <= 0 || rr >= rows - 1 || cc <= 0 || cc >= cols - 1) continue;
+        const cell = grid[rr][cc];
+        if (cell === 1 || (cell === 2 && !isSpider)) continue;
+        const distCells = Math.hypot(dc, dr);
+        if (distCells < 1.5 || distCells > 3.5) continue;
+
+        const wpt = cellToWorld(cc, rr);
+        const vx = wpt.x - px;
+        const vz = wpt.z - pz;
+        const vLen = Math.max(0.001, Math.hypot(vx, vz));
+        // Favor perpendicular flank & slight rear wrap-around, and reasonably close to ally
+        const sideAlign = (vx * perpX + vz * perpZ) / vLen;
+        const rearAlign = (vx * fwdX + vz * fwdZ) / vLen;
+        const allyDist = Math.hypot(wpt.x - ally.x, wpt.z - ally.z);
+        const score = sideAlign * 2.2 + rearAlign * 1.1 - allyDist * 0.08;
+        if (score > bestScore) {
+          bestScore = score;
+          bestPt = wpt;
+        }
+      }
+    }
+    return bestPt;
+  }
+
   private emitNoise(x: number, z: number, radius: number, kind: 'player' | 'balloon' | 'near_miss') {
+    // Visual acoustic wave ripple on radar minimap (always shown for player & balloon noises!)
+    if (kind === 'player' || kind === 'balloon') {
+      const duration = kind === 'balloon' ? 0.95 : Math.min(0.85, 0.42 + radius * 0.038);
+      this.soundRipples.push({ x, z, maxRadius: radius, age: 0, duration, kind });
+      if (this.soundRipples.length > 14) {
+        this.soundRipples.shift();
+      }
+    }
     if (this.robots.length === 0) return;
     for (const r of this.robots) {
       const dist = Math.hypot(x - r.x, z - r.z);
@@ -10326,22 +10416,22 @@ export class GameEngine {
   private updateRobots(dt: number) {
     if (this.gameMode !== 'robot_invasion') return;
 
-    // Emit periodic player movement / crafting acoustic ripples (crouch 1m, craft 4m, walk 5m, slide 7m, sprint 8m)
+    // Emit periodic player movement / crafting acoustic ripples (crouch 1.5m, craft 4.2m, walk 6.5m, slide 9m, sprint 10m)
     this.stealthNoiseThrottle -= dt;
     if (this.stealthNoiseThrottle <= 0) {
       this.stealthNoiseThrottle = 0.25;
       if (this.phase === 'crafting' && this.craftingStage !== 'idle') {
-        this.emitNoise(this.playerPos.x, this.playerPos.z, 4.0, 'player');
+        this.emitNoise(this.playerPos.x, this.playerPos.z, 4.2, 'player');
       } else if (this.phase === 'playing') {
         const horizSpeed = Math.hypot(this.lastHorizVelX, this.lastHorizVelZ);
         if (horizSpeed > 0.45 && this.isGrounded) {
           const radius = this.isSliding
-            ? 7.0
+            ? 9.0
             : this.isSprinting
-              ? 8.0
+              ? 10.0
               : this.isCrouching
-                ? 1.0
-                : 5.0;
+                ? 1.5
+                : 6.5;
           this.emitNoise(this.playerPos.x, this.playerPos.z, radius, 'player');
         }
       }
@@ -10466,11 +10556,16 @@ export class GameEngine {
           if (r.state !== 'chase') {
             r.state = 'chase';
             r.spottedReactionTimer = reactionBase;
-            // Short 6m chain alert to nearby allies when locating the player
+            // 10m chain alert to nearby allies when locating the player -> allies attempt to FLANK around side corridors!
             for (const ally of this.robots) {
               if (ally.id === r.id || ally.state === 'chase') continue;
-              if (Math.hypot(ally.x - r.x, ally.z - r.z) <= 6.0) {
-                this.alertRobotToNoise(ally, this.playerPos.x, this.playerPos.z, 'near_miss');
+              if (Math.hypot(ally.x - r.x, ally.z - r.z) <= 10.0) {
+                const flankPt = this.pickFlankTargetAroundPlayer(ally, r, grid);
+                this.alertRobotToNoise(ally, flankPt.x, flankPt.z, 'near_miss');
+                ally.investigateTimer = 7.5;
+                ally.lastSeenX = this.playerPos.x;
+                ally.lastSeenZ = this.playerPos.z;
+                ally.recentPlayerTimer = 8.0;
               }
             }
           }
@@ -10629,6 +10724,21 @@ export class GameEngine {
           }
         } else {
           r.stuckTimer = 0;
+        }
+
+        // Spatial proximity movement audio: cardboard tank treads vs spider leg footsteps + mechanical clicks
+        if (actualMoved > 0.002) {
+          r.stepSoundTimer -= dt;
+          if (r.stepSoundTimer <= 0) {
+            const { dist: aDist, pan: aPan } = this.getSpatialAudioParams(r.x, r.z);
+            if (isSpider) {
+              this.sound.playRobotSpiderStep(aDist, aPan);
+              r.stepSoundTimer = r.speedBoostTimer > 0 ? 0.14 : 0.19;
+            } else {
+              this.sound.playRobotTankTread(aDist, aPan, r.variant === 'boss');
+              r.stepSoundTimer = r.speedBoostTimer > 0 ? 0.19 : 0.26;
+            }
+          }
         }
       }
 
@@ -10850,6 +10960,15 @@ export class GameEngine {
 
     if (r.hitsRemaining > 0) {
       this.sound.playTargetHit(true);
+      // High-pitched angry robotic screech: normal robots on every lost life; Boss specifically at 5/10 HP!
+      const { dist: screechDist, pan: screechPan } = this.getSpatialAudioParams(r.x, r.z);
+      if (r.variant === 'boss') {
+        if (r.hitsRemaining === 5) {
+          this.sound.playRobotAngryScreech(screechDist, screechPan, true);
+        }
+      } else {
+        this.sound.playRobotAngryScreech(screechDist, screechPan, false);
+      }
       this.score += 120;
       const name =
         r.variant === 'boss'
@@ -11910,6 +12029,16 @@ export class GameEngine {
       cellSize: CELL_SIZE,
       grid: this.getCurrentGrid(),
       blips,
+      soundRipples:
+        this.soundRipples.length > 0
+          ? this.soundRipples.map((sr) => ({
+              x: sr.x,
+              z: sr.z,
+              maxRadius: sr.maxRadius,
+              progress: Math.min(1, sr.age / sr.duration),
+              kind: sr.kind,
+            }))
+          : undefined,
       areaLabel:
         this.gameMode === 'robot_invasion'
           ? 'PÁTIO DE TIJOLOS · INVASÃO ROBÓTICA'
@@ -12127,6 +12256,16 @@ export class GameEngine {
         if (this.hudThrottle >= 0.25) {
           this.hudThrottle = 0;
           this.emitHud();
+        }
+      }
+    }
+
+    // Advance visual acoustic ripples on minimap
+    if (this.soundRipples.length > 0) {
+      for (let i = this.soundRipples.length - 1; i >= 0; i--) {
+        this.soundRipples[i].age += dt;
+        if (this.soundRipples[i].age >= this.soundRipples[i].duration) {
+          this.soundRipples.splice(i, 1);
         }
       }
     }

@@ -304,6 +304,45 @@ export const RadarMinimap: React.FC<RadarMinimapProps> = ({
         }
       }
 
+      // Expanding acoustic sound wave ripples (shows exact real-world hearing radius!)
+      if (radar.soundRipples && radar.soundRipples.length > 0) {
+        for (const sr of radar.soundRipples) {
+          const dx = sr.x - radar.playerX;
+          const dz = sr.z - radar.playerZ;
+          const rx = dx * cosY - dz * sinY;
+          const fwd = -dx * sinY - dz * cosY;
+          const px = HALF + rx * SCALE;
+          const py = HALF - fwd * SCALE;
+
+          const p = Math.max(0, Math.min(1, sr.progress));
+          const eased = 1 - (1 - p) * (1 - p);
+          const curR = Math.max(2, sr.maxRadius * SCALE * (0.12 + 0.88 * eased));
+          const alpha = (1 - p) * (sr.kind === 'balloon' ? 0.85 : sr.maxRadius >= 7.0 ? 0.78 : 0.62);
+          if (alpha <= 0.02) continue;
+
+          const rgb =
+            sr.kind === 'balloon'
+              ? '251, 146, 60'
+              : sr.maxRadius >= 7.0
+                ? '250, 204, 21'
+                : '125, 211, 252';
+
+          ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = sr.maxRadius >= 7.0 ? 1.8 : 1.3;
+          ctx.beginPath();
+          ctx.arc(px, py, curR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (curR > 6) {
+            ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.35).toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(px, py, curR * 0.68, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+
       // Center player directional arrow pointing UP
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();

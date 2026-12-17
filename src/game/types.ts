@@ -914,6 +914,15 @@ export interface RadarBlip {
   type: 'target' | 'crate' | 'weapon' | 'quiver' | 'ammo' | 'drone' | 'enemy' | 'boss';
 }
 
+export interface RadarSoundRipple {
+  x: number;
+  z: number;
+  maxRadius: number;
+  /** 0..1 expansion progress */
+  progress: number;
+  kind: 'player' | 'balloon';
+}
+
 export interface RadarSnapshot {
   playerX: number;
   playerZ: number;
@@ -921,6 +930,7 @@ export interface RadarSnapshot {
   cellSize: number;
   grid: number[][]; // 0 = floor, 1 = tall wall, 2 = half-height wall
   blips: RadarBlip[];
+  soundRipples?: RadarSoundRipple[];
   areaLabel: string;
   stealthState?: StealthState;
   stealthLevel?: number; // 0..1 circular yellow fill progress

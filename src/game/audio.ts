@@ -1618,5 +1618,209 @@ export class SoundEngine {
       crunch.stop(t0 + 0.21);
     }
   }
+
+  /** Helper: connects a node to destination with optional stereo panning */
+  private connectWithPan(ctx: AudioContext, node: AudioNode, pan: number) {
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.88, Math.min(0.88, pan));
+      node.connect(panner);
+      panner.connect(ctx.destination);
+    } else {
+      node.connect(ctx.destination);
+    }
+  }
+
+  /**
+   * Spatial Tank Robot movement sound: cardboard caterpillar tread rustle + low mechanical gear whirr.
+   * Volume scales smoothly with distance so the player can clearly gauge proximity.
+   */
+  public playRobotTankTread(distanceMeters: number, pan = 0, isBoss = false) {
+    const maxDist = isBoss ? 34 : 26;
+    if (distanceMeters > maxDist) return;
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+
+    const norm = Math.max(0, 1 - distanceMeters / maxDist);
+    const atten = norm * norm * (isBoss ? 1.25 : 1.0);
+    if (atten < 0.015) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = Math.min(1.0, atten);
+    this.connectWithPan(ctx, master, pan);
+
+    // 1. Cardboard tread scuff / friction rumble (bandpass noise burst)
+    const tread = ctx.createBufferSource();
+    tread.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isBoss ? 290 : 390, now);
+    bp.Q.value = 1.4;
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.001, now);
+    tg.gain.linearRampToValueAtTime(0.22, now + 0.035);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    tread.connect(bp);
+    bp.connect(tg);
+    tg.connect(master);
+    tread.start(now, Math.random() * 0.6, 0.21);
+
+    // 2. Mechanical motor gear hum + subtle tread clack
+    const motor = ctx.createOscillator();
+    motor.type = 'sawtooth';
+    const baseFreq = isBoss ? 72 : 108;
+    motor.frequency.setValueAtTime(baseFreq, now);
+    motor.frequency.linearRampToValueAtTime(baseFreq * 1.12, now + 0.09);
+    motor.frequency.linearRampToValueAtTime(baseFreq * 0.96, now + 0.19);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(isBoss ? 380 : 540, now);
+
+    const mg = ctx.createGain();
+    mg.gain.setValueAtTime(0.001, now);
+    mg.gain.linearRampToValueAtTime(0.11, now + 0.03);
+    mg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+    motor.connect(lp);
+    lp.connect(mg);
+    mg.connect(master);
+    motor.start(now);
+    motor.stop(now + 0.21);
+  }
+
+  /**
+   * Spatial Spider Robot walking sound: crisp leg taps on concrete + subtle servo mechanical click.
+   */
+  public playRobotSpiderStep(distanceMeters: number, pan = 0) {
+    const maxDist = 24;
+    if (distanceMeters > maxDist) return;
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+
+    const norm = Math.max(0, 1 - distanceMeters / maxDist);
+    const atten = norm * norm;
+    if (atten < 0.015) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = Math.min(1.0, atten);
+    this.connectWithPan(ctx, master, pan);
+
+    // 1. Sharp leg tip tap on concrete floor
+    const tap = ctx.createBufferSource();
+    tap.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1650 + Math.random() * 450, now);
+    hp.Q.value = 2.4;
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.001, now);
+    tg.gain.linearRampToValueAtTime(0.24, now + 0.006);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    tap.connect(hp);
+    hp.connect(tg);
+    tg.connect(master);
+    tap.start(now, Math.random() * 0.8, 0.065);
+
+    // 2. Subtle high mechanical servo chirp/click
+    const servo = ctx.createOscillator();
+    servo.type = 'triangle';
+    const sf = 780 + Math.random() * 240;
+    servo.frequency.setValueAtTime(sf, now);
+    servo.frequency.exponentialRampToValueAtTime(sf * 0.58, now + 0.045);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.095, now + 0.008);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    servo.connect(sg);
+    sg.connect(master);
+    servo.start(now);
+    servo.stop(now + 0.055);
+  }
+
+  /**
+   * High-pitched angry robotic screech/chirp played when a robot loses a life
+   * (or when the Boss reaches 5/10 HP). Spatialized by distance & stereo pan.
+   */
+  public playRobotAngryScreech(distanceMeters: number, pan = 0, isBoss = false) {
+    const maxDist = isBoss ? 58 : 38;
+    if (distanceMeters > maxDist) return;
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    const norm = Math.max(0.08, 1 - distanceMeters / maxDist);
+    const atten = (0.18 + 0.82 * norm * norm) * (isBoss ? 1.15 : 1.0);
+    const now = ctx.currentTime;
+
+    const master = ctx.createGain();
+    master.gain.value = Math.min(1.0, atten);
+    this.connectWithPan(ctx, master, pan);
+
+    const dur = isBoss ? 0.62 : 0.36;
+
+    // Carrier high-pitched robotic sawtooth screech
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    if (isBoss) {
+      osc.frequency.setValueAtTime(1150, now);
+      osc.frequency.exponentialRampToValueAtTime(2450, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.32);
+      osc.frequency.exponentialRampToValueAtTime(2700, now + 0.48);
+      osc.frequency.exponentialRampToValueAtTime(680, now + dur);
+    } else {
+      osc.frequency.setValueAtTime(1480, now);
+      osc.frequency.exponentialRampToValueAtTime(2850, now + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(1220, now + 0.22);
+      osc.frequency.exponentialRampToValueAtTime(2600, now + dur);
+    }
+
+    // Fast harsh vibrato / FM modulation for unmistakable angry mechanical texture
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(isBoss ? 34 : 46, now);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(isBoss ? 220 : 190, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isBoss ? 1950 : 2300, now);
+    bp.Q.value = 2.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(isBoss ? 0.32 : 0.24, now + 0.025);
+    gain.gain.setValueAtTime(isBoss ? 0.28 : 0.2, now + dur * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(bp);
+    bp.connect(gain);
+    gain.connect(master);
+
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.02);
+    lfo.stop(now + dur + 0.02);
+
+    // Extra metallic harmonic screech layer for Boss rage at 5/10 HP
+    if (isBoss) {
+      const sub = ctx.createOscillator();
+      sub.type = 'square';
+      sub.frequency.setValueAtTime(420, now);
+      sub.frequency.exponentialRampToValueAtTime(980, now + 0.2);
+      sub.frequency.exponentialRampToValueAtTime(260, now + dur);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.001, now);
+      sg.gain.linearRampToValueAtTime(0.16, now + 0.04);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      sub.connect(sg);
+      sg.connect(master);
+      sub.start(now);
+      sub.stop(now + dur + 0.02);
+    }
+  }
 }
 
