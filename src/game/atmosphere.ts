@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { CAN_RANGE_DEPTH, CAN_RANGE_WIDTH } from './canRange';
 import { GALLERY_RANGE_BOOTH } from './galleryRange';
 import { CELL_SIZE, MAZE_GRID } from './maze';
@@ -34,10 +33,12 @@ interface AtmosphereKeyframe {
   bgColor: THREE.Color;
   envIntensity: number;
   exposure: number;
-  turbidity: number;
-  rayleigh: number;
-  mieCoefficient: number;
-  mieDirectionalG: number;
+  /** Sky shader linear colors (zenith -> mid -> horizon) */
+  skyZenith: THREE.Color;
+  skyMid: THREE.Color;
+  skyHorizon: THREE.Color;
+  sunGlowColor: THREE.Color;
+  sunGlowStrength: number;
   cloudColor: THREE.Color;
   cloudOpacity: number;
   /** 0 = full day, 1 = full starry night with moon */
@@ -48,68 +49,72 @@ const KEYFRAMES: Record<TimeOfDayPreset, AtmosphereKeyframe> = {
   morning: {
     elevationDeg: 25,
     azimuthDeg: 58,
-    sunColor: new THREE.Color(0xffe4b8),
+    sunColor: new THREE.Color(0xffe6bd),
     sunIntensity: 1.85,
-    hemiSky: new THREE.Color(0x9fd2ff),
+    hemiSky: new THREE.Color(0xa6d6ff),
     hemiGround: new THREE.Color(0x6d5f4e),
     hemiIntensity: 0.72,
     rimColor: new THREE.Color(0x8ec5f8),
     rimIntensity: 0.36,
-    fogColor: new THREE.Color(0xcfe0ee),
-    bgColor: new THREE.Color(0x8fc1ea),
+    fogColor: new THREE.Color(0xd2e3f0),
+    bgColor: new THREE.Color(0x9bc9ec),
     envIntensity: 0.44,
     exposure: 1.04,
-    turbidity: 4.2,
-    rayleigh: 1.55,
-    mieCoefficient: 0.0055,
-    mieDirectionalG: 0.82,
-    cloudColor: new THREE.Color(0xfff4e4),
-    cloudOpacity: 0.56,
+    skyZenith: new THREE.Color(0x2b6eb8),
+    skyMid: new THREE.Color(0x74b2e3),
+    skyHorizon: new THREE.Color(0xf2e1c8),
+    sunGlowColor: new THREE.Color(0xffe8bf),
+    sunGlowStrength: 0.72,
+    cloudColor: new THREE.Color(0xfff6ea),
+    cloudOpacity: 0.48,
     nightFactor: 0.0,
   },
   noon: {
     elevationDeg: 62,
     azimuthDeg: 148,
-    sunColor: new THREE.Color(0xfff6e8),
+    sunColor: new THREE.Color(0xfff7eb),
     sunIntensity: 2.1,
-    hemiSky: new THREE.Color(0x82c4ff),
+    hemiSky: new THREE.Color(0x86c7ff),
     hemiGround: new THREE.Color(0x635a4f),
     hemiIntensity: 0.78,
     rimColor: new THREE.Color(0x9dd0fa),
     rimIntensity: 0.38,
-    fogColor: new THREE.Color(0xc8dff0),
-    bgColor: new THREE.Color(0x74b5eb),
+    fogColor: new THREE.Color(0xcce2f2),
+    bgColor: new THREE.Color(0x7bb9ee),
     envIntensity: 0.54,
     exposure: 1.08,
-    turbidity: 2.2,
-    rayleigh: 0.95,
-    mieCoefficient: 0.0035,
-    mieDirectionalG: 0.78,
+    skyZenith: new THREE.Color(0x1f64ba),
+    skyMid: new THREE.Color(0x5fa4e0),
+    skyHorizon: new THREE.Color(0xcce4f5),
+    sunGlowColor: new THREE.Color(0xfffbe8),
+    sunGlowStrength: 0.55,
     cloudColor: new THREE.Color(0xffffff),
-    cloudOpacity: 0.6,
+    cloudOpacity: 0.52,
     nightFactor: 0.0,
   },
   sunset: {
     elevationDeg: 11,
     azimuthDeg: 252,
-    sunColor: new THREE.Color(0xff8b42),
-    sunIntensity: 2.25,
-    hemiSky: new THREE.Color(0x8b7cb8),
-    hemiGround: new THREE.Color(0x5c3b2c),
-    hemiIntensity: 0.62,
-    rimColor: new THREE.Color(0x5c74b8),
-    rimIntensity: 0.44,
-    fogColor: new THREE.Color(0xd58d6c),
-    bgColor: new THREE.Color(0xc97458),
-    envIntensity: 0.3,
-    exposure: 1.0,
-    turbidity: 9.5,
-    rayleigh: 3.1,
-    mieCoefficient: 0.012,
-    mieDirectionalG: 0.88,
-    cloudColor: new THREE.Color(0xffb482),
-    cloudOpacity: 0.65,
-    nightFactor: 0.14,
+    sunColor: new THREE.Color(0xff9b54),
+    sunIntensity: 2.2,
+    hemiSky: new THREE.Color(0x9398c8),
+    hemiGround: new THREE.Color(0x5c3e30),
+    hemiIntensity: 0.64,
+    rimColor: new THREE.Color(0x6c86c4),
+    rimIntensity: 0.42,
+    fogColor: new THREE.Color(0xdca98c),
+    bgColor: new THREE.Color(0xd59e7d),
+    envIntensity: 0.32,
+    exposure: 1.02,
+    // Natural realistic golden-hour sunset: cool blue-indigo zenith -> soft lavender/slate mid -> warm golden peach horizon
+    skyZenith: new THREE.Color(0x2d4878),
+    skyMid: new THREE.Color(0x7e83a6),
+    skyHorizon: new THREE.Color(0xf4b27a),
+    sunGlowColor: new THREE.Color(0xffcc88),
+    sunGlowStrength: 0.95,
+    cloudColor: new THREE.Color(0xffcfa6),
+    cloudOpacity: 0.54,
+    nightFactor: 0.12,
   },
   night: {
     elevationDeg: 38,
@@ -125,12 +130,13 @@ const KEYFRAMES: Record<TimeOfDayPreset, AtmosphereKeyframe> = {
     bgColor: new THREE.Color(0x070d1a),
     envIntensity: 0.16,
     exposure: 0.92,
-    turbidity: 1.5,
-    rayleigh: 0.35,
-    mieCoefficient: 0.002,
-    mieDirectionalG: 0.7,
-    cloudColor: new THREE.Color(0x284068),
-    cloudOpacity: 0.32,
+    skyZenith: new THREE.Color(0x040814),
+    skyMid: new THREE.Color(0x0a162e),
+    skyHorizon: new THREE.Color(0x16294a),
+    sunGlowColor: new THREE.Color(0x7aa4e0),
+    sunGlowStrength: 0.2,
+    cloudColor: new THREE.Color(0x283f66),
+    cloudOpacity: 0.28,
     nightFactor: 1.0,
   },
 };
@@ -161,37 +167,72 @@ function smoothstep(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
-/** Procedural deep-night starry sky dome with subtle Milky Way glow */
-function createStarfieldTexture(): THREE.CanvasTexture {
-  const w = 2048;
-  const h = 1024;
+/**
+ * Static 1024x512 RGB mask texture packed ONCE at startup (zero per-frame canvas redraws or GPU uploads!):
+ * - Red channel: soft multi-puff daytime/sunset clouds
+ * - Green channel: crisp night stars + subtle Milky Way haze
+ */
+function createSkyDetailMaskTexture(): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d')!;
-  const rand = seededRand(202612);
+  const rand = seededRand(44109);
 
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#040814');
-  grad.addColorStop(0.35, '#091329');
-  grad.addColorStop(0.62, '#101f3d');
-  grad.addColorStop(0.85, '#17294a');
-  grad.addColorStop(1.0, '#0b1426');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle diagonal Milky Way nebula band
+  // Use 'lighter' additive blending so Red (clouds) and Green (stars) stay cleanly separated
+  ctx.globalCompositeOperation = 'lighter';
+
+  // 1. Red channel: soft natural wispy cloud bands in upper sky (y = 35..220)
+  const drawCloudPuff = (cx: number, cy: number, rx: number, ry: number, intensity: number) => {
+    for (const ox of [-w, 0, w]) {
+      const px = cx + ox;
+      if (px + rx < 0 || px - rx > w) continue;
+      ctx.save();
+      ctx.translate(px, cy);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+      g.addColorStop(0, `rgba(255, 0, 0, ${intensity})`);
+      g.addColorStop(0.55, `rgba(255, 0, 0, ${intensity * 0.42})`);
+      g.addColorStop(1, 'rgba(255, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  for (let cl = 0; cl < 24; cl++) {
+    const baseX = rand() * w;
+    const baseY = 48 + rand() * 155;
+    const puffs = 4 + Math.floor(rand() * 4);
+    for (let p = 0; p < puffs; p++) {
+      const px = baseX + (rand() - 0.5) * 105;
+      const py = baseY + (rand() - 0.5) * 24;
+      const rx = 34 + rand() * 62;
+      const ry = 9 + rand() * 17;
+      drawCloudPuff(px, py, rx, ry, 0.22 + rand() * 0.22);
+    }
+  }
+
+  // 2. Green channel: crisp stars + faint Milky Way band in upper hemisphere
+  const starRand = seededRand(202612);
   ctx.save();
-  ctx.translate(w * 0.5, h * 0.34);
-  ctx.rotate(-0.22);
-  for (let i = 0; i < 42; i++) {
-    const x = (rand() - 0.5) * w * 1.1;
-    const y = (rand() - 0.5) * 160;
-    const rx = 70 + rand() * 160;
-    const ry = 24 + rand() * 55;
-    const g = ctx.createRadialGradient(x, y, 4, x, y, rx);
-    g.addColorStop(0, 'rgba(130, 165, 225, 0.06)');
-    g.addColorStop(1, 'rgba(130, 165, 225, 0)');
+  ctx.translate(w * 0.5, h * 0.28);
+  ctx.rotate(-0.2);
+  for (let i = 0; i < 28; i++) {
+    const x = (starRand() - 0.5) * w * 1.1;
+    const y = (starRand() - 0.5) * 85;
+    const rx = 45 + starRand() * 90;
+    const ry = 15 + starRand() * 32;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+    g.addColorStop(0, 'rgba(0, 255, 0, 0.07)');
+    g.addColorStop(1, 'rgba(0, 255, 0, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
@@ -199,27 +240,19 @@ function createStarfieldTexture(): THREE.CanvasTexture {
   }
   ctx.restore();
 
-  // Crisp stars in upper hemisphere
-  for (let i = 0; i < 1600; i++) {
-    const x = rand() * w;
-    const y = rand() * h * 0.62;
-    const r = rand() < 0.88 ? 0.7 + rand() * 0.9 : 1.5 + rand() * 1.4;
-    const alpha = 0.25 + rand() * 0.75;
-    const tint = rand();
-    const col =
-      tint < 0.7
-        ? `rgba(240, 246, 255, ${alpha})`
-        : tint < 0.88
-          ? `rgba(195, 222, 255, ${alpha})`
-          : `rgba(255, 232, 200, ${alpha})`;
-    ctx.fillStyle = col;
+  for (let i = 0; i < 950; i++) {
+    const x = starRand() * w;
+    const y = starRand() * h * 0.49;
+    const r = starRand() < 0.86 ? 0.55 + starRand() * 0.65 : 1.1 + starRand() * 0.9;
+    const a = 0.35 + starRand() * 0.65;
+    ctx.fillStyle = `rgba(0, 255, 0, ${a})`;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
@@ -238,7 +271,6 @@ function createMoonTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#e7edf7';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft lunar maria (darker basalt plains)
   for (let i = 0; i < 18; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -252,7 +284,6 @@ function createMoonTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Subtle craters
   for (let i = 0; i < 55; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -293,58 +324,72 @@ function createMoonGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Soft translucent cloud layer texture (transparent background so it layers over physical Sky & Night dome) */
-function createCloudLayerTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 512;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d')!;
-  const rand = seededRand(44109);
-
-  ctx.clearRect(0, 0, w, h);
-
-  const drawCloudPuff = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
-    for (const ox of [-w, 0, w]) {
-      const px = cx + ox;
-      if (px + rx < 0 || px - rx > w) continue;
-      ctx.save();
-      ctx.translate(px, cy);
-      ctx.scale(1, ry / rx);
-      const g = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
-      g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-      g.addColorStop(0.55, `rgba(250, 252, 255, ${alpha * 0.45})`);
-      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  };
-
-  // Build organic multi-puff cloud clusters in the upper sky band (y = 55..220)
-  for (let cl = 0; cl < 22; cl++) {
-    const baseX = rand() * w;
-    const baseY = 62 + rand() * 145;
-    const puffs = 4 + Math.floor(rand() * 4);
-    for (let p = 0; p < puffs; p++) {
-      const px = baseX + (rand() - 0.5) * 95;
-      const py = baseY + (rand() - 0.5) * 24;
-      const rx = 32 + rand() * 58;
-      const ry = 10 + rand() * 18;
-      drawCloudPuff(px, py, rx, ry, 0.22 + rand() * 0.22);
-    }
+const SKY_VERT_SHADER = /* glsl */ `
+  varying vec3 vDir;
+  varying vec2 vUv;
+  void main() {
+    vDir = normalize(position);
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
+`;
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
+/**
+ * Ultra-fast single-pass opaque atmospheric sky shader (~15 ALU ops + 1 static mask fetch):
+ * - Color-accurate linear gradient (zenith -> mid -> horizon, zero double-gamma!)
+ * - Razor-sharp Sun disc + soft Mie atmospheric glow aligned with real directional shadows
+ * - Slowly drifting tinted clouds (Red channel) + crisp night stars (Green channel)
+ */
+const SKY_FRAG_SHADER = /* glsl */ `
+  uniform vec3 uZenith;
+  uniform vec3 uMid;
+  uniform vec3 uHorizon;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunGlowColor;
+  uniform float uSunGlowStrength;
+  uniform float uSunDiscAlpha;
+  uniform vec3 uCloudColor;
+  uniform float uCloudOpacity;
+  uniform float uCloudOffset;
+  uniform float uStarOpacity;
+  uniform sampler2D uMaskTex;
+
+  varying vec3 vDir;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 dir = normalize(vDir);
+    float h = clamp(dir.y, 0.0, 1.0);
+
+    // Smooth atmospheric vertical gradient (horizon -> mid -> zenith)
+    vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.24, h));
+    col = mix(col, uZenith, smoothstep(0.18, 0.78, h));
+
+    // Soft directional Mie glow + crisp sun disc aligned with shadows
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+    float wideGlow = pow(sunDot, 5.0) * 0.42 * uSunGlowStrength;
+    float tightGlow = pow(sunDot, 48.0) * 0.75 * uSunGlowStrength;
+    float sunDisc = smoothstep(0.9990, 0.99965, sunDot) * 2.4 * uSunDiscAlpha;
+    col += uSunGlowColor * (wideGlow + tightGlow) + vec3(1.0, 0.98, 0.92) * sunDisc;
+
+    // Sample packed static mask: R = drifting clouds, G = stars
+    float cloudMask = texture2D(uMaskTex, vec2(fract(vUv.x + uCloudOffset), vUv.y)).r;
+    float starMask = texture2D(uMaskTex, vUv).g;
+
+    // Stars (dimmed behind clouds and near horizon)
+    float starVis = starMask * uStarOpacity * smoothstep(0.03, 0.22, h) * (1.0 - cloudMask * 0.75);
+    col += vec3(0.86, 0.92, 1.0) * starVis;
+
+    // Softly tinted clouds (fading smoothly near horizon)
+    float cloudAmt = clamp(cloudMask * uCloudOpacity * smoothstep(0.02, 0.16, h), 0.0, 0.92);
+    vec3 litCloud = uCloudColor + uSunGlowColor * (pow(sunDot, 8.0) * 0.35 * uSunGlowStrength);
+    col = mix(col, litCloud, cloudAmt);
+
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
 
 export class AtmosphereController {
   private readonly scene: THREE.Scene;
@@ -356,11 +401,9 @@ export class AtmosphereController {
   private readonly rimLight: THREE.DirectionalLight;
 
   private readonly skyRoot: THREE.Group;
-  private readonly physicalSky: Sky;
-  private readonly starDome: THREE.Mesh;
-  private readonly starMat: THREE.MeshBasicMaterial;
-  private readonly cloudDome: THREE.Mesh;
-  private readonly cloudMat: THREE.MeshBasicMaterial;
+  private readonly skyMat: THREE.ShaderMaterial;
+  private readonly skyDome: THREE.Mesh;
+
   private readonly moonGroup: THREE.Group;
   private readonly moonMat: THREE.MeshBasicMaterial;
   private readonly moonGlowMat: THREE.SpriteMaterial;
@@ -371,16 +414,13 @@ export class AtmosphereController {
   private arenaCenter = new THREE.Vector3();
   private cycleElapsed = 0;
   private updateThrottle = 0;
+  private cloudOffset = 0;
   private debugOverride: TimeOfDayPreset | null = null;
-  private fogDensity = 0.014;
+  private fogDensity = 0.0115;
 
-  // Reusable scratch objects to avoid per-frame allocations
   private readonly tmpSunDir = new THREE.Vector3();
-  private readonly tmpColorA = new THREE.Color();
-  private readonly tmpColorB = new THREE.Color();
   private readonly tmpFogColor = new THREE.Color();
   private readonly tmpBgColor = new THREE.Color();
-  private readonly tmpCloudColor = new THREE.Color();
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, isSoftwareGl: boolean) {
     this.scene = scene;
@@ -390,15 +430,14 @@ export class AtmosphereController {
     const mazeCenter = (MAZE_GRID.length * CELL_SIZE) / 2;
     this.arenaCenter.set(mazeCenter, 0, mazeCenter);
 
-    // 1. Lights (upgraded 2048x2048 shadow map on hardware GPU)
-    this.hemiLight = new THREE.HemisphereLight(0x9fd2ff, 0x6d5f4e, 0.72);
+    // 1. Lights (1024x1024 tight frustum for crisp shadows at high FPS)
+    this.hemiLight = new THREE.HemisphereLight(0xa6d6ff, 0x6d5f4e, 0.72);
     this.hemiLight.position.set(0, 60, 0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffe4b8, 1.85);
+    this.sunLight = new THREE.DirectionalLight(0xffe6bd, 1.85);
     this.sunLight.castShadow = !isSoftwareGl;
     if (!isSoftwareGl) {
-      // 1024x1024 with tight frustum (d = 35) keeps crisp shadows at 4x lower GPU cost than 2048x2048
       this.sunLight.shadow.mapSize.width = 1024;
       this.sunLight.shadow.mapSize.height = 1024;
       const d = 35;
@@ -417,45 +456,40 @@ export class AtmosphereController {
     this.rimLight = new THREE.DirectionalLight(0x8ec5f8, 0.36);
     this.scene.add(this.rimLight);
 
-    // 2. Unified Sky System (Physical Sky + Night Starfield + 3D Moon + Soft Clouds)
+    // 2. Single-pass opaque GLSL Skydome (zero CPU redraws, zero GPU stalls, zero transparent overdraw!)
     this.skyRoot = new THREE.Group();
     this.scene.add(this.skyRoot);
 
-    this.physicalSky = new Sky();
-    this.physicalSky.scale.setScalar(460);
-    this.skyRoot.add(this.physicalSky);
-
-    const starTex = createStarfieldTexture();
-    const starGeo = new THREE.SphereGeometry(320, 32, 20);
-    this.starMat = new THREE.MeshBasicMaterial({
-      map: starTex,
+    const maskTex = createSkyDetailMaskTexture();
+    const skyGeo = new THREE.SphereGeometry(320, 24, 14);
+    this.skyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERT_SHADER,
+      fragmentShader: SKY_FRAG_SHADER,
       side: THREE.BackSide,
-      transparent: true,
-      opacity: 0,
       depthWrite: false,
       fog: false,
+      uniforms: {
+        uZenith: { value: new THREE.Color() },
+        uMid: { value: new THREE.Color() },
+        uHorizon: { value: new THREE.Color() },
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uSunGlowColor: { value: new THREE.Color() },
+        uSunGlowStrength: { value: 0.7 },
+        uSunDiscAlpha: { value: 1.0 },
+        uCloudColor: { value: new THREE.Color() },
+        uCloudOpacity: { value: 0.5 },
+        uCloudOffset: { value: 0.0 },
+        uStarOpacity: { value: 0.0 },
+        uMaskTex: { value: maskTex },
+      },
     });
-    this.starDome = new THREE.Mesh(starGeo, this.starMat);
-    this.skyRoot.add(this.starDome);
+    this.skyDome = new THREE.Mesh(skyGeo, this.skyMat);
+    this.skyRoot.add(this.skyDome);
 
-    const cloudTex = createCloudLayerTexture();
-    const cloudGeo = new THREE.SphereGeometry(290, 24, 16);
-    this.cloudMat = new THREE.MeshBasicMaterial({
-      map: cloudTex,
-      color: 0xffffff,
-      side: THREE.BackSide,
-      transparent: true,
-      opacity: 0.56,
-      depthWrite: false,
-      fog: false,
-    });
-    this.cloudDome = new THREE.Mesh(cloudGeo, this.cloudMat);
-    this.skyRoot.add(this.cloudDome);
-
-    // 3D Moon + Halo
+    // 3D Moon + Halo (visible only during Night/dusk)
     this.moonGroup = new THREE.Group();
     const moonTex = createMoonTexture();
-    const moonGeo = new THREE.SphereGeometry(12.5, 24, 18);
+    const moonGeo = new THREE.SphereGeometry(12.5, 22, 16);
     this.moonMat = new THREE.MeshBasicMaterial({
       map: moonTex,
       color: 0xf4f8ff,
@@ -477,18 +511,15 @@ export class AtmosphereController {
       fog: false,
     });
     const moonHalo = new THREE.Sprite(this.moonGlowMat);
-    moonHalo.scale.set(76, 76, 1);
+    moonHalo.scale.set(74, 74, 1);
     this.moonGroup.add(moonHalo);
     this.moonGroup.visible = false;
     this.skyRoot.add(this.moonGroup);
 
     this.disposables.push(
-      starTex,
-      starGeo,
-      this.starMat,
-      cloudTex,
-      cloudGeo,
-      this.cloudMat,
+      maskTex,
+      skyGeo,
+      this.skyMat,
       moonTex,
       moonGeo,
       this.moonMat,
@@ -504,6 +535,7 @@ export class AtmosphereController {
     this.currentMode = mode;
     if (resetClock) {
       this.cycleElapsed = 0;
+      this.updateThrottle = 0;
     }
 
     const mazeCenter = (MAZE_GRID.length * CELL_SIZE) / 2;
@@ -532,21 +564,26 @@ export class AtmosphereController {
     this.applyCurrentState();
   }
 
-  /** Advances dynamic time-of-day cycles (when actively playing) and subtle cloud drift. */
+  /** Advances gentle cloud UV drift and dynamic time-of-day cycles (throttled to 10Hz). */
   public update(dt: number, advanceCycle: boolean) {
-    // Gentle continuous cloud drift even in menus/countdown
-    this.cloudDome.rotation.y += dt * 0.0035;
-    this.starDome.rotation.y += dt * 0.0006;
+    this.cloudOffset = (this.cloudOffset + dt * 0.0018) % 1.0;
+    this.skyMat.uniforms['uCloudOffset'].value = this.cloudOffset;
 
-    if (advanceCycle && !this.debugOverride) {
-      if (this.currentMode === 'free_play' || this.currentMode === 'robot_invasion') {
-        this.cycleElapsed += dt;
-        // Throttle uniform/light updates to 10Hz (imperceptible on a 3-4 min cycle, saves per-frame CPU/GPU overhead)
-        this.updateThrottle += dt;
-        if (this.updateThrottle >= 0.1) {
-          this.updateThrottle = 0;
-          this.applyCurrentState();
-        }
+    if (!advanceCycle || this.debugOverride) return;
+
+    if (this.currentMode === 'free_play' || this.currentMode === 'robot_invasion') {
+      if (
+        this.currentMode === 'robot_invasion' &&
+        this.cycleElapsed >= ATMOSPHERE_TIMING_CONFIG.robotSunsetToNightSeconds
+      ) {
+        return;
+      }
+
+      this.cycleElapsed += dt;
+      this.updateThrottle += dt;
+      if (this.updateThrottle >= 0.1) {
+        this.updateThrottle = 0;
+        this.applyCurrentState();
       }
     }
   }
@@ -559,7 +596,7 @@ export class AtmosphereController {
       cam.right = halfExtent;
       cam.top = halfExtent;
       cam.bottom = -halfExtent;
-      cam.far = Math.max(140, halfExtent * 2.8);
+      cam.far = Math.max(135, halfExtent * 2.8);
       cam.updateProjectionMatrix();
     }
   }
@@ -571,19 +608,16 @@ export class AtmosphereController {
     }
 
     if (this.currentMode === 'time_attack') {
-      // Modo Tempo: fixed Morning
       this.applyBlended(KEYFRAMES.morning, KEYFRAMES.morning, 0);
       return;
     }
 
     if (this.currentMode === 'can_range' || this.currentMode === 'gallery_range') {
-      // Shooting Ranges: fixed Noon
       this.applyBlended(KEYFRAMES.noon, KEYFRAMES.noon, 0);
       return;
     }
 
     if (this.currentMode === 'robot_invasion') {
-      // Invasão Robótica: starts at Sunset -> smooth 4-minute transition to Night -> stays Night
       const dur = Math.max(1, ATMOSPHERE_TIMING_CONFIG.robotSunsetToNightSeconds);
       const rawT = Math.max(0, Math.min(1, this.cycleElapsed / dur));
       const t = smoothstep(rawT);
@@ -591,15 +625,13 @@ export class AtmosphereController {
       return;
     }
 
-    // Modo Livre ('free_play'): full dynamic cycle morning -> noon -> sunset -> night -> morning
-    // Each phase lasts `freePlayPhaseSeconds` (default 180s = 3 min):
-    // holds gently for the first 60% of the phase, then smoothly transitions over the remaining 40%
+    // Modo Livre ('free_play'): morning -> noon -> sunset -> night -> morning (3 min per phase by default)
     const phaseDur = Math.max(1, ATMOSPHERE_TIMING_CONFIG.freePlayPhaseSeconds);
     const totalDur = phaseDur * FREE_PLAY_CYCLE.length;
     const wrapped = ((this.cycleElapsed % totalDur) + totalDur) % totalDur;
     const phaseIdx = Math.floor(wrapped / phaseDur) % FREE_PLAY_CYCLE.length;
     const nextIdx = (phaseIdx + 1) % FREE_PLAY_CYCLE.length;
-    const localProgress = (wrapped - phaseIdx * phaseDur) / phaseDur; // 0..1
+    const localProgress = (wrapped - phaseIdx * phaseDur) / phaseDur;
 
     const holdFrac = 0.6;
     const blendT = localProgress <= holdFrac ? 0 : smoothstep((localProgress - holdFrac) / (1 - holdFrac));
@@ -611,7 +643,6 @@ export class AtmosphereController {
     const azimDeg = lerpAngleDeg(a.azimuthDeg, b.azimuthDeg, t);
     const nightFactor = lerp(a.nightFactor, b.nightFactor, t);
 
-    // Direction vector pointing FROM arena center TOWARD the sun/moon
     const phi = THREE.MathUtils.degToRad(90 - elevDeg);
     const theta = THREE.MathUtils.degToRad(azimDeg);
     this.tmpSunDir.setFromSphericalCoords(1, phi, theta);
@@ -663,19 +694,20 @@ export class AtmosphereController {
       this.scene.fog = new THREE.FogExp2(this.tmpFogColor.getHex(), this.fogDensity);
     }
 
-    // 6. Physical Sky shader uniforms
-    const uniforms = this.physicalSky.material.uniforms;
-    uniforms['turbidity'].value = lerp(a.turbidity, b.turbidity, t);
-    uniforms['rayleigh'].value = lerp(a.rayleigh, b.rayleigh, t);
-    uniforms['mieCoefficient'].value = lerp(a.mieCoefficient, b.mieCoefficient, t);
-    uniforms['mieDirectionalG'].value = lerp(a.mieDirectionalG, b.mieDirectionalG, t);
-    uniforms['sunPosition'].value.copy(this.tmpSunDir);
-    this.physicalSky.visible = nightFactor < 0.99;
+    // 6. Update GLSL Sky shader uniforms (pure GPU uniform updates, zero texture upload!)
+    const u = this.skyMat.uniforms;
+    (u['uZenith'].value as THREE.Color).copy(a.skyZenith).lerp(b.skyZenith, t);
+    (u['uMid'].value as THREE.Color).copy(a.skyMid).lerp(b.skyMid, t);
+    (u['uHorizon'].value as THREE.Color).copy(a.skyHorizon).lerp(b.skyHorizon, t);
+    (u['uSunDir'].value as THREE.Vector3).copy(this.tmpSunDir);
+    (u['uSunGlowColor'].value as THREE.Color).copy(a.sunGlowColor).lerp(b.sunGlowColor, t);
+    u['uSunGlowStrength'].value = lerp(a.sunGlowStrength, b.sunGlowStrength, t);
+    u['uSunDiscAlpha'].value = 1 - smoothstep((nightFactor - 0.16) / 0.5);
+    (u['uCloudColor'].value as THREE.Color).copy(a.cloudColor).lerp(b.cloudColor, t);
+    u['uCloudOpacity'].value = lerp(a.cloudOpacity, b.cloudOpacity, t);
+    u['uStarOpacity'].value = smoothstep((nightFactor - 0.14) / 0.82);
 
-    // 7. Night Starfield Dome & 3D Moon
-    this.starMat.opacity = smoothstep((nightFactor - 0.12) / 0.88);
-    this.starDome.visible = this.starMat.opacity > 0.01;
-
+    // 7. 3D Moon + Halo
     const moonAlpha = smoothstep((nightFactor - 0.28) / 0.62);
     this.moonGroup.visible = moonAlpha > 0.01;
     if (this.moonGroup.visible) {
@@ -684,21 +716,10 @@ export class AtmosphereController {
       this.moonMat.opacity = moonAlpha;
       this.moonGlowMat.opacity = moonAlpha * 0.85;
     }
-
-    // 8. Soft drifting cloud layer
-    this.tmpCloudColor.copy(a.cloudColor).lerp(b.cloudColor, t);
-    this.cloudMat.color.copy(this.tmpCloudColor);
-    this.cloudMat.opacity = lerp(a.cloudOpacity, b.cloudOpacity, t);
-
-    // Keep tmpColorA/B referenced for future extensions
-    void this.tmpColorA;
-    void this.tmpColorB;
   }
 
   public dispose() {
     this.scene.remove(this.skyRoot, this.hemiLight, this.sunLight, this.sunLight.target, this.rimLight);
-    this.physicalSky.geometry.dispose();
-    (this.physicalSky.material as THREE.Material).dispose();
     this.disposables.forEach((d) => d.dispose());
   }
 }

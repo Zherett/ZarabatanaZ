@@ -512,6 +512,7 @@ export function buildMazeGeometry(
   // 1. Floor (PBR poured concrete across maze modes when enabled; legacy flagstone in Modo Tempo if disabled)
   const floorGeo = new THREE.PlaneGeometry(worldW + 4, worldD + 4);
   floorGeo.rotateX(-Math.PI / 2);
+  floorGeo.computeTangents();
   const useConcretePbr = Boolean(textures.concreteFloorNormal);
   const floorMat = new THREE.MeshStandardMaterial({
     map: useConcretePbr || isFreePlay ? textures.concreteFloorMap : textures.floorMap,
@@ -519,8 +520,7 @@ export function buildMazeGeometry(
       ? {
           normalMap: textures.concreteFloorNormal,
           normalScale: new THREE.Vector2(0.85, 0.85),
-          roughnessMap: textures.concreteFloorRoughness,
-          roughness: 1.0,
+          roughness: 0.9,
         }
       : {
           bumpMap: isFreePlay ? textures.concreteFloorBump : textures.floorBump,
@@ -580,8 +580,7 @@ export function buildMazeGeometry(
       ? {
           normalMap: textures.redBrickNormal,
           normalScale: new THREE.Vector2(1.15, 1.15),
-          roughnessMap: textures.redBrickRoughness,
-          roughness: 1.0,
+          roughness: 0.88,
         }
       : {
           bumpMap: wallBump,
@@ -601,8 +600,7 @@ export function buildMazeGeometry(
         map: v.map,
         normalMap: v.normal,
         normalScale: new THREE.Vector2(1.15, 1.15),
-        roughnessMap: v.roughness,
-        roughness: 1.0,
+        roughness: 0.88,
         metalness: 0.02,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -756,6 +754,7 @@ export function buildMazeGeometry(
   // and weathered faces overlay ONLY the single open corridor face via thin non-shadow-casting PlaneGeometry instances!
   if (tallCoords.length > 0) {
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+    wallGeo.computeTangents();
     const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, tallCoords.length);
     wallInst.castShadow = true;
     wallInst.receiveShadow = true;
@@ -813,14 +812,11 @@ export function buildMazeGeometry(
     capInst.computeBoundingSphere();
     plinthInst.computeBoundingSphere();
 
-    group.add(wallInst, capInst, plinthInst);
-    wallMeshes.push(wallInst);
-    disposables.push(wallGeo, capGeo, plinthGeo);
-
-    // Thin single-sided weathered overlay planes (zero shadow cost, zero corner duplication!)
+    // Add weathered overlays BEFORE wallInst so GPU Early-Z rejects hidden wall pixels behind them!
     const hasOverlays = faceBuckets.some((b, i) => i > 0 && b.length > 0);
     if (hasOverlays) {
       const overlayGeo = new THREE.PlaneGeometry(CELL_SIZE, WALL_HEIGHT);
+      overlayGeo.computeTangents();
       disposables.push(overlayGeo);
       for (let vIdx = 1; vIdx < faceBuckets.length; vIdx++) {
         const faces = faceBuckets[vIdx];
@@ -840,6 +836,10 @@ export function buildMazeGeometry(
         group.add(overlayInst);
       }
     }
+
+    group.add(wallInst, capInst, plinthInst);
+    wallMeshes.push(wallInst);
+    disposables.push(wallGeo, capGeo, plinthGeo);
   }
 
   // Half-height slim red clay brick walls (0.62m thick, 1.54m top — fits supply chests snugly!)
@@ -860,6 +860,7 @@ export function buildMazeGeometry(
         if (!wGeo) {
           wGeo = new THREE.BoxGeometry(bw, HALF_WALL_HEIGHT, bd);
           scaleBoxUVs(wGeo, bw, HALF_WALL_HEIGHT, bd);
+          wGeo.computeTangents();
           cachedWallGeos.set(key, wGeo);
           disposables.push(wGeo);
         }
@@ -871,19 +872,40 @@ export function buildMazeGeometry(
           disposables.push(cGeo);
         }
 
-        const variantIdx = pickWallVariantIdx(c, r);
-        let halfMeshMat: THREE.Material | THREE.Material[] = wallMat;
-        if (variantIdx > 0) {
-          const vMat = wallMats[variantIdx];
-          // Apply weathered texture to only ONE long side face so front/back & ends stay clean brick
-          const isHoriz = bw >= bd;
-          const targetFace = isHoriz ? ((c + r) % 2 === 0 ? 4 : 5) : (c + r) % 2 === 0 ? 0 : 1;
-          halfMeshMat = [0, 1, 2, 3, 4, 5].map((f) => (f === targetFace ? vMat : wallMat));
-        }
-        const wMesh = new THREE.Mesh(wGeo, halfMeshMat);
+        // Single clean material per half-wall (1 draw call instead of 6!) + optional thin weathered overlay plane
+        const wMesh = new THREE.Mesh(wGeo, wallMat);
         wMesh.position.set(bx, HALF_WALL_HEIGHT * 0.5, bz);
         wMesh.castShadow = true;
         wMesh.receiveShadow = true;
+
+        const variantIdx = pickWallVariantIdx(c, r);
+        if (variantIdx > 0) {
+          const isHoriz = bw >= bd;
+          const spanLen = isHoriz ? bw : bd;
+          const planeGeo = new THREE.PlaneGeometry(spanLen, HALF_WALL_HEIGHT);
+          const pUv = planeGeo.attributes.uv;
+          const uScale = spanLen / CELL_SIZE;
+          const vScale = HALF_WALL_HEIGHT / WALL_HEIGHT;
+          for (let i = 0; i < pUv.count; i++) {
+            pUv.setXY(i, pUv.getX(i) * uScale, pUv.getY(i) * vScale);
+          }
+          pUv.needsUpdate = true;
+          planeGeo.computeTangents();
+          disposables.push(planeGeo);
+
+          const sideSign = (c + r) % 2 === 0 ? 1 : -1;
+          const ov = new THREE.Mesh(planeGeo, wallMats[variantIdx]);
+          if (isHoriz) {
+            ov.position.set(bx, HALF_WALL_HEIGHT * 0.5, bz + sideSign * (bd * 0.5 + 0.008));
+            ov.rotation.y = sideSign > 0 ? 0 : Math.PI;
+          } else {
+            ov.position.set(bx + sideSign * (bw * 0.5 + 0.008), HALF_WALL_HEIGHT * 0.5, bz);
+            ov.rotation.y = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+          }
+          ov.castShadow = false;
+          ov.receiveShadow = true;
+          group.add(ov);
+        }
 
         const cMesh = new THREE.Mesh(cGeo, capMat);
         cMesh.position.set(bx, HALF_WALL_HEIGHT, bz);
@@ -1020,10 +1042,13 @@ export function buildMazeGeometry(
 
     const cheekGeo = new THREE.BoxGeometry(cheekW, WALL_HEIGHT, CELL_SIZE);
     scaleBoxUVs(cheekGeo, cheekW, WALL_HEIGHT, CELL_SIZE);
+    cheekGeo.computeTangents();
     const upperGeo = new THREE.BoxGeometry(openW, upperH, CELL_SIZE);
     scaleBoxUVs(upperGeo, openW, upperH, CELL_SIZE);
+    upperGeo.computeTangents();
     const backGeo = new THREE.BoxGeometry(openW, openH, backD);
     scaleBoxUVs(backGeo, openW, openH, backD);
+    backGeo.computeTangents();
     const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12);
     scaleBoxUVs(capGeo, CELL_SIZE + 0.12, 0.24, CELL_SIZE + 0.12, CONCRETE_TILE_M, CONCRETE_TILE_M);
     const jambGeo = new THREE.BoxGeometry(0.12, openH + 0.04, 0.14);

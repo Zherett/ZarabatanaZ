@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export interface PbrTextureSet {
   map: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
-  roughness: THREE.CanvasTexture;
+  roughness?: THREE.CanvasTexture;
 }
 
 export interface ProceduralTextures {
@@ -326,7 +326,7 @@ function createRedBrickTextures(maxAniso: number): {
   const repeatY = 2;
   const legacyCanvas = legacy.map.image as HTMLCanvasElement;
 
-  const loadBrickVariant = (prefix: string, rx: number, ry: number): PbrTextureSet => ({
+  const loadBrickVariant = (prefix: string, rx: number, ry: number, detailSize = 1024): PbrTextureSet => ({
     map: loadPhotoTextureIntoCanvas(
       `assets/textures/${prefix}-albedo.jpg`,
       1024,
@@ -338,28 +338,19 @@ function createRedBrickTextures(maxAniso: number): {
     ),
     normal: loadPhotoTextureIntoCanvas(
       `assets/textures/${prefix}-normal.jpg`,
-      1024,
+      detailSize,
       false,
       maxAniso,
       rx,
       ry,
       '#8080ff',
     ),
-    roughness: loadPhotoTextureIntoCanvas(
-      `assets/textures/${prefix}-roughness.jpg`,
-      1024,
-      false,
-      maxAniso,
-      rx,
-      ry,
-      '#dedede',
-    ),
   });
 
-  // Base clean brick repeats 2x2 across each 3.8m x 4.2m wall block
-  const base = loadBrickVariant('brick-red', repeatX, repeatY);
+  // Base clean brick repeats 2x2 across each 3.8m x 4.2m wall block (full 1024 PBR)
+  const base = loadBrickVariant('brick-red', repeatX, repeatY, 1024);
 
-  // 12 full-wall 2x2 mosaic variants (3 per category) use repeat 1x1 so each weathered detail appears ONCE per wall
+  // 12 full-wall 2x2 mosaic variants use 1024 albedo + 512 normal/roughness to cut GPU VRAM & sampler pressure in Firefox
   const variantPrefixes = [
     // Category 1: Broken bricks with holes
     'brick-red-broken-1',
@@ -378,7 +369,7 @@ function createRedBrickTextures(maxAniso: number): {
     'brick-red-plaster-moss-2',
     'brick-red-plaster-moss-3',
   ];
-  const variants: PbrTextureSet[] = variantPrefixes.map((prefix) => loadBrickVariant(prefix, 1, 1));
+  const variants: PbrTextureSet[] = variantPrefixes.map((prefix) => loadBrickVariant(prefix, 1, 1, 512));
 
   // Dispose unused legacy wrapper textures (their pixels were already copied into the fallback canvases)
   legacy.map.dispose();
@@ -742,21 +733,12 @@ function createConcreteFloorTextures(maxAniso: number): {
   );
   const normal = loadPhotoTextureIntoCanvas(
     'assets/textures/concrete-floor-normal.jpg',
-    1024,
+    512,
     false,
     maxAniso,
     repeatX,
     repeatY,
     '#8080ff',
-  );
-  const roughness = loadPhotoTextureIntoCanvas(
-    'assets/textures/concrete-floor-roughness.jpg',
-    1024,
-    false,
-    maxAniso,
-    repeatX,
-    repeatY,
-    '#e4e4e4',
   );
 
   legacy.map.dispose();
@@ -765,7 +747,6 @@ function createConcreteFloorTextures(maxAniso: number): {
     map,
     bump: legacy.bump,
     normal,
-    roughness,
   };
 }
 
@@ -1554,7 +1535,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     ...(redBrick.normal ? [redBrick.normal] : []),
     ...(redBrick.roughness ? [redBrick.roughness] : []),
     ...(redBrick.variants
-      ? redBrick.variants.flatMap((v) => [v.map, v.normal, v.roughness])
+      ? redBrick.variants.flatMap((v) => (v.roughness ? [v.map, v.normal, v.roughness] : [v.map, v.normal]))
       : []),
     floor.map,
     floor.bump,

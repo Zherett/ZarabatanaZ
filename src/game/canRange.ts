@@ -302,15 +302,11 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   floorBump.needsUpdate = true;
   const useFloorPbr = Boolean(textures.concreteFloorNormal);
   let floorNormal: THREE.CanvasTexture | undefined;
-  let floorRoughness: THREE.CanvasTexture | undefined;
   if (useFloorPbr) {
     floorNormal = textures.concreteFloorNormal!.clone();
     floorNormal.repeat.set(16, 40);
     floorNormal.needsUpdate = true;
-    floorRoughness = textures.concreteFloorRoughness!.clone();
-    floorRoughness.repeat.set(16, 40);
-    floorRoughness.needsUpdate = true;
-    disposables.push(floorNormal, floorRoughness);
+    disposables.push(floorNormal);
   }
   disposables.push(floorMap, floorBump);
 
@@ -340,14 +336,14 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
 
   // 1. Massive poured concrete range floor
   const floorGeo = new THREE.PlaneGeometry(W, D);
+  floorGeo.computeTangents();
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorMap,
     ...(useFloorPbr
       ? {
           normalMap: floorNormal,
           normalScale: new THREE.Vector2(0.85, 0.85),
-          roughnessMap: floorRoughness,
-          roughness: 1.0,
+          roughness: 0.9,
         }
       : {
           bumpMap: floorBump,
