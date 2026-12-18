@@ -347,8 +347,8 @@ function createRedBrickTextures(maxAniso: number): {
     ),
   });
 
-  // Base clean brick repeats 2x2 across each 3.8m x 4.2m wall block (full 1024 PBR)
-  const base = loadBrickVariant('brick-red', repeatX, repeatY, 1024);
+  // Base clean brick repeats 2x2 across each 3.8m x 4.2m wall block (1024 albedo + crisp 512 stylized normal)
+  const base = loadBrickVariant('brick-red', repeatX, repeatY, 512);
 
   // 12 full-wall 2x2 mosaic variants use 1024 albedo + 512 normal/roughness to cut GPU VRAM & sampler pressure in Firefox
   const variantPrefixes = [

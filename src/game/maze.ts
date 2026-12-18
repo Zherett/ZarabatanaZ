@@ -519,7 +519,7 @@ export function buildMazeGeometry(
     ...(useConcretePbr
       ? {
           normalMap: textures.concreteFloorNormal,
-          normalScale: new THREE.Vector2(0.85, 0.85),
+          normalScale: new THREE.Vector2(0.55, 0.55),
           roughness: 0.9,
         }
       : {
@@ -579,7 +579,7 @@ export function buildMazeGeometry(
     ...(useBrickPbr
       ? {
           normalMap: textures.redBrickNormal,
-          normalScale: new THREE.Vector2(1.15, 1.15),
+          normalScale: new THREE.Vector2(0.8, 0.8),
           roughness: 0.88,
         }
       : {
@@ -599,7 +599,7 @@ export function buildMazeGeometry(
       const mat = new THREE.MeshStandardMaterial({
         map: v.map,
         normalMap: v.normal,
-        normalScale: new THREE.Vector2(1.15, 1.15),
+        normalScale: new THREE.Vector2(0.8, 0.8),
         roughness: 0.88,
         metalness: 0.02,
         polygonOffset: true,

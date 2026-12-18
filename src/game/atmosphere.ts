@@ -168,9 +168,7 @@ function smoothstep(t: number): number {
 }
 
 /**
- * Static 1024x512 RGB mask texture packed ONCE at startup (zero per-frame canvas redraws or GPU uploads!):
- * - Red channel: soft multi-puff daytime/sunset clouds
- * - Green channel: crisp night stars + subtle Milky Way haze
+ * Static 1024x512 soft cloud mask texture baked ONCE at startup (zero per-frame canvas redraws or GPU uploads!).
  */
 function createSkyDetailMaskTexture(): THREE.CanvasTexture {
   const w = 1024;
@@ -184,10 +182,9 @@ function createSkyDetailMaskTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, w, h);
 
-  // Use 'lighter' additive blending so Red (clouds) and Green (stars) stay cleanly separated
   ctx.globalCompositeOperation = 'lighter';
 
-  // 1. Red channel: soft natural wispy cloud bands in upper sky (y = 35..220)
+  // Red channel: soft natural wispy cloud bands in upper sky (y = 35..220)
   const drawCloudPuff = (cx: number, cy: number, rx: number, ry: number, intensity: number) => {
     for (const ox of [-w, 0, w]) {
       const px = cx + ox;
@@ -218,37 +215,6 @@ function createSkyDetailMaskTexture(): THREE.CanvasTexture {
       const ry = 9 + rand() * 17;
       drawCloudPuff(px, py, rx, ry, 0.22 + rand() * 0.22);
     }
-  }
-
-  // 2. Green channel: crisp stars + faint Milky Way band in upper hemisphere
-  const starRand = seededRand(202612);
-  ctx.save();
-  ctx.translate(w * 0.5, h * 0.28);
-  ctx.rotate(-0.2);
-  for (let i = 0; i < 28; i++) {
-    const x = (starRand() - 0.5) * w * 1.1;
-    const y = (starRand() - 0.5) * 85;
-    const rx = 45 + starRand() * 90;
-    const ry = 15 + starRand() * 32;
-    const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
-    g.addColorStop(0, 'rgba(0, 255, 0, 0.07)');
-    g.addColorStop(1, 'rgba(0, 255, 0, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  for (let i = 0; i < 950; i++) {
-    const x = starRand() * w;
-    const y = starRand() * h * 0.49;
-    const r = starRand() < 0.86 ? 0.55 + starRand() * 0.65 : 1.1 + starRand() * 0.9;
-    const a = 0.35 + starRand() * 0.65;
-    ctx.fillStyle = `rgba(0, 255, 0, ${a})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -372,13 +338,8 @@ const SKY_FRAG_SHADER = /* glsl */ `
     float sunDisc = smoothstep(0.9990, 0.99965, sunDot) * 2.4 * uSunDiscAlpha;
     col += uSunGlowColor * (wideGlow + tightGlow) + vec3(1.0, 0.98, 0.92) * sunDisc;
 
-    // Sample packed static mask: R = drifting clouds, G = stars
+    // Sample static cloud mask (R = drifting clouds)
     float cloudMask = texture2D(uMaskTex, vec2(fract(vUv.x + uCloudOffset), vUv.y)).r;
-    float starMask = texture2D(uMaskTex, vUv).g;
-
-    // Stars (dimmed behind clouds and near horizon)
-    float starVis = starMask * uStarOpacity * smoothstep(0.03, 0.22, h) * (1.0 - cloudMask * 0.75);
-    col += vec3(0.86, 0.92, 1.0) * starVis;
 
     // Softly tinted clouds (fading smoothly near horizon)
     float cloudAmt = clamp(cloudMask * uCloudOpacity * smoothstep(0.02, 0.16, h), 0.0, 0.92);

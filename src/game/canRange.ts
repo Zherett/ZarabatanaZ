@@ -342,7 +342,7 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
     ...(useFloorPbr
       ? {
           normalMap: floorNormal,
-          normalScale: new THREE.Vector2(0.85, 0.85),
+          normalScale: new THREE.Vector2(0.55, 0.55),
           roughness: 0.9,
         }
       : {
