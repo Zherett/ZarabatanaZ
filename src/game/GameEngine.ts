@@ -509,6 +509,16 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+/** Static crate-workbench collision boxes (computed once; previously rebuilt per robot, per frame) */
+const CRATE_ONLY_BOXES: SolidPlatformBox[] = CRATE_WORKBENCHES.map((c) => ({
+  x: c.x,
+  z: c.z,
+  halfW: c.size * 0.5,
+  halfD: c.size * 0.5,
+  topY: c.size,
+  rotY: c.rotY,
+}));
+
 export class GameEngine {
   private container: HTMLElement;
   private onHudChange: (state: GameHudState) => void;
@@ -686,6 +696,10 @@ export class GameEngine {
   private mapOpen = false;
   private smoothedFps = 60;
   private smoothedFrameMs = 16.7;
+  /** Dynamic resolution scale (1 = full devicePixelRatio, floor 0.6). Only active while playing on real GPUs. */
+  private dynResScale = 1;
+  private dynResLowTimer = 0;
+  private dynResHighTimer = 0;
   private radarDrawCallback: ((snapshot: RadarSnapshot) => void) | null = null;
   private sniperScopeFrameCallback:
     | ((frame: { opacity: number; swayX: number; swayY: number; kick: number }) => void)
@@ -3755,6 +3769,40 @@ export class GameEngine {
     }
     this.renderer.setSize(w, h);
   };
+
+  /** Adaptive resolution: lowers pixel ratio when FPS stays low, restores it slowly when there is headroom. */
+  private updateDynamicResolution(rawDt: number) {
+    if (this.isSoftwareGl) return;
+    if (this.phase !== 'playing' || rawDt > 0.25) {
+      this.dynResLowTimer = 0;
+      this.dynResHighTimer = 0;
+      return;
+    }
+    if (this.smoothedFps < 50) {
+      this.dynResLowTimer += rawDt;
+      this.dynResHighTimer = 0;
+    } else if (this.smoothedFps > 57) {
+      this.dynResHighTimer += rawDt;
+      this.dynResLowTimer = 0;
+    } else {
+      this.dynResLowTimer = 0;
+      this.dynResHighTimer = 0;
+    }
+
+    let next = this.dynResScale;
+    if (this.dynResLowTimer >= 2.5 && this.dynResScale > 0.6) {
+      next = Math.max(0.6, this.dynResScale - 0.15);
+      this.dynResLowTimer = 0;
+    } else if (this.dynResHighTimer >= 20 && this.dynResScale < 1) {
+      next = Math.min(1, this.dynResScale + 0.1);
+      this.dynResHighTimer = 0;
+    }
+    if (next !== this.dynResScale) {
+      this.dynResScale = next;
+      const base = Math.min(window.devicePixelRatio, 2);
+      this.renderer.setPixelRatio(Math.max(0.75, base * next));
+    }
+  }
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
@@ -10684,15 +10732,7 @@ export class GameEngine {
         const nz = r.z + Math.cos(r.bodyYaw) * step;
         const colRad = isSpider ? 0.52 : 0.62;
         const mRes = resolveMazeCollision(nx, nz, colRad, grid, isSpider ? HALF_WALL_TOP : 0);
-        const crateOnlyBoxes: SolidPlatformBox[] = CRATE_WORKBENCHES.map((c) => ({
-          x: c.x,
-          z: c.z,
-          halfW: c.size * 0.5,
-          halfD: c.size * 0.5,
-          topY: c.size,
-          rotY: c.rotY,
-        }));
-        const resolved = resolvePlatformBoxesCollision(mRes.x, mRes.z, colRad, r.y, crateOnlyBoxes);
+        const resolved = resolvePlatformBoxesCollision(mRes.x, mRes.z, colRad, r.y, CRATE_ONLY_BOXES);
         actualMoved = Math.hypot(resolved.x - r.x, resolved.z - r.z);
         r.x = resolved.x;
         r.z = resolved.z;
@@ -12091,6 +12131,7 @@ export class GameEngine {
     const instFps = Math.min(240, 1 / rawDt);
     this.smoothedFps = this.smoothedFps * 0.9 + instFps * 0.1;
     this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + rawDt * 1000 * 0.1;
+    this.updateDynamicResolution(rawDt);
 
     this.pollGamepad(dt);
 
