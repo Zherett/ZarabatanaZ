@@ -103,7 +103,7 @@ function buildMazeGridCache(grid: number[][], cellSize: number): HTMLCanvasEleme
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
       const cell = grid[r][col];
-      if (cell !== 1 && cell !== 2 && cell !== 3) continue;
+      if (cell !== 1 && cell !== 2 && cell !== 3 && cell !== 4) continue;
       if (cell === 2) {
         ctx.fillStyle = 'rgba(251, 191, 36, 0.34)';
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
@@ -503,7 +503,7 @@ export const FullArenaMapOverlay: React.FC<FullArenaMapOverlayProps> = ({
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const cell = radar.grid[r][c];
-          if (cell !== 1 && cell !== 2 && cell !== 3) continue;
+          if (cell !== 1 && cell !== 2 && cell !== 3 && cell !== 4) continue;
           ctx.lineWidth = 1;
           if (cell === 2) {
             ctx.fillStyle = 'rgba(251, 191, 36, 0.42)';

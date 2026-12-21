@@ -52,6 +52,7 @@ import {
   findVaultCandidate,
   FREE_TARGET_SPAWNS,
   getGridForMode,
+  getSpiderClimbSurfaceY,
   getSupportGroundY,
   HALF_WALL_TOP,
   isPointInsideWall,
@@ -1319,11 +1320,13 @@ export class GameEngine {
       this.gallerySetNotebookMode = built.setNotebookMode;
       this.galleryUpdateScoreboard = built.updateScoreboard;
       this.syncGalleryScoreboard();
+    } else if (mode === 'can_range') {
+      const built = buildCanRangeGeometry(this.textures, this.weaponMats);
+      this.mazeGroup = built.group;
+      this.mazeDispose = built.dispose;
+      this.galleryInteractables = built.interactables;
     } else {
-      const built =
-        mode === 'can_range'
-          ? buildCanRangeGeometry(this.textures)
-          : buildMazeGeometry(this.textures, mode);
+      const built = buildMazeGeometry(this.textures, mode);
       this.mazeGroup = built.group;
       this.mazeDispose = built.dispose;
     }
@@ -4363,6 +4366,13 @@ export class GameEngine {
     }
 
     if (this.gameMode === 'can_range') {
+      for (const item of this.galleryInteractables) {
+        const s = this.getCrosshairAimScore(item.x, item.y, item.z, 3.6, item.hitRadius);
+        if (s !== null && s < bestScore) {
+          bestScore = s;
+          best = { type: 'gallery_item', item };
+        }
+      }
       const s = this.getCrosshairAimScore(
         CAN_RANGE_AMMO_STATION.x,
         CAN_RANGE_AMMO_STATION.y + 0.2,
@@ -4370,8 +4380,8 @@ export class GameEngine {
         3.2,
         0.46,
       );
-      if (s !== null) return { type: 'can_ammo' };
-      return null;
+      if (s !== null && s < bestScore) return { type: 'can_ammo' };
+      return best;
     }
 
     for (const ch of this.chests) {
@@ -10283,17 +10293,24 @@ export class GameEngine {
   ): Array<{ x: number; z: number }> {
     const rows = grid.length;
     const cols = grid[0].length;
-    const isWalkable = (cellVal: number) => cellVal === 0 || (allowHalfWalls && cellVal === 2);
+    const isWalkable = (c: number, r: number) => {
+      const cellVal = grid[r][c];
+      if (cellVal === 0) return true;
+      if (!allowHalfWalls) return false;
+      if (cellVal === 2) return true;
+      // Spiders can also climb straight through interior window openings (cell === 3) to reach the other side faster!
+      return cellVal === 3 && r > 0 && r < rows - 1 && c > 0 && c < cols - 1;
+    };
     const clampCell = (wx: number, wz: number) => {
       let c = THREE.MathUtils.clamp(Math.floor(wx / CELL_SIZE), 1, cols - 2);
       let r = THREE.MathUtils.clamp(Math.floor(wz / CELL_SIZE), 1, rows - 2);
-      if (!isWalkable(grid[r][c])) {
+      if (!isWalkable(c, r)) {
         let bestDist = Infinity;
         for (let dr = -1; dr <= 1; dr++) {
           for (let dc = -1; dc <= 1; dc++) {
             const nr = r + dr;
             const nc = c + dc;
-            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && isWalkable(grid[nr][nc])) {
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && isWalkable(nc, nr)) {
               const p = cellToWorld(nc, nr);
               const d = Math.hypot(p.x - wx, p.z - wz);
               if (d < bestDist) {
@@ -10344,7 +10361,7 @@ export class GameEngine {
         const nc = cc + dc;
         const nr = cr + dr;
         if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
-        if (!isWalkable(grid[nr][nc])) continue;
+        if (!isWalkable(nc, nr)) continue;
         const nk = key(nc, nr);
         if (!visited[nk]) {
           visited[nk] = 1;
@@ -10564,11 +10581,15 @@ export class GameEngine {
     }
 
     if (r.state === 'chase') {
-      // Already actively engaging the player; near-miss/player noise refreshes last known position
+      // Already actively engaging the player; near-miss/player noise refreshes last known position & forces fresh path around cover
       if (kind !== 'balloon') {
         r.lastSeenX = srcX;
         r.lastSeenZ = srcZ;
+        r.investigateX = srcX;
+        r.investigateZ = srcZ;
         r.lostSightTimer = 0;
+        r.repathTimer = 0;
+        r.waypoints = [];
       }
       return;
     }
@@ -10576,8 +10597,9 @@ export class GameEngine {
     r.state = 'investigate';
     r.investigateX = srcX;
     r.investigateZ = srcZ;
-    r.investigateTimer = kind === 'balloon' ? 6.0 : 5.5;
+    r.investigateTimer = kind === 'near_miss' ? 9.5 : kind === 'balloon' ? 6.5 : 8.0;
     r.repathTimer = 0;
+    r.waypoints = [];
     // Raise yellow perception bar proportionally to closeness of the sound
     const noiseAwareness = kind === 'near_miss' ? 0.65 : kind === 'balloon' ? 0.45 : Math.max(0.32, 0.72 - distToNoise * 0.05);
     r.awareness = Math.min(0.95, Math.max(r.awareness, noiseAwareness));
@@ -10750,18 +10772,19 @@ export class GameEngine {
         r.hadVisualLastFrame = false;
         if (r.state === 'chase') {
           r.lostSightTimer += dt;
-          // Move to last seen location; after losing sight for 2.6s switch to investigating the area around lastSeen
-          if (r.lostSightTimer > 2.6) {
+          // Keep pursuing last known / attack position actively; after 4.0s out of sight switch to thorough investigation around that spot
+          if (r.lostSightTimer > 4.0) {
             r.state = 'investigate';
             r.investigateX = r.lastSeenX;
             r.investigateZ = r.lastSeenZ;
-            r.investigateTimer = 5.5;
-            r.awareness = 0.72;
+            r.investigateTimer = 9.5;
+            r.awareness = 0.78;
             r.repathTimer = 0;
+            r.waypoints = [];
           }
         } else if (r.state === 'investigate') {
           r.investigateTimer -= dt;
-          r.awareness = Math.max(0.2, r.awareness - 0.14 * dt);
+          r.awareness = Math.max(0.25, r.awareness - 0.1 * dt);
           if (r.investigateTimer <= 0) {
             r.state = 'patrol';
             const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
@@ -10805,12 +10828,16 @@ export class GameEngine {
         }
       } else if (r.state === 'investigate') {
         const distToInv = Math.hypot(r.investigateX - r.x, r.investigateZ - r.z);
-        if (distToInv < 1.15) {
-          // Arrived at noise/last-seen spot: patrol/scan nearby before resuming normal patrol
+        // Only consider "arrived" if close AND not separated by a wall/half-wall!
+        const clearToInv =
+          distToInv < 1.15 &&
+          this.hasClearLineOfSight(r.x, 1.0, r.z, r.investigateX, 1.0, r.investigateZ);
+        if (clearToInv) {
+          // Arrived on the actual side of the attack/noise spot: scan nearby before resuming normal patrol
           shouldDrive = false;
         } else if (r.repathTimer <= 0 || r.waypoints.length === 0) {
           r.waypoints = this.computeRobotWaypoints(r.x, r.z, r.investigateX, r.investigateZ, grid, isSpider);
-          r.repathTimer = 0.7;
+          r.repathTimer = 0.65;
         }
       } else {
         if (r.waypoints.length === 0) {
@@ -10854,7 +10881,7 @@ export class GameEngine {
         const nx = r.x + Math.sin(r.bodyYaw) * step;
         const nz = r.z + Math.cos(r.bodyYaw) * step;
         const colRad = isSpider ? 0.52 : 0.62;
-        const mRes = resolveMazeCollision(nx, nz, colRad, grid, isSpider ? HALF_WALL_TOP : 0);
+        const mRes = resolveMazeCollision(nx, nz, colRad, grid, isSpider ? HALF_WALL_TOP : 0, isSpider);
         const resolved = resolvePlatformBoxesCollision(mRes.x, mRes.z, colRad, r.y, CRATE_ONLY_BOXES);
         actualMoved = Math.hypot(resolved.x - r.x, resolved.z - r.z);
         r.x = resolved.x;
@@ -10876,14 +10903,22 @@ export class GameEngine {
           r.stuckTimer += dt;
           if (r.stuckTimer > 0.55) {
             r.stuckTimer = 0;
-            const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
-            r.patrolTargetX = nextP.x;
-            r.patrolTargetZ = nextP.z;
             const curCol = THREE.MathUtils.clamp(Math.floor(r.x / CELL_SIZE), 1, grid[0].length - 2);
             const curRow = THREE.MathUtils.clamp(Math.floor(r.z / CELL_SIZE), 1, grid.length - 2);
             const centerWp = cellToWorld(curCol, curRow);
-            const fresh = this.computeRobotWaypoints(centerWp.x, centerWp.z, nextP.x, nextP.z, grid, isSpider);
-            r.waypoints = [centerWp, ...fresh];
+            if (r.state === 'chase' || r.state === 'investigate') {
+              // Never abandon an active chase/investigation when bumping a wall — re-route cleanly around the wall to the attack origin!
+              const goalX = r.state === 'chase' ? r.lastSeenX : r.investigateX;
+              const goalZ = r.state === 'chase' ? r.lastSeenZ : r.investigateZ;
+              const fresh = this.computeRobotWaypoints(centerWp.x, centerWp.z, goalX, goalZ, grid, isSpider);
+              r.waypoints = [centerWp, ...fresh];
+            } else {
+              const nextP = this.pickRandomRobotPatrolTarget(r.x, r.z);
+              r.patrolTargetX = nextP.x;
+              r.patrolTargetZ = nextP.z;
+              const fresh = this.computeRobotWaypoints(centerWp.x, centerWp.z, nextP.x, nextP.z, grid, isSpider);
+              r.waypoints = [centerWp, ...fresh];
+            }
           }
         } else {
           r.stuckTimer = 0;
@@ -10910,7 +10945,7 @@ export class GameEngine {
       if (isSpider) {
         const curCol = THREE.MathUtils.clamp(Math.floor(r.x / CELL_SIZE), 0, grid[0].length - 1);
         const curRow = THREE.MathUtils.clamp(Math.floor(r.z / CELL_SIZE), 0, grid.length - 1);
-        const targetY = isPointOnHalfWall(r.x, r.z, grid, 0.22) ? HALF_WALL_TOP : 0;
+        const targetY = getSpiderClimbSurfaceY(r.x, r.z, grid, 0.28);
         const prevY = r.y;
         r.y = THREE.MathUtils.damp(r.y, targetY, 8.5, dt);
         climbPitch = THREE.MathUtils.clamp((prevY - targetY) * 0.25, -0.35, 0.35);
@@ -11106,15 +11141,27 @@ export class GameEngine {
     r.hitsRemaining -= 1;
     r.hitFlashTimer = 0.22;
 
-    // Robot knows exact direction of incoming hit: turns immediately toward origin and advances!
+    // Robot knows exact origin of incoming attack: locks onto that region and immediately routes around cover even if player crouches!
     r.state = 'chase';
     r.awareness = 1.0;
     r.lastSeenX = dart.originPos.x;
     r.lastSeenZ = dart.originPos.z;
+    r.investigateX = dart.originPos.x;
+    r.investigateZ = dart.originPos.z;
+    r.investigateTimer = 10.5;
     r.lostSightTimer = 0;
-    r.recentPlayerTimer = 10.0;
+    r.recentPlayerTimer = 12.0;
     r.repathTimer = 0;
+    r.waypoints = [];
     r.bodyYaw = Math.atan2(dart.originPos.x - r.x, dart.originPos.z - r.z);
+
+    // Alert nearby allies (<= 12m) to investigate the attack origin as well
+    for (const ally of this.robots) {
+      if (ally.id === r.id) continue;
+      if (Math.hypot(ally.x - r.x, ally.z - r.z) <= 12.0) {
+        this.alertRobotToNoise(ally, dart.originPos.x, dart.originPos.z, 'near_miss');
+      }
+    }
 
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.22;

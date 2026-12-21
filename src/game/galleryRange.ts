@@ -598,25 +598,72 @@ export function buildGalleryRangeGeometry(
     (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
 
-  // Shared materials
-  const grassTex = createFairgroundGrassTexture();
-  const woodPlankTex = createWoodPlankTexture();
-  disposables.push(grassTex, woodPlankTex);
+  // Shared PBR concrete, red brick, structural pillar, rebar, and clean stylized wood materials
+  const useFloorPbr = Boolean(textures.concreteFloorNormal);
+  const floorMap = textures.concreteFloorMap.clone();
+  floorMap.repeat.set(22, 22);
+  floorMap.needsUpdate = true;
+  let floorNormal: THREE.CanvasTexture | undefined;
+  let unitConcreteMap: THREE.CanvasTexture | undefined;
+  let unitConcreteNormal: THREE.CanvasTexture | undefined;
+  if (useFloorPbr) {
+    floorNormal = textures.concreteFloorNormal!.clone();
+    floorNormal.repeat.set(22, 22);
+    floorNormal.needsUpdate = true;
+    unitConcreteMap = textures.concreteFloorMap.clone();
+    unitConcreteMap.repeat.set(1, 1);
+    unitConcreteMap.needsUpdate = true;
+    unitConcreteNormal = textures.concreteFloorNormal!.clone();
+    unitConcreteNormal.repeat.set(1, 1);
+    unitConcreteNormal.needsUpdate = true;
+    disposables.push(floorNormal, unitConcreteMap, unitConcreteNormal);
+  }
+  const cleanWoodMap = textures.woodPlankMap.clone();
+  cleanWoodMap.repeat.set(2, 2);
+  cleanWoodMap.needsUpdate = true;
+  const cleanWoodBump = textures.woodPlankBump.clone();
+  cleanWoodBump.repeat.set(2, 2);
+  cleanWoodBump.needsUpdate = true;
+  disposables.push(floorMap, cleanWoodMap, cleanWoodBump);
 
-  const grassMat = new THREE.MeshStandardMaterial({
-    map: grassTex,
-    roughness: 0.96,
-    metalness: 0.0,
+  const groundCementMat = new THREE.MeshStandardMaterial({
+    map: floorMap,
+    ...(useFloorPbr
+      ? { normalMap: floorNormal, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.9 }
+      : { bumpMap: textures.concreteFloorBump, bumpScale: 0.05, roughness: 0.92 }),
+    metalness: 0.01,
   });
-  const woodFenceMat = new THREE.MeshStandardMaterial({
-    map: woodPlankTex,
-    roughness: 0.86,
+  const useBrickPbr = Boolean(textures.redBrickNormal);
+  const brickWallMat = new THREE.MeshStandardMaterial({
+    map: textures.redBrickMap,
+    ...(useBrickPbr
+      ? { normalMap: textures.redBrickNormal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88 }
+      : { bumpMap: textures.redBrickBump, bumpScale: 0.1, roughness: 0.87 }),
     metalness: 0.02,
   });
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e0da,
+    map: textures.concretePillarMap,
+    bumpMap: textures.concretePillarBump,
+    bumpScale: 0.025,
+    roughness: 0.91,
+    metalness: 0.02,
+  });
+  const rebarMat = new THREE.MeshStandardMaterial({
+    color: 0x735c4e,
+    map: textures.rebarMap,
+    bumpMap: textures.rebarBump,
+    bumpScale: 0.03,
+    roughness: 0.72,
+    metalness: 0.56,
+  });
   const darkWoodMat = new THREE.MeshStandardMaterial({
-    color: 0x4b3522,
+    map: cleanWoodMap,
+    bumpMap: cleanWoodBump,
+    bumpScale: 0.03,
+    color: 0x9c744c,
     roughness: 0.84,
-    metalness: 0.04,
+    metalness: 0.02,
   });
   const pegboardMat = new THREE.MeshStandardMaterial({
     color: 0x262b33,
@@ -634,21 +681,30 @@ export function buildGalleryRangeGeometry(
     metalness: 0.78,
   });
   const boothWallMat = new THREE.MeshStandardMaterial({
-    map: textures.concreteFloorMap,
-    color: 0xcbc8be,
-    roughness: 0.88,
-    metalness: 0.03,
+    map: unitConcreteMap ?? textures.concreteFloorMap,
+    ...(unitConcreteNormal
+      ? { normalMap: unitConcreteNormal, normalScale: new THREE.Vector2(0.45, 0.45) }
+      : {}),
+    color: 0xd2d0ca,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  const counterBaseCementMat = new THREE.MeshStandardMaterial({
+    map: unitConcreteMap ?? textures.concreteFloorMap,
+    ...(unitConcreteNormal
+      ? { normalMap: unitConcreteNormal, normalScale: new THREE.Vector2(0.45, 0.45) }
+      : {}),
+    color: 0xc2c0ba,
+    roughness: 0.92,
+    metalness: 0.02,
   });
   const counterTopMat = new THREE.MeshStandardMaterial({
-    map: woodPlankTex,
-    color: 0x8f6b48,
-    roughness: 0.78,
-    metalness: 0.04,
-  });
-  const boothFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x454a4f,
-    roughness: 0.92,
-    metalness: 0.05,
+    map: cleanWoodMap,
+    bumpMap: cleanWoodBump,
+    bumpScale: 0.035,
+    color: 0xd8be9a,
+    roughness: 0.8,
+    metalness: 0.02,
   });
   const tapeMat = new THREE.MeshStandardMaterial({
     color: 0xe2cca4,
@@ -662,53 +718,77 @@ export function buildGalleryRangeGeometry(
     metalness: 0.02,
   });
   disposables.push(
-    grassMat,
-    woodFenceMat,
+    groundCementMat,
+    brickWallMat,
+    pillarMat,
+    rebarMat,
     darkWoodMat,
     pegboardMat,
     steelMat,
     motorMat,
     boothWallMat,
+    counterBaseCementMat,
     counterTopMat,
-    boothFloorMat,
     tapeMat,
     crateWoodMat,
   );
 
-  // 1. Ground & Sky
+  const createWorldUVBox = (
+    bx: number,
+    by: number,
+    bz: number,
+    bw: number,
+    bh: number,
+    bd: number,
+    refW = 3.8,
+    refH = 4.2,
+    withTangents = false,
+  ): THREE.BoxGeometry => {
+    const geo = new THREE.BoxGeometry(bw, bh, bd);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const face = Math.floor(i / 4);
+      const wx = bx + pos.getX(i);
+      const wy = by + pos.getY(i);
+      const wz = bz + pos.getZ(i);
+      if (face === 0 || face === 1) uv.setXY(i, wz / refW, wy / refH);
+      else if (face === 4 || face === 5) uv.setXY(i, wx / refW, wy / refH);
+      else uv.setXY(i, wx / refW, wz / refW);
+    }
+    uv.needsUpdate = true;
+    if (withTangents) geo.computeTangents();
+    disposables.push(geo);
+    return geo;
+  };
+
+  // 1. Poured Concrete Ground (same PBR cement floor across lane & booth!)
   const groundGeo = new THREE.PlaneGeometry(90, 90);
   groundGeo.rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(groundGeo, grassMat);
+  groundGeo.computeTangents();
+  const ground = new THREE.Mesh(groundGeo, groundCementMat);
   ground.position.set(boothCx, 0, 24);
   ground.receiveShadow = true;
   group.add(ground);
   wallMeshes.push(ground);
   disposables.push(groundGeo);
 
-  // Sky dome is now managed globally by AtmosphereController (fixed Noon for shooting ranges)
-
-  // 2. Shooting Booth ("Quadradinho" reused from canRange!)
-  const matGeo = new THREE.BoxGeometry(boothW - 0.16, 0.05, boothD - 0.16);
-  const boothFloor = new THREE.Mesh(matGeo, boothFloorMat);
-  boothFloor.position.set(boothCx, 0.025, boothCz);
-  boothFloor.receiveShadow = true;
-  group.add(boothFloor);
-  disposables.push(matGeo);
-
-  const boothSideGeo = new THREE.BoxGeometry(0.32, b.wallHeight, boothD + 0.32);
+  // 2. Shooting Booth (Cemented walls, cemented floor, cemented lower counter front, clean wood counter top & wood roof!)
+  const boothSideGeo = createWorldUVBox(b.minX - 0.16, b.wallHeight / 2, boothCz, 0.32, b.wallHeight, boothD + 0.32, 3.2, 3.2, false);
   const bLeft = new THREE.Mesh(boothSideGeo, boothWallMat);
   bLeft.position.set(b.minX - 0.16, b.wallHeight / 2, boothCz);
   bLeft.receiveShadow = true;
-  const bRight = new THREE.Mesh(boothSideGeo, boothWallMat);
+  const boothRightGeo = createWorldUVBox(b.maxX + 0.16, b.wallHeight / 2, boothCz, 0.32, b.wallHeight, boothD + 0.32, 3.2, 3.2, false);
+  const bRight = new THREE.Mesh(boothRightGeo, boothWallMat);
   bRight.position.set(b.maxX + 0.16, b.wallHeight / 2, boothCz);
   bRight.receiveShadow = true;
 
-  const boothBackGeo = new THREE.BoxGeometry(boothW + 0.64, b.wallHeight, 0.32);
+  const boothBackGeo = createWorldUVBox(boothCx, b.wallHeight / 2, b.minZ - 0.16, boothW + 0.64, b.wallHeight, 0.32, 3.2, 3.2, false);
   const bBack = new THREE.Mesh(boothBackGeo, boothWallMat);
   bBack.position.set(boothCx, b.wallHeight / 2, b.minZ - 0.16);
   bBack.receiveShadow = true;
 
-  // Rustic timber roof & support beams matching the carnival gallery reference!
+  // Clean stylized wood roof & support beams
   const roofGeo = new THREE.BoxGeometry(boothW + 1.0, 0.22, boothD + 1.0);
   const roof = new THREE.Mesh(roofGeo, darkWoodMat);
   roof.position.set(boothCx, b.wallHeight + 0.11, boothCz + 0.2);
@@ -726,9 +806,9 @@ export function buildGalleryRangeGeometry(
   frontHeader.position.set(boothCx, b.wallHeight - 0.12, b.maxZ);
   group.add(frontHeader);
 
-  // Front waist-high counter + wooden bench top
-  const counterBaseGeo = new THREE.BoxGeometry(boothW, b.counterHeight - 0.08, b.counterDepth - 0.08);
-  const counterBase = new THREE.Mesh(counterBaseGeo, woodFenceMat);
+  // Front waist-high counter: CEMENTED lower front + clean stylized WOOD bench top!
+  const counterBaseGeo = createWorldUVBox(boothCx, (b.counterHeight - 0.08) / 2, b.maxZ, boothW, b.counterHeight - 0.08, b.counterDepth - 0.08, 3.2, 3.2, false);
+  const counterBase = new THREE.Mesh(counterBaseGeo, counterBaseCementMat);
   counterBase.position.set(boothCx, (b.counterHeight - 0.08) / 2, b.maxZ);
   counterBase.castShadow = true;
   counterBase.receiveShadow = true;
@@ -741,15 +821,7 @@ export function buildGalleryRangeGeometry(
 
   group.add(bLeft, bRight, bBack, roof, counterBase, counterTop);
   wallMeshes.push(bLeft, bRight, bBack, counterBase);
-  disposables.push(
-    boothSideGeo,
-    boothBackGeo,
-    roofGeo,
-    beamGeo,
-    frontHeaderGeo,
-    counterBaseGeo,
-    counterTopGeo,
-  );
+  disposables.push(roofGeo, beamGeo, frontHeaderGeo, counterTopGeo);
 
   // Standard open cardboard dart crate on the opposite side of the counter from the notebook
   const ammoGroup = new THREE.Group();
@@ -1683,70 +1755,209 @@ export function buildGalleryRangeGeometry(
   addOpenCrateWithProps(b.maxX - 0.44, b.counterHeight + 0.16, b.maxZ + 0.14, 0.56, 'conserva', 0.25);
 
   // =========================================================================
-  // 7. 30-METER FAIRGROUND RANGE + WOODEN FENCES + BUNTING + BACKSTOP
+  // 7. 30-METER BRICK PERIMETER WALLS + CONCRETE PILLARS/REBAR + GLASS SHARDS
   // =========================================================================
   const laneLen = GALLERY_LANE_END_Z - b.maxZ; // 30.0m
   const laneMidZ = (b.maxZ + GALLERY_LANE_END_Z) * 0.5;
   const laneW = GALLERY_LANE_MAX_X - GALLERY_LANE_MIN_X; // 11.2m
+  const WALL_H = 3.8;
+  const BEAM_H = 0.24;
+  const PILLAR_SZ = 0.44;
+  const wallSegs = [
+    { bx: GALLERY_LANE_MIN_X, bz: laneMidZ, bw: 0.38, bd: laneLen, isHoriz: false },
+    { bx: GALLERY_LANE_MAX_X, bz: laneMidZ, bw: 0.38, bd: laneLen, isHoriz: false },
+    { bx: boothCx, bz: GALLERY_LANE_END_Z + 0.2, bw: laneW + 0.44, bd: 0.4, isHoriz: true },
+  ];
+  for (const seg of wallSegs) {
+    const wGeo = createWorldUVBox(seg.bx, WALL_H / 2, seg.bz, seg.bw, WALL_H, seg.bd, 3.8, 4.2, true);
+    const wMesh = new THREE.Mesh(wGeo, brickWallMat);
+    wMesh.position.set(seg.bx, WALL_H / 2, seg.bz);
+    wMesh.castShadow = true;
+    wMesh.receiveShadow = true;
 
-  // Side wooden fences (1.85m tall) + posts + top wire-frame rail
-  const fenceGeo = new THREE.BoxGeometry(0.18, 1.85, laneLen);
-  const fenceL = new THREE.Mesh(fenceGeo, woodFenceMat);
-  fenceL.position.set(GALLERY_LANE_MIN_X, 0.925, laneMidZ);
-  fenceL.castShadow = true;
-  fenceL.receiveShadow = true;
-  const fenceR = new THREE.Mesh(fenceGeo, woodFenceMat);
-  fenceR.position.set(GALLERY_LANE_MAX_X, 0.925, laneMidZ);
-  fenceR.castShadow = true;
-  fenceR.receiveShadow = true;
-  group.add(fenceL, fenceR);
-  wallMeshes.push(fenceL, fenceR);
-  disposables.push(fenceGeo);
+    const beamY = WALL_H + BEAM_H * 0.5;
+    const bGeo = createWorldUVBox(
+      seg.bx,
+      beamY,
+      seg.bz,
+      seg.isHoriz ? seg.bw + 0.06 : PILLAR_SZ,
+      BEAM_H,
+      seg.isHoriz ? PILLAR_SZ : seg.bd + 0.06,
+      3.2,
+      3.2,
+      false,
+    );
+    const bMesh = new THREE.Mesh(bGeo, pillarMat);
+    bMesh.position.set(seg.bx, beamY, seg.bz);
+    bMesh.castShadow = true;
 
-  const postGeo = new THREE.BoxGeometry(0.24, 3.25, 0.24);
-  const wireRailGeo = new THREE.BoxGeometry(0.06, 0.06, laneLen);
+    const pGeo = createWorldUVBox(
+      seg.bx,
+      0.12,
+      seg.bz,
+      seg.isHoriz ? seg.bw + 0.04 : 0.42,
+      0.24,
+      seg.isHoriz ? 0.42 : seg.bd + 0.04,
+      3.2,
+      3.2,
+      false,
+    );
+    const pMesh = new THREE.Mesh(pGeo, counterBaseCementMat);
+    pMesh.position.set(seg.bx, 0.12, seg.bz);
+
+    const mY = WALL_H + BEAM_H + 0.03;
+    const mGeo = createWorldUVBox(
+      seg.bx,
+      mY,
+      seg.bz,
+      seg.isHoriz ? seg.bw : 0.24,
+      0.065,
+      seg.isHoriz ? 0.24 : seg.bd,
+      3.2,
+      3.2,
+      false,
+    );
+    const mMesh = new THREE.Mesh(mGeo, counterBaseCementMat);
+    mMesh.position.set(seg.bx, mY, seg.bz);
+
+    group.add(wMesh, bMesh, pMesh, mMesh);
+    wallMeshes.push(wMesh);
+  }
+
+  // Concrete pillars + exposed rebar cages along the brick lane walls & backstop
+  const gDummy = new THREE.Object3D();
+  const gPillars: Array<{ x: number; z: number; rebarH: number }> = [];
   for (const fx of [GALLERY_LANE_MIN_X, GALLERY_LANE_MAX_X]) {
-    for (let pz = b.maxZ + 1.0; pz <= GALLERY_LANE_END_Z + 0.1; pz += 3.0) {
-      const post = new THREE.Mesh(postGeo, darkWoodMat);
-      post.position.set(fx, 1.625, pz);
-      post.castShadow = true;
-      group.add(post);
-    }
-    const topRail = new THREE.Mesh(wireRailGeo, darkWoodMat);
-    topRail.position.set(fx, 3.15, laneMidZ);
-    group.add(topRail);
-  }
-  disposables.push(postGeo, wireRailGeo);
-
-  // Colorful fairground bunting pennants strung along both upper fence edges!
-  const pennantGeo = new THREE.ConeGeometry(0.16, 0.34, 3);
-  pennantGeo.rotateX(Math.PI);
-  const pennantColors = [0xef4444, 0xfacc15, 0x38bdf8, 0x22c55e, 0xf97316];
-  const pennantMats = pennantColors.map(
-    (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.72, side: THREE.DoubleSide }),
-  );
-  disposables.push(pennantGeo, ...pennantMats);
-  let pIdx = 0;
-  for (const fx of [GALLERY_LANE_MIN_X + 0.14, GALLERY_LANE_MAX_X - 0.14]) {
-    for (let pz = b.maxZ + 1.4; pz < GALLERY_LANE_END_Z - 0.5; pz += 0.95) {
-      const sag = Math.sin(((pz - b.maxZ) % 3.0) * (Math.PI / 3.0)) * 0.22;
-      const pen = new THREE.Mesh(pennantGeo, pennantMats[pIdx % pennantMats.length]);
-      pen.position.set(fx, 2.95 - sag, pz);
-      pen.rotation.y = fx < boothCx ? Math.PI / 2 : -Math.PI / 2;
-      group.add(pen);
-      pIdx++;
+    for (let pz = b.maxZ + 2.0; pz <= GALLERY_LANE_END_Z + 0.25; pz += 5.5) {
+      gPillars.push({ x: fx, z: Math.min(GALLERY_LANE_END_Z + 0.2, pz), rebarH: 0.72 + (Math.round(pz) % 3) * 0.08 });
     }
   }
+  for (const bx of [boothCx - 3.6, boothCx, boothCx + 3.6]) {
+    gPillars.push({ x: bx, z: GALLERY_LANE_END_Z + 0.2, rebarH: 0.75 + (Math.round(bx) % 3) * 0.08 });
+  }
+  const gpGeo = new THREE.BoxGeometry(PILLAR_SZ, WALL_H, PILLAR_SZ);
+  const gpInst = new THREE.InstancedMesh(gpGeo, pillarMat, gPillars.length);
+  gpInst.castShadow = true;
+  gpInst.receiveShadow = true;
+  const gRods: Array<{ x: number; y: number; z: number; h: number }> = [];
+  const gStirrups: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+  const rOff = 0.095;
+  gPillars.forEach((p, i) => {
+    gDummy.position.set(p.x, WALL_H * 0.5, p.z);
+    gDummy.rotation.set(0, 0, 0);
+    gDummy.scale.set(1, 1, 1);
+    gDummy.updateMatrix();
+    gpInst.setMatrixAt(i, gDummy.matrix);
+    const baseTop = WALL_H + BEAM_H;
+    for (const sx of [-rOff, rOff]) {
+      for (const sz of [-rOff, rOff]) {
+        gRods.push({ x: p.x + sx, y: baseTop + p.rebarH * 0.5 - 0.03, z: p.z + sz, h: p.rebarH });
+      }
+    }
+    for (const ry of [0.18, 0.44]) {
+      const sy = baseTop + ry;
+      gStirrups.push(
+        { x: p.x, y: sy, z: p.z - rOff, rotY: 0 },
+        { x: p.x, y: sy, z: p.z + rOff, rotY: 0 },
+        { x: p.x - rOff, y: sy, z: p.z, rotY: Math.PI / 2 },
+        { x: p.x + rOff, y: sy, z: p.z, rotY: Math.PI / 2 },
+      );
+    }
+  });
+  gpInst.instanceMatrix.needsUpdate = true;
+  gpInst.computeBoundingSphere();
+  group.add(gpInst);
+  disposables.push(gpGeo);
 
-  // Heavy wooden backstop wall at 30m (Z = 39.5)
-  const backstopGeo = new THREE.BoxGeometry(laneW + 0.8, 4.2, 0.45);
-  const backstop = new THREE.Mesh(backstopGeo, darkWoodMat);
-  backstop.position.set(boothCx, 2.1, GALLERY_LANE_END_Z + 0.25);
-  backstop.castShadow = true;
-  backstop.receiveShadow = true;
-  group.add(backstop);
-  wallMeshes.push(backstop);
-  disposables.push(backstopGeo);
+  const gRodGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 6);
+  const gRodInst = new THREE.InstancedMesh(gRodGeo, rebarMat, gRods.length);
+  gRods.forEach((r, i) => {
+    gDummy.position.set(r.x, r.y, r.z);
+    gDummy.rotation.set(0, 0, 0);
+    gDummy.scale.set(1, r.h, 1);
+    gDummy.updateMatrix();
+    gRodInst.setMatrixAt(i, gDummy.matrix);
+  });
+  gRodInst.instanceMatrix.needsUpdate = true;
+  gRodInst.computeBoundingSphere();
+  group.add(gRodInst);
+  disposables.push(gRodGeo);
+
+  const gStGeo = new THREE.BoxGeometry(rOff * 2 + 0.02, 0.012, 0.012);
+  const gStInst = new THREE.InstancedMesh(gStGeo, rebarMat, gStirrups.length);
+  gStirrups.forEach((s, i) => {
+    gDummy.position.set(s.x, s.y, s.z);
+    gDummy.rotation.set(0, s.rotY, 0);
+    gDummy.scale.set(1, 1, 1);
+    gDummy.updateMatrix();
+    gStInst.setMatrixAt(i, gDummy.matrix);
+  });
+  gStInst.instanceMatrix.needsUpdate = true;
+  gStInst.computeBoundingSphere();
+  group.add(gStInst);
+  disposables.push(gStGeo);
+
+  // Colored broken glass shards along top of side & backstop brick walls
+  {
+    const shardGeo = new THREE.ConeGeometry(0.075, 0.22, 3, 1);
+    shardGeo.scale(1.0, 1.0, 0.22);
+    const shardMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.12,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+    });
+    const glassPalette = [0x2e8b38, 0x4caf50, 0xb85c14, 0xd98a1c, 0xcfe8e0, 0x1f6e3a, 0x8a4110];
+    let sSeed = 77315;
+    const sRand = () => {
+      sSeed = (sSeed * 16807) % 2147483647;
+      return (sSeed - 1) / 2147483646;
+    };
+    const shards: Array<{ x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; sy: number; col: number }> = [];
+    const shardY = WALL_H + BEAM_H + 0.1;
+    const addRun = (x0: number, z0: number, x1: number, z1: number) => {
+      const dist = Math.hypot(x1 - x0, z1 - z0);
+      const count = Math.floor(dist / 0.42);
+      const ux = (x1 - x0) / dist;
+      const uz = (z1 - z0) / dist;
+      for (let i = 1; i < count; i++) {
+        const t = (i + (sRand() - 0.5) * 0.65) * 0.42;
+        shards.push({
+          x: x0 + ux * t + -uz * (sRand() - 0.5) * 0.16,
+          y: shardY + (sRand() - 0.35) * 0.035,
+          z: z0 + uz * t + ux * (sRand() - 0.5) * 0.16,
+          rx: (sRand() - 0.5) * 0.55,
+          ry: sRand() * Math.PI * 2,
+          rz: (sRand() - 0.5) * 0.55,
+          sx: 0.72 + sRand() * 0.85,
+          sy: 0.75 + sRand() * 0.95,
+          col: glassPalette[Math.floor(sRand() * glassPalette.length)],
+        });
+      }
+    };
+    addRun(GALLERY_LANE_MIN_X, b.maxZ, GALLERY_LANE_MIN_X, GALLERY_LANE_END_Z + 0.2);
+    addRun(GALLERY_LANE_MAX_X, b.maxZ, GALLERY_LANE_MAX_X, GALLERY_LANE_END_Z + 0.2);
+    addRun(GALLERY_LANE_MIN_X, GALLERY_LANE_END_Z + 0.2, GALLERY_LANE_MAX_X, GALLERY_LANE_END_Z + 0.2);
+
+    const shardInst = new THREE.InstancedMesh(shardGeo, shardMat, shards.length);
+    const tint = new THREE.Color();
+    shards.forEach((s, i) => {
+      gDummy.position.set(s.x, s.y, s.z);
+      gDummy.rotation.set(s.rx, s.ry, s.rz);
+      gDummy.scale.set(s.sx, s.sy, 1);
+      gDummy.updateMatrix();
+      shardInst.setMatrixAt(i, gDummy.matrix);
+      tint.setHex(s.col);
+      shardInst.setColorAt(i, tint);
+    });
+    shardInst.instanceMatrix.needsUpdate = true;
+    if (shardInst.instanceColor) shardInst.instanceColor.needsUpdate = true;
+    shardInst.computeBoundingSphere();
+    group.add(shardInst);
+    disposables.push(shardGeo, shardMat);
+  }
 
   // =========================================================================
   // 8. 5 MOTORIZED HORIZONTAL RAILS + 15 HINGED MOVING TARGETS (6m..30m)

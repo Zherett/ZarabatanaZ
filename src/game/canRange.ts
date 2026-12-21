@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 import { createGlassBottleModel } from './bottleModel';
 import { CAN_BASE_HEIGHT, CAN_BASE_RADIUS, createCanModel } from './canModel';
+import type { GalleryWallInteractable } from './galleryRange';
 import { ProceduralTextures } from './textures';
+import {
+  createBoostPickupMesh,
+  createDrumHolderMesh,
+  createMouthpieceMesh,
+  createQuiverMesh,
+  createWeaponModel,
+  WeaponMaterials,
+} from './weapons';
 
 /**
  * MODO LATAS — Huge Textured Concrete Sniper Shooting Range
@@ -12,7 +21,7 @@ import { ProceduralTextures } from './textures';
 
 export const CAN_RANGE_WIDTH = 54;
 export const CAN_RANGE_DEPTH = 136;
-export const CAN_RANGE_WALL_HEIGHT = 12.0;
+export const CAN_RANGE_WALL_HEIGHT = 6.2;
 
 export const CAN_RANGE_BOOTH = {
   minX: 22.5,
@@ -278,22 +287,61 @@ function createAmmoSignTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Builds the entire massive concrete sniper shooting range arena for MODO LATAS.
+ * Builds the entire Brazilian brick-and-concrete sniper shooting range arena for MODO SNIPER / LATAS,
+ * including brick perimeter walls with concrete pillars, exposed rebar, colored glass shards,
+ * brick-and-concrete booth, and an interactive Sniper + attachments + combat boost wall rack.
  */
-export function buildCanRangeGeometry(textures: ProceduralTextures): {
+export function buildCanRangeGeometry(
+  textures: ProceduralTextures,
+  weaponMats?: WeaponMaterials,
+): {
   group: THREE.Group;
   wallMeshes: THREE.Object3D[];
+  interactables: GalleryWallInteractable[];
   dispose: () => void;
 } {
   const group = new THREE.Group();
   const wallMeshes: THREE.Object3D[] = [];
+  const interactables: GalleryWallInteractable[] = [];
   const disposables: Array<{ dispose: () => void }> = [];
 
   const W = CAN_RANGE_WIDTH;
   const D = CAN_RANGE_DEPTH;
   const H = CAN_RANGE_WALL_HEIGHT;
+  const BEAM_H = 0.26;
+  const PILLAR_SZ = 0.48;
+  const CONCRETE_TILE = 3.2;
 
-  // Clone concrete floor & wall textures with dedicated tiling repeats so other modes are untouched
+  const createWorldUVBox = (
+    bx: number,
+    by: number,
+    bz: number,
+    bw: number,
+    bh: number,
+    bd: number,
+    refW = 3.8,
+    refH = 4.2,
+    withTangents = false,
+  ): THREE.BoxGeometry => {
+    const geo = new THREE.BoxGeometry(bw, bh, bd);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const face = Math.floor(i / 4);
+      const wx = bx + pos.getX(i);
+      const wy = by + pos.getY(i);
+      const wz = bz + pos.getZ(i);
+      if (face === 0 || face === 1) uv.setXY(i, wz / refW, wy / refH);
+      else if (face === 4 || face === 5) uv.setXY(i, wx / refW, wy / refH);
+      else uv.setXY(i, wx / refW, wz / refW);
+    }
+    uv.needsUpdate = true;
+    if (withTangents) geo.computeTangents();
+    disposables.push(geo);
+    return geo;
+  };
+
+  // Clone PBR concrete floor texture for world-space UVs on floor, booth counter, roof & plinths
   const floorMap = textures.concreteFloorMap.clone();
   floorMap.repeat.set(16, 40);
   floorMap.needsUpdate = true;
@@ -302,39 +350,90 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   floorBump.needsUpdate = true;
   const useFloorPbr = Boolean(textures.concreteFloorNormal);
   let floorNormal: THREE.CanvasTexture | undefined;
+  let unitConcreteMap: THREE.CanvasTexture | undefined;
+  let unitConcreteNormal: THREE.CanvasTexture | undefined;
   if (useFloorPbr) {
     floorNormal = textures.concreteFloorNormal!.clone();
     floorNormal.repeat.set(16, 40);
     floorNormal.needsUpdate = true;
-    disposables.push(floorNormal);
+    unitConcreteMap = textures.concreteFloorMap.clone();
+    unitConcreteMap.repeat.set(1, 1);
+    unitConcreteMap.needsUpdate = true;
+    unitConcreteNormal = textures.concreteFloorNormal!.clone();
+    unitConcreteNormal.repeat.set(1, 1);
+    unitConcreteNormal.needsUpdate = true;
+    disposables.push(floorNormal, unitConcreteMap, unitConcreteNormal);
   }
   disposables.push(floorMap, floorBump);
 
-  const longWallMap = textures.concreteWallMap.clone();
-  longWallMap.repeat.set(22, 2.2);
-  longWallMap.needsUpdate = true;
-  const longWallBump = textures.concreteWallBump.clone();
-  longWallBump.repeat.set(22, 2.2);
-  longWallBump.needsUpdate = true;
-  disposables.push(longWallMap, longWallBump);
-
-  const endWallMap = textures.concreteWallMap.clone();
-  endWallMap.repeat.set(9, 2.2);
-  endWallMap.needsUpdate = true;
-  const endWallBump = textures.concreteWallBump.clone();
-  endWallBump.repeat.set(9, 2.2);
-  endWallBump.needsUpdate = true;
-  disposables.push(endWallMap, endWallBump);
-
+  // PBR Red Brick material (same as main arena!)
+  const useBrickPbr = Boolean(textures.redBrickNormal);
+  const brickWallMat = new THREE.MeshStandardMaterial({
+    map: textures.redBrickMap,
+    ...(useBrickPbr
+      ? {
+          normalMap: textures.redBrickNormal,
+          normalScale: new THREE.Vector2(0.8, 0.8),
+          roughness: 0.88,
+        }
+      : {
+          bumpMap: textures.redBrickBump,
+          bumpScale: 0.1,
+          roughness: 0.87,
+        }),
+    metalness: 0.02,
+  });
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e0da,
+    map: textures.concretePillarMap,
+    bumpMap: textures.concretePillarBump,
+    bumpScale: 0.025,
+    roughness: 0.91,
+    metalness: 0.02,
+  });
+  const cementMat = new THREE.MeshStandardMaterial({
+    color: 0xd4d2cc,
+    map: unitConcreteMap ?? textures.concreteFloorMap,
+    ...(unitConcreteNormal
+      ? { normalMap: unitConcreteNormal, normalScale: new THREE.Vector2(0.45, 0.45) }
+      : {}),
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  const plinthMat = new THREE.MeshStandardMaterial({
+    color: 0xc0beb8,
+    map: unitConcreteMap ?? textures.concreteFloorMap,
+    ...(unitConcreteNormal
+      ? { normalMap: unitConcreteNormal, normalScale: new THREE.Vector2(0.45, 0.45) }
+      : {}),
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const rebarMat = new THREE.MeshStandardMaterial({
+    color: 0x735c4e,
+    map: textures.rebarMap,
+    bumpMap: textures.rebarBump,
+    bumpScale: 0.03,
+    roughness: 0.72,
+    metalness: 0.56,
+  });
   const propConcreteMap = textures.concreteWallMap.clone();
   propConcreteMap.repeat.set(1.5, 1.0);
   propConcreteMap.needsUpdate = true;
   const propConcreteBump = textures.concreteWallBump.clone();
   propConcreteBump.repeat.set(1.5, 1.0);
   propConcreteBump.needsUpdate = true;
-  disposables.push(propConcreteMap, propConcreteBump);
+  disposables.push(
+    brickWallMat,
+    pillarMat,
+    cementMat,
+    plinthMat,
+    rebarMat,
+    propConcreteMap,
+    propConcreteBump,
+  );
 
-  // 1. Massive poured concrete range floor
+  // 1. Massive poured concrete range floor (same PBR concrete as main modes!)
   const floorGeo = new THREE.PlaneGeometry(W, D);
   floorGeo.computeTangents();
   const floorMat = new THREE.MeshStandardMaterial({
@@ -377,66 +476,177 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   }
   disposables.push(stripeGeo, stripeMat);
 
-  // 2. Massive perimeter textured concrete walls (12m high!)
-  const longWallMat = new THREE.MeshStandardMaterial({
-    map: longWallMap,
-    bumpMap: longWallBump,
-    bumpScale: 0.08,
-    roughness: 0.88,
-    metalness: 0.03,
-  });
-  const endWallMat = new THREE.MeshStandardMaterial({
-    map: endWallMap,
-    bumpMap: endWallBump,
-    bumpScale: 0.08,
-    roughness: 0.88,
-    metalness: 0.03,
-  });
-  const capMat = new THREE.MeshStandardMaterial({
-    color: 0x6f7372,
-    roughness: 0.82,
-    metalness: 0.06,
-  });
-  disposables.push(longWallMat, endWallMat, capMat);
+  // 2. Red-brick perimeter boundary walls + concrete pillars + exposed rebar + colored glass shards on top!
+  const perimSegs = [
+    { bx: 0, bz: D / 2, bw: 0.42, bd: D, isHoriz: false },
+    { bx: W, bz: D / 2, bw: 0.42, bd: D, isHoriz: false },
+    { bx: W / 2, bz: 0, bw: W + 0.42, bd: 0.42, isHoriz: true },
+    { bx: W / 2, bz: D, bw: W + 0.42, bd: 0.42, isHoriz: true },
+  ];
+  for (const seg of perimSegs) {
+    const wGeo = createWorldUVBox(seg.bx, H / 2, seg.bz, seg.bw, H, seg.bd, 3.8, 4.2, true);
+    const wMesh = new THREE.Mesh(wGeo, brickWallMat);
+    wMesh.position.set(seg.bx, H / 2, seg.bz);
+    wMesh.receiveShadow = true;
 
-  const sideWallGeo = new THREE.BoxGeometry(0.8, H, D);
-  const leftWall = new THREE.Mesh(sideWallGeo, longWallMat);
-  leftWall.position.set(0, H / 2, D / 2);
-  leftWall.receiveShadow = true;
-  const rightWall = new THREE.Mesh(sideWallGeo, longWallMat);
-  rightWall.position.set(W, H / 2, D / 2);
-  rightWall.receiveShadow = true;
-  group.add(leftWall, rightWall);
-  wallMeshes.push(leftWall, rightWall);
-  disposables.push(sideWallGeo);
+    const beamY = H + BEAM_H * 0.5;
+    const bGeo = createWorldUVBox(
+      seg.bx,
+      beamY,
+      seg.bz,
+      seg.isHoriz ? seg.bw + 0.06 : PILLAR_SZ,
+      BEAM_H,
+      seg.isHoriz ? PILLAR_SZ : seg.bd + 0.06,
+      CONCRETE_TILE,
+      CONCRETE_TILE,
+      false,
+    );
+    const bMesh = new THREE.Mesh(bGeo, pillarMat);
+    bMesh.position.set(seg.bx, beamY, seg.bz);
 
-  const endWallGeo = new THREE.BoxGeometry(W + 0.8, H, 0.8);
-  const nearWall = new THREE.Mesh(endWallGeo, endWallMat);
-  nearWall.position.set(W / 2, H / 2, 0);
-  nearWall.receiveShadow = true;
-  const farWall = new THREE.Mesh(endWallGeo, endWallMat);
-  farWall.position.set(W / 2, H / 2, D);
-  farWall.receiveShadow = true;
-  group.add(nearWall, farWall);
-  wallMeshes.push(nearWall, farWall);
-  disposables.push(endWallGeo);
+    const pGeo = createWorldUVBox(
+      seg.bx,
+      0.13,
+      seg.bz,
+      seg.isHoriz ? seg.bw + 0.04 : 0.46,
+      0.26,
+      seg.isHoriz ? 0.46 : seg.bd + 0.04,
+      CONCRETE_TILE,
+      CONCRETE_TILE,
+      false,
+    );
+    const pMesh = new THREE.Mesh(pGeo, plinthMat);
+    pMesh.position.set(seg.bx, 0.13, seg.bz);
 
-  // Concrete pilasters along the long side walls every 20m for architectural realism
-  const pilasterGeo = new THREE.BoxGeometry(0.95, H + 0.15, 1.1);
-  for (let z = 14; z < D - 4; z += 20) {
-    const lp = new THREE.Mesh(pilasterGeo, capMat);
-    lp.position.set(0.55, H / 2, z);
-    lp.castShadow = true;
-    lp.receiveShadow = true;
-    const rp = new THREE.Mesh(pilasterGeo, capMat);
-    rp.position.set(W - 0.55, H / 2, z);
-    rp.castShadow = true;
-    rp.receiveShadow = true;
-    group.add(lp, rp);
+    const mY = H + BEAM_H + 0.035;
+    const mGeo = createWorldUVBox(
+      seg.bx,
+      mY,
+      seg.bz,
+      seg.isHoriz ? seg.bw : 0.26,
+      0.07,
+      seg.isHoriz ? 0.26 : seg.bd,
+      CONCRETE_TILE,
+      CONCRETE_TILE,
+      false,
+    );
+    const mMesh = new THREE.Mesh(mGeo, plinthMat);
+    mMesh.position.set(seg.bx, mY, seg.bz);
+
+    group.add(wMesh, bMesh, pMesh, mMesh);
+    wallMeshes.push(wMesh);
   }
-  disposables.push(pilasterGeo);
 
-  // Distance marker boards mounted along both side concrete walls (20M..120M)
+  // Spaced concrete pillars + exposed rebar cages along all 4 perimeter walls
+  const dummy = new THREE.Object3D();
+  const pillarSpots: Array<{ x: number; z: number; rebarH: number }> = [];
+  for (let z = 0; z <= D + 0.01; z += 12) {
+    const cz = Math.min(D, z);
+    pillarSpots.push({ x: 0, z: cz, rebarH: 0.78 + (Math.round(cz) % 3) * 0.09 });
+    pillarSpots.push({ x: W, z: cz, rebarH: 0.76 + (Math.round(cz + 1) % 3) * 0.09 });
+  }
+  for (let x = 9; x < W - 2; x += 9) {
+    pillarSpots.push({ x, z: 0, rebarH: 0.78 + (x % 3) * 0.08 });
+    pillarSpots.push({ x, z: D, rebarH: 0.78 + ((x + 1) % 3) * 0.08 });
+  }
+  const pilGeo = new THREE.BoxGeometry(PILLAR_SZ, H, PILLAR_SZ);
+  const pilInst = new THREE.InstancedMesh(pilGeo, pillarMat, pillarSpots.length);
+  const rods: Array<{ x: number; y: number; z: number; h: number }> = [];
+  const rOff = 0.1;
+  pillarSpots.forEach((p, i) => {
+    dummy.position.set(p.x, H / 2, p.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    pilInst.setMatrixAt(i, dummy.matrix);
+    for (const sx of [-rOff, rOff]) {
+      for (const sz of [-rOff, rOff]) {
+        rods.push({ x: p.x + sx, y: H + BEAM_H + p.rebarH * 0.5 - 0.03, z: p.z + sz, h: p.rebarH });
+      }
+    }
+  });
+  pilInst.instanceMatrix.needsUpdate = true;
+  pilInst.computeBoundingSphere();
+  group.add(pilInst);
+  disposables.push(pilGeo);
+
+  const rodGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6);
+  const rodInst = new THREE.InstancedMesh(rodGeo, rebarMat, rods.length);
+  rods.forEach((r, i) => {
+    dummy.position.set(r.x, r.y, r.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, r.h, 1);
+    dummy.updateMatrix();
+    rodInst.setMatrixAt(i, dummy.matrix);
+  });
+  rodInst.instanceMatrix.needsUpdate = true;
+  rodInst.computeBoundingSphere();
+  group.add(rodInst);
+  disposables.push(rodGeo);
+
+  // Colored broken bottle glass shards along top of perimeter walls
+  {
+    const shardGeo = new THREE.ConeGeometry(0.08, 0.24, 3, 1);
+    shardGeo.scale(1.0, 1.0, 0.22);
+    const shardMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.12,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+    });
+    const glassPalette = [0x2e8b38, 0x4caf50, 0xb85c14, 0xd98a1c, 0xcfe8e0, 0x1f6e3a, 0x8a4110];
+    let gSeed = 44219;
+    const gRand = () => {
+      gSeed = (gSeed * 16807) % 2147483647;
+      return (gSeed - 1) / 2147483646;
+    };
+    const shards: Array<{ x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; sy: number; col: number }> = [];
+    const shardY = H + BEAM_H + 0.11;
+    const addRun = (x0: number, z0: number, x1: number, z1: number) => {
+      const dist = Math.hypot(x1 - x0, z1 - z0);
+      const count = Math.floor(dist / 0.55);
+      const ux = (x1 - x0) / dist;
+      const uz = (z1 - z0) / dist;
+      for (let i = 1; i < count; i++) {
+        const t = (i + (gRand() - 0.5) * 0.6) * 0.55;
+        shards.push({
+          x: x0 + ux * t + -uz * (gRand() - 0.5) * 0.16,
+          y: shardY + (gRand() - 0.35) * 0.04,
+          z: z0 + uz * t + ux * (gRand() - 0.5) * 0.16,
+          rx: (gRand() - 0.5) * 0.55,
+          ry: gRand() * Math.PI * 2,
+          rz: (gRand() - 0.5) * 0.55,
+          sx: 0.75 + gRand() * 0.85,
+          sy: 0.8 + gRand() * 0.9,
+          col: glassPalette[Math.floor(gRand() * glassPalette.length)],
+        });
+      }
+    };
+    addRun(0, 0, W, 0);
+    addRun(0, D, W, D);
+    addRun(0, 0, 0, D);
+    addRun(W, 0, W, D);
+    const shardInst = new THREE.InstancedMesh(shardGeo, shardMat, shards.length);
+    const tint = new THREE.Color();
+    shards.forEach((s, i) => {
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(s.rx, s.ry, s.rz);
+      dummy.scale.set(s.sx, s.sy, 1);
+      dummy.updateMatrix();
+      shardInst.setMatrixAt(i, dummy.matrix);
+      tint.setHex(s.col);
+      shardInst.setColorAt(i, tint);
+    });
+    shardInst.instanceMatrix.needsUpdate = true;
+    if (shardInst.instanceColor) shardInst.instanceColor.needsUpdate = true;
+    shardInst.computeBoundingSphere();
+    group.add(shardInst);
+    disposables.push(shardGeo, shardMat);
+  }
+
+  // Distance marker boards mounted along both side brick walls (20M..120M)
   const signGeo = new THREE.PlaneGeometry(3.2, 1.6);
   for (const dist of [20, 40, 60, 80, 100, 120]) {
     const zPos = CAN_RANGE_BOOTH.maxZ + dist;
@@ -446,16 +656,16 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
     disposables.push(tex, mat);
 
     const signL = new THREE.Mesh(signGeo, mat);
-    signL.position.set(0.46, 5.2, zPos);
+    signL.position.set(0.28, 3.8, zPos);
     signL.rotation.y = Math.PI / 2;
     const signR = new THREE.Mesh(signGeo, mat);
-    signR.position.set(W - 0.46, 5.2, zPos);
+    signR.position.set(W - 0.28, 3.8, zPos);
     signR.rotation.y = -Math.PI / 2;
     group.add(signL, signR);
   }
   disposables.push(signGeo);
 
-  // 3. The Shooting Booth ("Quadradinho" / Baia de Tiro)
+  // 3. The Shooting Booth ("Quadradinho" — brick walls, cemented floor, cemented counter & cemented roof!)
   const b = CAN_RANGE_BOOTH;
   const boothW = b.maxX - b.minX;
   const boothD = b.maxZ - b.minZ;
@@ -470,66 +680,160 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
     roughness: 0.86,
     metalness: 0.04,
   });
-  const counterTopMat = new THREE.MeshStandardMaterial({
-    color: 0x5c4632,
-    roughness: 0.78,
-    metalness: 0.05,
-  });
-  const boothFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x454a4f,
-    roughness: 0.92,
-    metalness: 0.05,
-  });
-  disposables.push(boothConcreteMat, counterTopMat, boothFloorMat);
+  disposables.push(boothConcreteMat);
 
-  // Raised rubberized shooting mat inside the booth
-  const matGeo = new THREE.BoxGeometry(boothW - 0.2, 0.04, boothD - 0.2);
-  const boothMatMesh = new THREE.Mesh(matGeo, boothFloorMat);
-  boothMatMesh.position.set(boothCx, 0.02, boothCz);
-  boothMatMesh.receiveShadow = true;
-  group.add(boothMatMesh);
-  disposables.push(matGeo);
-
-  // Left, Right & Back concrete booth walls
-  const boothSideGeo = new THREE.BoxGeometry(0.36, b.wallHeight, boothD + 0.36);
-  const bLeft = new THREE.Mesh(boothSideGeo, boothConcreteMat);
+  // Left, Right & Back red-brick booth walls (world-space UVs) + floor-cement rodapé
+  const bLeftGeo = createWorldUVBox(b.minX - 0.18, b.wallHeight / 2, boothCz, 0.36, b.wallHeight, boothD + 0.36, 3.8, 4.2, true);
+  const bLeft = new THREE.Mesh(bLeftGeo, brickWallMat);
   bLeft.position.set(b.minX - 0.18, b.wallHeight / 2, boothCz);
   bLeft.castShadow = true;
   bLeft.receiveShadow = true;
-  const bRight = new THREE.Mesh(boothSideGeo, boothConcreteMat);
+
+  const bRightGeo = createWorldUVBox(b.maxX + 0.18, b.wallHeight / 2, boothCz, 0.36, b.wallHeight, boothD + 0.36, 3.8, 4.2, true);
+  const bRight = new THREE.Mesh(bRightGeo, brickWallMat);
   bRight.position.set(b.maxX + 0.18, b.wallHeight / 2, boothCz);
   bRight.castShadow = true;
   bRight.receiveShadow = true;
 
-  const boothBackGeo = new THREE.BoxGeometry(boothW + 0.72, b.wallHeight, 0.36);
-  const bBack = new THREE.Mesh(boothBackGeo, boothConcreteMat);
+  const bBackGeo = createWorldUVBox(boothCx, b.wallHeight / 2, b.minZ - 0.18, boothW + 0.72, b.wallHeight, 0.36, 3.8, 4.2, true);
+  const bBack = new THREE.Mesh(bBackGeo, brickWallMat);
   bBack.position.set(boothCx, b.wallHeight / 2, b.minZ - 0.18);
   bBack.castShadow = true;
   bBack.receiveShadow = true;
 
-  // Overhead concrete sun-canopy roof on the booth
-  const roofGeo = new THREE.BoxGeometry(boothW + 1.2, 0.24, boothD + 1.1);
-  const roof = new THREE.Mesh(roofGeo, capMat);
+  // Overhead poured-cement roof slab on the booth
+  const roofGeo = createWorldUVBox(boothCx, b.wallHeight + 0.12, boothCz + 0.25, boothW + 1.2, 0.24, boothD + 1.1, CONCRETE_TILE, CONCRETE_TILE, false);
+  const roof = new THREE.Mesh(roofGeo, cementMat);
   roof.position.set(boothCx, b.wallHeight + 0.12, boothCz + 0.25);
   roof.castShadow = true;
   roof.receiveShadow = true;
 
-  // Front waist-high concrete shooting counter + timber bench top
-  const counterBaseGeo = new THREE.BoxGeometry(boothW, b.counterHeight - 0.08, b.counterDepth - 0.08);
-  const counterBase = new THREE.Mesh(counterBaseGeo, boothConcreteMat);
+  // Front waist-high poured-cement shooting counter (base + top both cement!)
+  const counterBaseGeo = createWorldUVBox(boothCx, (b.counterHeight - 0.08) / 2, b.maxZ, boothW, b.counterHeight - 0.08, b.counterDepth - 0.08, CONCRETE_TILE, CONCRETE_TILE, false);
+  const counterBase = new THREE.Mesh(counterBaseGeo, plinthMat);
   counterBase.position.set(boothCx, (b.counterHeight - 0.08) / 2, b.maxZ);
   counterBase.castShadow = true;
   counterBase.receiveShadow = true;
 
-  const counterTopGeo = new THREE.BoxGeometry(boothW + 0.14, 0.08, b.counterDepth + 0.12);
-  const counterTop = new THREE.Mesh(counterTopGeo, counterTopMat);
+  const counterTopGeo = createWorldUVBox(boothCx, b.counterHeight - 0.04, b.maxZ, boothW + 0.14, 0.08, b.counterDepth + 0.12, CONCRETE_TILE, CONCRETE_TILE, false);
+  const counterTop = new THREE.Mesh(counterTopGeo, cementMat);
   counterTop.position.set(boothCx, b.counterHeight - 0.04, b.maxZ);
   counterTop.castShadow = true;
   counterTop.receiveShadow = true;
 
   group.add(bLeft, bRight, bBack, roof, counterBase, counterTop);
   wallMeshes.push(bLeft, bRight, bBack, counterBase);
-  disposables.push(boothSideGeo, boothBackGeo, roofGeo, counterBaseGeo, counterTopGeo);
+
+  // 3b. Interactive Sniper Showcase & Accessories Wall Rack on the LEFT interior booth wall (facing +X)
+  if (weaponMats) {
+    const rackX = b.minX + 0.04;
+    const pegMat = new THREE.MeshStandardMaterial({ color: 0x232830, roughness: 0.82, metalness: 0.18 });
+    const shelfMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.55, metalness: 0.55 });
+    const pegGeo = new THREE.BoxGeometry(0.05, 1.85, 4.6);
+    const pegBoard = new THREE.Mesh(pegGeo, pegMat);
+    pegBoard.position.set(rackX, 1.65, boothCz - 0.15);
+    pegBoard.receiveShadow = true;
+    group.add(pegBoard);
+    disposables.push(pegMat, shelfMat, pegGeo);
+
+    const shelfGeo = new THREE.BoxGeometry(0.24, 0.04, 4.35);
+    const midShelf = new THREE.Mesh(shelfGeo, shelfMat);
+    midShelf.position.set(rackX + 0.12, 1.18, boothCz - 0.15);
+    group.add(midShelf);
+    disposables.push(shelfGeo);
+
+    // 1. Sniper Rifle (Lv.6) mounted prominently on upper rack
+    const sniperY = 2.02;
+    const sniperZ = boothCz - 0.55;
+    const sniperModel = createWeaponModel(6, 'none', weaponMats, 0);
+    sniperModel.rotation.set(0, 0, 0);
+    sniperModel.scale.setScalar(1.35);
+    sniperModel.position.set(rackX + 0.12, sniperY, sniperZ);
+    group.add(sniperModel);
+    interactables.push({
+      id: 'sniper-rack-weapon-6',
+      kind: 'weapon',
+      weaponLevel: 6,
+      label: 'CANO SNIPER (70 CM)',
+      x: rackX + 0.16,
+      y: sniperY,
+      z: sniperZ,
+      hitRadius: 0.42,
+    });
+
+    // 2. Combat Boost ONLY (power + precision — NO food items!) mounted right beside Sniper
+    const boostY = 1.98;
+    const boostZ = boothCz + 1.35;
+    const combatBoost = createBoostPickupMesh('combat', weaponMats);
+    combatBoost.scale.setScalar(1.65);
+    combatBoost.position.set(rackX + 0.15, boostY, boostZ);
+    group.add(combatBoost);
+    interactables.push({
+      id: 'sniper-rack-boost-combat',
+      kind: 'boost',
+      boostKind: 'combat',
+      label: 'BOOST COMBATE (+FORÇA & PRECISÃO)',
+      x: rackX + 0.18,
+      y: boostY,
+      z: boostZ,
+      hitRadius: 0.34,
+    });
+
+    // 3. Lower shelf: Sniper Accessories (Porta-Dardos +3, Tambor +6, Bocal Nv.1, Bocal Nv.2, Bocal Nv.3)
+    const accY = 1.34;
+    const quiverZ = boothCz - 1.75;
+    const quiverMesh = createQuiverMesh(weaponMats);
+    quiverMesh.scale.setScalar(2.4);
+    quiverMesh.position.set(rackX + 0.14, accY, quiverZ);
+    group.add(quiverMesh);
+    interactables.push({
+      id: 'sniper-rack-quiver',
+      kind: 'quiver',
+      label: 'PORTA-DARDOS (+3)',
+      x: rackX + 0.16,
+      y: accY,
+      z: quiverZ,
+      hitRadius: 0.32,
+    });
+
+    const drumZ = boothCz - 0.95;
+    const drumMesh = createDrumHolderMesh(weaponMats);
+    drumMesh.scale.setScalar(2.2);
+    drumMesh.position.set(rackX + 0.14, accY, drumZ);
+    group.add(drumMesh);
+    interactables.push({
+      id: 'sniper-rack-drum',
+      kind: 'drum',
+      label: 'TAMBOR (+6)',
+      x: rackX + 0.16,
+      y: accY,
+      z: drumZ,
+      hitRadius: 0.32,
+    });
+
+    const bocalDefs: Array<{ lvl: 1 | 2 | 3; z: number; label: string }> = [
+      { lvl: 1, z: boothCz - 0.05, label: 'BOCAL SIMPLES (NV.1)' },
+      { lvl: 2, z: boothCz + 0.72, label: 'BOCAL REFORÇADO (NV.2)' },
+      { lvl: 3, z: boothCz + 1.48, label: 'BOCAL ALTA PRESSÃO (NV.3)' },
+    ];
+    for (const bd of bocalDefs) {
+      const mMesh = createMouthpieceMesh(bd.lvl, false, weaponMats);
+      mMesh.scale.setScalar(4.4);
+      mMesh.rotation.set(0.25, Math.PI / 2, 0.15);
+      mMesh.position.set(rackX + 0.14, accY, bd.z);
+      group.add(mMesh);
+      interactables.push({
+        id: `sniper-rack-bocal-${bd.lvl}`,
+        kind: 'mouthpiece',
+        mouthpieceLevel: bd.lvl,
+        label: bd.label,
+        x: rackX + 0.16,
+        y: accY,
+        z: bd.z,
+        hitRadius: 0.3,
+      });
+    }
+  }
 
   // 4. Unlimited Ammo Supply Box on the right side of the shooting counter
   const ammoGroup = new THREE.Group();
@@ -777,7 +1081,7 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
     // Subtle dark concrete cap lip on concrete blocks/pedestals for crisp visual silhouette against cans
     if (p.materialKind === 'concrete') {
       const capGeo = new THREE.BoxGeometry(pw + 0.08, 0.06, pd + 0.08);
-      const cap = new THREE.Mesh(capGeo, capMat);
+      const cap = new THREE.Mesh(capGeo, cementMat);
       cap.position.set(cx, p.maxY - 0.03, cz);
       cap.receiveShadow = true;
       group.add(cap);
@@ -790,6 +1094,7 @@ export function buildCanRangeGeometry(textures: ProceduralTextures): {
   return {
     group,
     wallMeshes,
+    interactables,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

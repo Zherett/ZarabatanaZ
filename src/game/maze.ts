@@ -62,12 +62,13 @@ export interface HalfWallAABB {
 }
 
 export function isWallCell(cell: number): boolean {
-  return cell === 1 || cell === 2 || cell === 3;
+  return cell === 1 || cell === 2 || cell === 3 || cell === 4;
 }
 
 /**
- * Returns 1 or 2 world-space AABBs for any slim wall cell (1 = full wall, 2 = half-wall, 3 = window wall),
- * connecting cleanly to adjacent wall cells (1, 2, or 3).
+ * Returns 1 or 2 world-space AABBs for any slim wall cell (1 = full wall, 2 = half-wall, 3 = window wall,
+ * 4 = interior corner L-partition wall that does not bridge to the outer boundary or r=4/12 stubs),
+ * connecting cleanly to adjacent wall cells.
  */
 export function getWallBoxes(
   c: number,
@@ -77,8 +78,16 @@ export function getWallBoxes(
 ): HalfWallAABB[] {
   const rows = grid.length;
   const cols = grid[0].length;
-  const hasWall = (cc: number, rr: number) =>
-    rr >= 0 && rr < rows && cc >= 0 && cc < cols && isWallCell(grid[rr][cc]);
+  const srcVal = grid[r]?.[c] ?? 0;
+  const hasWall = (cc: number, rr: number) => {
+    if (rr < 0 || rr >= rows || cc < 0 || cc >= cols) return false;
+    const nv = grid[rr][cc];
+    if (!isWallCell(nv)) return false;
+    // Cell type 4 (interior corner L-wall) keeps the outer corridor & r=4/12 doorway clear
+    if (srcVal === 4 && (cc === 0 || cc === cols - 1 || rr === 4 || rr === rows - 5)) return false;
+    if (nv === 4 && (c === 0 || c === cols - 1 || r === 4 || r === rows - 5)) return false;
+    return true;
+  };
 
   const hasW = hasWall(c - 1, r);
   const hasE = hasWall(c + 1, r);
@@ -144,6 +153,30 @@ export function getHalfWallBoxes(c: number, r: number, grid: number[][]): HalfWa
   return getWallBoxes(c, r, grid, HALF_WALL_THICKNESS);
 }
 
+/** Returns the climbable surface Y (HALF_WALL_TOP or WINDOW_SILL_TOP) if (x, z) is over a half-wall or interior window for spiders. */
+export function getSpiderClimbSurfaceY(
+  x: number,
+  z: number,
+  grid: number[][],
+  pad = 0.26,
+): number {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const c = Math.floor(x / CELL_SIZE);
+  const r = Math.floor(z / CELL_SIZE);
+  if (r <= 0 || r >= rows - 1 || c <= 0 || c >= cols - 1) return 0;
+  const cell = grid[r][c];
+  if (cell !== 2 && cell !== 3) return 0;
+  const boxes =
+    cell === 2 ? getHalfWallBoxes(c, r, grid) : getWallBoxes(c, r, grid, WALL_THICKNESS);
+  for (const b of boxes) {
+    if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) {
+      return cell === 2 ? HALF_WALL_TOP : WINDOW_SILL_TOP + 0.08;
+    }
+  }
+  return 0;
+}
+
 /** Fast check whether (x, z) lies over the slim footprint of any half-wall cell (with optional padding). */
 export function isPointOnHalfWall(
   x: number,
@@ -200,19 +233,19 @@ export const MAZE_GRID: number[][] = [
 export const FREE_MAZE_GRID: number[][] = [
   [1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1],
   [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
-  [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
-  [3, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 3],
+  [1, 4, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 4, 1],
+  [3, 4, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 4, 3],
   [1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1],
   [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
   [3, 0, 2, 1, 0, 1, 3, 2, 0, 2, 3, 1, 0, 1, 2, 0, 3],
   [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
   [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
-  [3, 0, 2, 1, 0, 1, 3, 2, 0, 2, 3, 1, 0, 1, 2, 0, 3],
+  [3, 0, 2, 1, 1, 1, 3, 2, 0, 2, 3, 1, 1, 1, 2, 0, 3],
   [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
   [1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1],
-  [3, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 3],
-  [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
+  [3, 4, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 4, 3],
+  [1, 4, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3, 0, 4, 1],
   [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
   [1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1],
 ];
@@ -318,7 +351,7 @@ export const FREE_TARGET_SPAWNS: TargetSpawnDef[] = [
   { col: 1, row: 1, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'north' },
   { col: 1, row: 5, height: 2.0, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
   { col: 4, row: 3, height: 2.2, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
-  { col: 15, row: 2, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
+  { col: 15, row: 1, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
   { col: 1, row: 11, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
   { col: 15, row: 11, height: 2.15, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
   { col: 5, row: 15, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
@@ -367,8 +400,8 @@ export const RANDOM_WEAPON_SPAWN_CELLS: { col: number; row: number }[] = [
   { col: 15, row: 9 },
   { col: 5, row: 11 },
   { col: 11, row: 11 },
-  { col: 1, row: 13 },
-  { col: 15, row: 13 },
+  { col: 2, row: 14 },
+  { col: 14, row: 14 },
   { col: 6, row: 15 },
   { col: 12, row: 15 },
 ];
@@ -397,7 +430,7 @@ export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
   { id: 'wpn-2', col: 3, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
   { id: 'wpn-3', col: 7, row: 1, kind: 'weapon', weaponLevel: 3, label: 'CANO COM DOIS CABOS (50 CM)' },
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
-  { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
+  { id: 'wpn-5', col: 2, row: 14, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
   { id: 'wpn-7', col: 5, row: 11, kind: 'weapon', weaponLevel: 7, label: 'CANO QUÍNTUPLO (5 CANOS)' },
   { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
@@ -407,7 +440,7 @@ export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
   { id: 'bag-3', col: 3, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -17% QUEDA)' },
   { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -32% QUEDA)' },
-  { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -44% QUEDA)' },
+  { id: 'bocal-3', col: 14, row: 14, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -44% QUEDA)' },
   // Loose ammo packs for Time Attack (since crafting is disabled)
   { id: 'ammo-1', col: 2, row: 1, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
   { id: 'ammo-2', col: 5, row: 5, kind: 'ammo', ammoAmount: 3, label: 'DARDOS AVULSOS (+3)' },
@@ -422,7 +455,7 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'wpn-2', col: 4, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
   { id: 'wpn-3', col: 6, row: 1, kind: 'weapon', weaponLevel: 3, label: 'CANO COM DOIS CABOS (50 CM)' },
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
-  { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
+  { id: 'wpn-5', col: 2, row: 14, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
   { id: 'wpn-6', col: 12, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
   { id: 'wpn-7', col: 5, row: 11, kind: 'weapon', weaponLevel: 7, label: 'CANO QUÍNTUPLO (5 CANOS)' },
   { id: 'quiver-1', col: 4, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
@@ -433,14 +466,14 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'bag-3', col: 4, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -17% QUEDA)' },
   { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -32% QUEDA)' },
-  { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -44% QUEDA)' },
+  { id: 'bocal-3', col: 14, row: 14, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -44% QUEDA)' },
   { id: 'ammo-1', col: 1, row: 7, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
   { id: 'ammo-2', col: 8, row: 15, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
   { id: 'scissors-1', col: 2, row: 7, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
   { id: 'scissors-2', col: 10, row: 3, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
   { id: 'scissors-3', col: 6, row: 13, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
   { id: 'scissors-4', col: 14, row: 7, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
-  { id: 'scissors-5', col: 15, row: 3, kind: 'scissors', scissorsLevel: 2, label: 'TESOURA PRETA (NV.2)' },
+  { id: 'scissors-5', col: 14, row: 2, kind: 'scissors', scissorsLevel: 2, label: 'TESOURA PRETA (NV.2)' },
 ];
 
 /** Single-use loot chests for Modo Tempo — placed neatly against corridor walls */
@@ -479,7 +512,7 @@ const RAW_CRATE_SPOTS = [
   { id: 'crate-3', c: 10, r: 9, ox: 0.45, oz: 0.45, s: 1.08, ry: 0.7 },
   { id: 'crate-4', c: 8, r: 5, ox: 0.0, oz: -0.45, s: 1.06, ry: 0.06 },
   { id: 'crate-5', c: 12, r: 15, ox: 0.35, oz: 0.75, s: 1.08, ry: 1.4 },
-  { id: 'crate-6', c: 1, r: 13, ox: -0.45, oz: 0.35, s: 1.06, ry: 0.45 },
+  { id: 'crate-6', c: 2, r: 15, ox: -0.2, oz: 0.45, s: 1.06, ry: 0.45 },
 ];
 
 export const CRATE_WORKBENCHES: CrateWorkbenchDef[] = RAW_CRATE_SPOTS.map((sp) => {
@@ -509,13 +542,13 @@ export interface PaperSheetSpawnDef {
 /** Loose white paper sheets scattered on the floor in Modo Livre — NEVER shown on radar */
 export const PAPER_SHEET_SPAWNS: PaperSheetSpawnDef[] = [
   { id: 'paper-1', col: 2, row: 2, ox: 0.35, oz: 0.55, rotY: 0.42 },
-  { id: 'paper-2', col: 1, row: 3, ox: -0.45, oz: 0.25, rotY: 1.25 },
+  { id: 'paper-2', col: 2, row: 2, ox: -0.35, oz: 0.25, rotY: 1.25 },
   { id: 'paper-3', col: 5, row: 5, ox: 0.55, oz: -0.45, rotY: 2.1 },
   { id: 'paper-4', col: 7, row: 7, ox: -0.62, oz: 0.55, rotY: 0.78 },
   { id: 'paper-5', col: 10, row: 3, ox: 0.4, oz: -0.55, rotY: 1.9 },
-  { id: 'paper-6', col: 15, row: 3, ox: -0.4, oz: 0.45, rotY: 0.3 },
+  { id: 'paper-6', col: 14, row: 2, ox: -0.4, oz: 0.45, rotY: 0.3 },
   { id: 'paper-7', col: 4, row: 11, ox: 0.52, oz: -0.45, rotY: 2.6 },
-  { id: 'paper-8', col: 8, row: 13, ox: -0.35, oz: 0.55, rotY: 1.1 },
+  { id: 'paper-8', col: 8, row: 14, ox: -0.35, oz: 0.55, rotY: 1.1 },
   { id: 'paper-9', col: 12, row: 11, ox: -0.55, oz: -0.45, rotY: 0.85 },
 ];
 
@@ -571,13 +604,13 @@ export function buildMazeGeometry(
   group.add(floor);
   disposables.push(floorGeo, floorMat);
 
-  // 2. Partition wall cells into tall walls (1), window walls (3), and half-height walls (2)
+  // 2. Partition wall cells into tall walls (1 or 4), window walls (3), and half-height walls (2)
   const tallCoords: { c: number; r: number }[] = [];
   const windowCoords: { c: number; r: number }[] = [];
   const halfCoords: { c: number; r: number }[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (grid[r][c] === 1) tallCoords.push({ c, r });
+      if (grid[r][c] === 1 || grid[r][c] === 4) tallCoords.push({ c, r });
       else if (grid[r][c] === 3) windowCoords.push({ c, r });
       else if (grid[r][c] === 2) halfCoords.push({ c, r });
     }
@@ -1059,20 +1092,20 @@ export function buildMazeGeometry(
         wallMeshes.push(lowMesh, topMesh, pierA, pierB);
 
         // Exterior facade windows (looking out toward the sidewalk & outer perimeter wall):
-        // nail irregular wooden planks across the OUTSIDE of the window so it's clearly non-passable!
+        // nail 4 irregular wooden planks across the OUTSIDE of the window with guaranteed vertical clearance (zero overlap/z-fighting!)
         const isExteriorWindow = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
         if (isExteriorWindow) {
           const outSign =
             r === 0 ? -1 : r === rows - 1 ? 1 : c === 0 ? -1 : 1;
           const plankT = 0.032;
-          const plankH = 0.19;
+          const plankH = 0.165;
           const plankLen = Math.min(span - 0.14, effOpenW + 0.36);
           const plankGeo = new THREE.BoxGeometry(plankLen, plankH, plankT);
           const nailGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.014, 6);
           nailGeo.rotateX(Math.PI / 2);
           disposables.push(plankGeo, nailGeo);
 
-          const boardCount = 5;
+          const boardCount = 4;
           const seedBase = c * 97 + r * 53 + 17;
           for (let bi = 0; bi < boardCount; bi++) {
             const hRand = Math.sin(seedBase + bi * 12.73) * 43758.5453;
@@ -1081,9 +1114,11 @@ export function buildMazeGeometry(
             const frac2 = hRand2 - Math.floor(hRand2);
 
             const tY = (bi + 0.5) / boardCount;
-            const py = WINDOW_SILL_TOP + 0.1 + tY * (openH - 0.18) + (frac - 0.5) * 0.07;
-            const tiltZ = (frac2 - 0.5) * 0.15; // Irregular nailed angle (±4.3°)
-            const latShift = (frac - 0.5) * 0.1;
+            // Bounded vertical jitter + bounded tilt guarantee adjacent planks NEVER intersect
+            const py = WINDOW_SILL_TOP + 0.12 + tY * (openH - 0.24) + (frac - 0.5) * 0.032;
+            const tiltZ = (frac2 - 0.5) * 0.085; // Subtle irregular nailed angle (±2.4°)
+            const latShift = (frac - 0.5) * 0.08;
+            const depthStagger = (bi % 2) * 0.008; // Alternating outward offset eliminates any coplanar z-fighting
 
             const boardGrp = new THREE.Group();
             const plank = new THREE.Mesh(plankGeo, woodPlankMat);
@@ -1093,7 +1128,7 @@ export function buildMazeGeometry(
 
             // 2 nails on each end of the plank
             for (const nx of [-plankLen * 0.43, plankLen * 0.43]) {
-              for (const ny of [-0.045, 0.045]) {
+              for (const ny of [-0.04, 0.04]) {
                 const nail = new THREE.Mesh(nailGeo, nailMat);
                 nail.position.set(nx, ny, outSign * (plankT * 0.5 + 0.004));
                 boardGrp.add(nail);
@@ -1101,10 +1136,18 @@ export function buildMazeGeometry(
             }
 
             if (isHoriz) {
-              boardGrp.position.set(bx + latShift, py, bz + outSign * (thick * 0.5 + plankT * 0.5 + 0.005));
+              boardGrp.position.set(
+                bx + latShift,
+                py,
+                bz + outSign * (thick * 0.5 + plankT * 0.5 + 0.006 + depthStagger),
+              );
               boardGrp.rotation.z = tiltZ;
             } else {
-              boardGrp.position.set(bx + outSign * (thick * 0.5 + plankT * 0.5 + 0.005), py, bz + latShift);
+              boardGrp.position.set(
+                bx + outSign * (thick * 0.5 + plankT * 0.5 + 0.006 + depthStagger),
+                py,
+                bz + latShift,
+              );
               boardGrp.rotation.y = Math.PI / 2;
               boardGrp.rotation.z = tiltZ;
             }
@@ -1124,8 +1167,8 @@ export function buildMazeGeometry(
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cell = grid[r][c];
-        // Exposed rebar & concrete pillars ONLY on tall full walls (never on low half-walls!)
-        if (cell !== 1) continue;
+        // Exposed rebar & concrete pillars ONLY on tall full walls (1 & 4, never on low half-walls!)
+        if (cell !== 1 && cell !== 4) continue;
         const hasW = hasWallAt(c - 1, r);
         const hasE = hasWallAt(c + 1, r);
         const hasN = hasWallAt(c, r - 1);
@@ -1748,6 +1791,7 @@ export function resolveMazeCollision(
   radius: number,
   grid: number[][] = MAZE_GRID,
   playerY = 0,
+  allowInteriorWindows = false,
 ): { x: number; z: number } {
   let nx = x;
   let nz = z;
@@ -1765,6 +1809,9 @@ export function resolveMazeCollision(
       const cell = grid[r][c];
       if (cell === 0) continue;
       if (cell === 2 && canClearHalfWall) continue;
+      if (cell === 3 && allowInteriorWindows && r > 0 && r < rows - 1 && c > 0 && c < cols - 1) {
+        continue;
+      }
 
       const boxes: HalfWallAABB[] =
         cell === 2
@@ -1941,7 +1988,7 @@ export function isPointInsideWall(
   const r = Math.floor(z / CELL_SIZE);
   if (r < 0 || r >= grid.length || c < 0 || c >= grid[0].length) return y <= WALL_HEIGHT + 0.2;
   const cell = grid[r][c];
-  if (cell === 1 || cell === 3) {
+  if (cell === 1 || cell === 3 || cell === 4) {
     if (y > WALL_HEIGHT + 0.2) return false;
     const boxes = getWallBoxes(c, r, grid, WALL_THICKNESS);
     for (const b of boxes) {

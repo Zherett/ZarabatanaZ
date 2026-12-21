@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCardboardLootBoxMesh } from './shoeboxChest';
 import { ProceduralTextures } from './textures';
 
 export type RobotVariant = 'single' | 'five' | 'boss' | 'spider';
@@ -752,7 +753,7 @@ export function createHealthBoostPickupMesh(): THREE.Group {
   return root;
 }
 
-/** 15-Dart Ammo Crate dropped by defeated cardboard robots (or placed statically on a counter) */
+/** 15-Dart Ammo Crate dropped by defeated cardboard robots (black weathered shoebox with white Z logo & darts inside!) */
 export function createRobotAmmoCrateMesh(
   textures: ProceduralTextures,
   options?: { staticSurface?: boolean },
@@ -761,26 +762,9 @@ export function createRobotAmmoCrateMesh(
   const root = new THREE.Group();
   const floatGroup = new THREE.Group();
   floatGroup.name = 'pickupFloat';
-  floatGroup.position.y = staticSurface ? 0.07 : 0.44;
+  floatGroup.position.y = staticSurface ? 0.0 : 0.34;
   root.add(floatGroup);
 
-  const cardboardOuterMat = new THREE.MeshStandardMaterial({
-    map: textures.crateMap,
-    color: 0xc29562,
-    roughness: 0.88,
-    metalness: 0.02,
-  });
-  const cardboardInnerMat = new THREE.MeshStandardMaterial({
-    map: textures.crateMap,
-    color: 0x9c7244,
-    roughness: 0.92,
-    metalness: 0.01,
-  });
-  const corrugatedEdgeMat = new THREE.MeshStandardMaterial({
-    color: 0x7d5832,
-    roughness: 0.94,
-    metalness: 0.0,
-  });
   const dartPaperMat = new THREE.MeshStandardMaterial({
     map: textures.paperMap,
     color: 0xf8fafc,
@@ -794,99 +778,37 @@ export function createRobotAmmoCrateMesh(
     metalness: 0.0,
   });
 
-  // Open corrugated cardboard box (width 0.44, depth 0.30, height 0.14, wall thickness 0.014)
+  // Black weathered cardboard shoebox base (open lid ~110°), scaled to compact ammo crate footprint (~0.45m x 0.29m)
   const boxGroup = new THREE.Group();
-  boxGroup.rotation.x = staticSurface ? 0 : 0.24; // Flat on counters; slight tilt when floating as pickup
+  boxGroup.rotation.x = staticSurface ? 0 : 0.22;
   floatGroup.add(boxGroup);
 
-  const W = 0.44;
-  const D = 0.30;
-  const H = 0.14;
-  const T = 0.014;
+  const shoebox = createCardboardLootBoxMesh('black');
+  shoebox.glowRing.visible = false;
+  shoebox.lidPivot.rotation.x = -1.92;
+  shoebox.group.scale.setScalar(0.54);
+  boxGroup.add(shoebox.group);
 
-  // Bottom slab
-  const bottom = new THREE.Mesh(new THREE.BoxGeometry(W, T, D), cardboardInnerMat);
-  bottom.position.set(0, -H * 0.5 + T * 0.5, 0);
-  boxGroup.add(bottom);
-
-  // Front & back walls
-  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(W, H, T), [
-    corrugatedEdgeMat,
-    corrugatedEdgeMat,
-    corrugatedEdgeMat,
-    cardboardOuterMat,
-    cardboardOuterMat,
-    cardboardInnerMat,
-  ]);
-  frontWall.position.set(0, 0, D * 0.5 - T * 0.5);
-  boxGroup.add(frontWall);
-
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(W, H, T), [
-    corrugatedEdgeMat,
-    corrugatedEdgeMat,
-    corrugatedEdgeMat,
-    cardboardOuterMat,
-    cardboardInnerMat,
-    cardboardOuterMat,
-  ]);
-  backWall.position.set(0, 0, -D * 0.5 + T * 0.5);
-  boxGroup.add(backWall);
-
-  // Left & right walls
-  const sideGeo = new THREE.BoxGeometry(T, H, D - T * 2);
-  const leftWall = new THREE.Mesh(sideGeo, cardboardOuterMat);
-  leftWall.position.set(-W * 0.5 + T * 0.5, 0, 0);
-  boxGroup.add(leftWall);
-
-  const rightWall = new THREE.Mesh(sideGeo, cardboardOuterMat);
-  rightWall.position.set(W * 0.5 - T * 0.5, 0, 0);
-  boxGroup.add(rightWall);
-
-  // Subtle folded inner corner tabs (like the cardboard box reference)
-  const tabGeo = new THREE.BoxGeometry(0.012, H * 0.86, 0.042);
-  const tabL = new THREE.Mesh(tabGeo, cardboardInnerMat);
-  tabL.position.set(-W * 0.5 + T + 0.005, -0.004, D * 0.5 - 0.036);
-  const tabR = new THREE.Mesh(tabGeo, cardboardInnerMat);
-  tabR.position.set(W * 0.5 - T - 0.005, -0.004, D * 0.5 - 0.036);
-  boxGroup.add(tabL, tabR);
-
-  // Hinged cardboard lid opened backward (~110 degrees) with side flaps
-  const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, H * 0.5, -D * 0.5 + T * 0.5);
-  lidPivot.rotation.x = -1.92;
-  const lidPanel = new THREE.Mesh(new THREE.BoxGeometry(W, T * 0.85, D), cardboardOuterMat);
-  lidPanel.position.set(0, 0, D * 0.5);
-  lidPivot.add(lidPanel);
-
-  // Lid side tuck flaps
-  const lidFlapGeo = new THREE.BoxGeometry(T * 0.75, 0.036, D * 0.88);
-  const lidFlapL = new THREE.Mesh(lidFlapGeo, cardboardInnerMat);
-  lidFlapL.position.set(-W * 0.5 + T * 0.4, -0.02, D * 0.48);
-  const lidFlapR = new THREE.Mesh(lidFlapGeo, cardboardInnerMat);
-  lidFlapR.position.set(W * 0.5 - T * 0.4, -0.02, D * 0.48);
-  lidPivot.add(lidFlapL, lidFlapR);
-  boxGroup.add(lidPivot);
-
-  // 10 crisp white rolled-paper blowgun dart cones scattered naturally inside the open box!
+  // 10 crisp white rolled-paper blowgun dart cones scattered naturally inside the open black shoebox!
   const coneGeo = new THREE.ConeGeometry(0.021, 0.30, 14, 1, true);
   coneGeo.rotateZ(-Math.PI / 2); // Tip points +X, wide base at -X
   const basePlugGeo = new THREE.CircleGeometry(0.019, 12);
   basePlugGeo.rotateY(-Math.PI / 2);
 
   const dartLayouts: Array<{ x: number; y: number; z: number; ry: number; rz: number; rx?: number }> = [
-    // Bottom layer lying across the box floor
-    { x: -0.01, y: -0.044, z: -0.088, ry: 0.14, rz: 0.02 },
-    { x: 0.02, y: -0.044, z: 0.082, ry: -0.08, rz: -0.02 },
-    { x: -0.02, y: -0.042, z: 0.106, ry: 0.04, rz: 0.01 },
-    { x: 0.01, y: -0.040, z: -0.036, ry: -0.34, rz: 0.03 },
-    { x: -0.03, y: -0.038, z: 0.024, ry: 0.46, rz: -0.02 },
+    // Bottom layer lying across the kraft box floor (shoebox base floor is at y ≈ 0.015 in scaled space)
+    { x: -0.01, y: 0.042, z: -0.088, ry: 0.14, rz: 0.02 },
+    { x: 0.02, y: 0.042, z: 0.082, ry: -0.08, rz: -0.02 },
+    { x: -0.02, y: 0.044, z: 0.106, ry: 0.04, rz: 0.01 },
+    { x: 0.01, y: 0.046, z: -0.036, ry: -0.34, rz: 0.03 },
+    { x: -0.03, y: 0.048, z: 0.024, ry: 0.46, rz: -0.02 },
     // Middle criss-cross layer
-    { x: -0.01, y: -0.022, z: -0.012, ry: 2.86, rz: 0.06 },
-    { x: 0.03, y: -0.018, z: 0.014, ry: -2.62, rz: -0.05 },
-    { x: -0.02, y: -0.014, z: -0.054, ry: 0.22, rz: 0.08 },
+    { x: -0.01, y: 0.068, z: -0.012, ry: 2.86, rz: 0.06 },
+    { x: 0.03, y: 0.072, z: 0.014, ry: -2.62, rz: -0.05 },
+    { x: -0.02, y: 0.076, z: -0.054, ry: 0.22, rz: 0.08 },
     // Top hero darts resting diagonally across the pile
-    { x: 0.02, y: 0.006, z: -0.008, ry: -2.28, rz: 0.11 },
-    { x: -0.01, y: 0.012, z: 0.022, ry: 2.68, rz: -0.10 },
+    { x: 0.02, y: 0.098, z: -0.008, ry: -2.28, rz: 0.11 },
+    { x: -0.01, y: 0.104, z: 0.022, ry: 2.68, rz: -0.10 },
   ];
 
   for (const d of dartLayouts) {
