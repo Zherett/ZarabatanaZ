@@ -902,22 +902,23 @@ export function buildMazeGeometry(
         beamMesh.castShadow = true;
         beamMesh.receiveShadow = true;
 
-        // Natural floor-cement base plinth ("rodapé / baldrame")
-        const plinthW = isHoriz ? bw : WALL_THICKNESS + 0.04 - zFightFix;
-        const plinthD = isHoriz ? WALL_THICKNESS + 0.04 - zFightFix : bd;
+        // Natural floor-cement base plinth ("rodapé / baldrame") wrapping open wall ends cleanly (no z-fighting)
+        const plinthW = (isHoriz ? bw + 0.04 : WALL_THICKNESS + 0.04) - zFightFix;
+        const plinthD = (isHoriz ? WALL_THICKNESS + 0.04 : bd + 0.04) - zFightFix;
+        const plinthH = isHoriz ? 0.22 : 0.222;
         const plinthGeo = createWorldUVBox(
           bx,
-          0.11,
+          plinthH * 0.5,
           bz,
           plinthW,
-          0.22,
+          plinthH,
           plinthD,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
         );
         const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
-        plinthMesh.position.set(bx, 0.11, bz);
+        plinthMesh.position.set(bx, plinthH * 0.5, bz);
         plinthMesh.receiveShadow = true;
 
         group.add(wMesh, beamMesh, plinthMesh);
@@ -1075,19 +1076,20 @@ export function buildMazeGeometry(
         beamMesh.castShadow = true;
         beamMesh.receiveShadow = true;
 
+        const winPlinthH = isHoriz ? 0.22 : 0.222;
         const plinthGeo = createWorldUVBox(
           bx,
-          0.11,
+          winPlinthH * 0.5,
           bz,
-          isHoriz ? bw : WALL_THICKNESS + 0.04,
-          0.22,
-          isHoriz ? WALL_THICKNESS + 0.04 : bd,
+          isHoriz ? bw + 0.04 : WALL_THICKNESS + 0.04,
+          winPlinthH,
+          isHoriz ? WALL_THICKNESS + 0.04 : bd + 0.04,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
         );
         const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
-        plinthMesh.position.set(bx, 0.11, bz);
+        plinthMesh.position.set(bx, winPlinthH * 0.5, bz);
         plinthMesh.receiveShadow = true;
 
         group.add(lowMesh, topMesh, pierA, pierB, sillMesh, lintelMesh, beamMesh, plinthMesh);

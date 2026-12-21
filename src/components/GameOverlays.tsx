@@ -57,7 +57,13 @@ import { GamepadActionIcon, GamepadButtonIcon } from './GamepadIcons';
 import { isModeBriefingSkipped, ModeBriefingModal } from './ModeBriefingModal';
 import { MultiplayerSnapshot } from '../game/multiplayer';
 import {
+  BeltSlotBadgeIcon,
+  ChocolateBarIcon,
+  DartSlotBadgeIcon,
   DartTargetEmblem,
+  DrumSlotBadgeIcon,
+  EnergyCanIcon,
+  MouthpieceSlotBadgeIcon,
   PaperDartDiagonalIcon,
   PaperDartIcon,
   PaperSheetIcon,
@@ -198,7 +204,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.21.3 BETA
+          ZARABATANAZ · v0.22.0 BETA
         </span>
       </div>
     </div>
@@ -217,72 +223,66 @@ const TACTICAL_CARD_STYLES: Record<
     trapGlow: string;
     iconColor: string;
     title: string;
-    badge: string;
     desc: string;
   }
 > = {
   amber: {
     body:
-      'bg-[rgba(18,15,10,0.93)] group-hover:bg-[rgba(28,22,12,0.97)] border-amber-400/95 group-hover:border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.22)]',
+      'bg-[rgba(18,15,10,0.96)] group-hover:bg-[rgba(28,22,12,0.98)] border-amber-400/95 group-hover:border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.22)]',
     ring: 'ring-2 ring-amber-300/80',
-    trapFill: 'rgba(66, 46, 14, 0.94)',
+    trapFill: '#422e0e',
     strokeHex: '#fbbf24',
     trapGlow: 'drop-shadow-[0_0_8px_rgba(251,191,36,0.38)]',
     iconColor: 'text-amber-200',
     title: 'text-amber-300 group-hover:text-amber-200',
-    badge: 'bg-amber-400/15 border-amber-300/65 text-amber-200',
     desc: 'text-amber-50/88',
   },
   emerald: {
     body:
-      'bg-[rgba(9,18,15,0.93)] group-hover:bg-[rgba(14,28,22,0.97)] border-emerald-400/95 group-hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.22)]',
+      'bg-[rgba(9,18,15,0.96)] group-hover:bg-[rgba(14,28,22,0.98)] border-emerald-400/95 group-hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.22)]',
     ring: 'ring-2 ring-emerald-300/80',
-    trapFill: 'rgba(13, 56, 42, 0.94)',
+    trapFill: '#0d382a',
     strokeHex: '#34d399',
     trapGlow: 'drop-shadow-[0_0_8px_rgba(52,211,153,0.38)]',
     iconColor: 'text-emerald-200',
     title: 'text-emerald-300 group-hover:text-emerald-200',
-    badge: 'bg-emerald-400/15 border-emerald-300/65 text-emerald-200',
     desc: 'text-emerald-50/88',
   },
   cyan: {
     body:
-      'bg-[rgba(8,16,24,0.93)] group-hover:bg-[rgba(12,26,38,0.97)] border-cyan-400/95 group-hover:border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]',
+      'bg-[rgba(8,16,24,0.96)] group-hover:bg-[rgba(12,26,38,0.98)] border-cyan-400/95 group-hover:border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]',
     ring: 'ring-2 ring-cyan-300/80',
-    trapFill: 'rgba(11, 56, 72, 0.94)',
+    trapFill: '#0b3848',
     strokeHex: '#22d3ee',
     trapGlow: 'drop-shadow-[0_0_8px_rgba(34,211,238,0.42)]',
     iconColor: 'text-cyan-200',
     title: 'text-cyan-300 group-hover:text-cyan-200',
-    badge: 'bg-cyan-400/15 border-cyan-300/65 text-cyan-200',
     desc: 'text-cyan-50/88',
   },
   red: {
     body:
-      'bg-[rgba(20,9,12,0.93)] group-hover:bg-[rgba(32,13,17,0.97)] border-red-400/95 group-hover:border-red-300 shadow-[0_0_20px_rgba(239,68,68,0.25)]',
+      'bg-[rgba(20,9,12,0.96)] group-hover:bg-[rgba(32,13,17,0.98)] border-red-400/95 group-hover:border-red-300 shadow-[0_0_20px_rgba(239,68,68,0.25)]',
     ring: 'ring-2 ring-red-300/80',
-    trapFill: 'rgba(68, 16, 22, 0.94)',
+    trapFill: '#441016',
     strokeHex: '#f87171',
     trapGlow: 'drop-shadow-[0_0_8px_rgba(248,113,113,0.4)]',
     iconColor: 'text-red-200',
     title: 'text-red-300 group-hover:text-red-200',
-    badge: 'bg-red-500/20 border-red-300/65 text-red-200',
     desc: 'text-red-50/88',
   },
 };
 
-/** Overhanging slanted-trapezoid tactical card with crisp SVG border, recessed dark body & corner masking tape */
+/** Overhanging slanted-trapezoid tactical card with crisp solid SVG border, recessed dark body & corner masking tape */
 const TacticalModeCard: React.FC<{
   theme: TacticalCardTheme;
   title: string;
-  badge?: string;
   description: string;
   icon: React.ReactNode;
   focused?: boolean;
   compact?: boolean;
   onMouseEnter?: () => void;
   onClick: () => void;
-}> = ({ theme, title, badge, description, icon, focused, compact, onMouseEnter, onClick }) => {
+}> = ({ theme, title, description, icon, focused, compact, onMouseEnter, onClick }) => {
   const s = TACTICAL_CARD_STYLES[theme];
   return (
     <button
@@ -293,7 +293,7 @@ const TacticalModeCard: React.FC<{
         compact ? 'min-h-[108px]' : 'min-h-[124px]'
       }`}
     >
-      {/* Left overhanging slanted trapezoid with crisp glowing 4-sided vector border */}
+      {/* Left overhanging slanted trapezoid (100% opaque so right body never bleeds through) */}
       <div
         className={`relative z-10 shrink-0 flex items-center justify-center ${
           compact ? 'w-24 pr-4' : 'w-28 sm:w-32 pr-5'
@@ -317,14 +317,14 @@ const TacticalModeCard: React.FC<{
         <div className="relative z-10 group-hover:scale-110 transition-transform">{icon}</div>
       </div>
 
-      {/* Right recessed dark body tucked seamlessly behind the trapezoid's diagonal edge */}
+      {/* Right recessed dark body tucked deeper behind the opaque trapezoid */}
       <div
-        className={`relative flex-1 my-2 -ml-7 pl-10 pr-5 py-3 border-2 border-l-0 rounded-r-[2px] flex flex-col justify-center transition-colors ${s.body} ${
+        className={`relative z-0 flex-1 my-2 -ml-10 pl-12 pr-5 py-3 border-2 border-l-0 rounded-r-[2px] flex flex-col justify-center transition-colors ${s.body} ${
           focused ? s.ring : ''
         }`}
       >
         <TapeStrip className="-top-[5px] -right-[14px] rotate-45 z-20" />
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center">
           <span
             className={`font-display font-extrabold tracking-[0.08em] leading-tight ${
               compact ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
@@ -332,13 +332,6 @@ const TacticalModeCard: React.FC<{
           >
             {title}
           </span>
-          {badge && (
-            <span
-              className={`font-mono-num text-[10px] font-bold px-2 py-0.5 border shrink-0 mr-2 ${s.badge}`}
-            >
-              {badge}
-            </span>
-          )}
         </div>
         <p className={`mt-1.5 leading-snug ${compact ? 'text-[10.5px]' : 'text-[11.5px]'} ${s.desc}`}>
           {description}
@@ -512,25 +505,17 @@ const InventoryModal: React.FC<{
     return (
       <div
         key={slotIndex}
-        className={`relative border p-5 flex flex-col justify-between transition-colors ${
+        className={`relative rounded-lg border p-5 flex flex-col justify-between transition-colors ${
           isActive
-            ? 'bg-[rgba(30,24,15,0.92)] border-amber-400/85'
-            : 'bg-[rgba(16,19,23,0.9)] border-white/22'
+            ? 'bg-[rgba(17,21,28,0.95)] border-white/20'
+            : 'bg-[rgba(14,18,24,0.92)] border-white/12'
         }`}
       >
-        <TapeStrip
-          className={
-            slotIndex === 0
-              ? 'top-[2px] -left-[14px] -rotate-45'
-              : 'top-[2px] -right-[14px] rotate-45'
-          }
-        />
-
         {/* Header: Slot Number + Active Badge / Equip Button */}
         <div>
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 bg-white/10 border border-white/20 font-mono-num text-xs font-bold text-amber-300">
+              <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/15 font-mono-num text-xs font-bold text-white/85">
                 [{displaySlotNum}]
               </span>
               <span className="font-display text-xs font-bold tracking-[0.14em] text-white/75">
@@ -539,22 +524,22 @@ const InventoryModal: React.FC<{
             </div>
 
             {isActive ? (
-              <span className="px-2.5 py-0.5 bg-amber-400 text-[#12100c] font-display text-[10px] font-extrabold tracking-widest">
+              <span className="px-2.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/75 text-amber-300 font-display text-[10px] font-extrabold tracking-widest">
                 NA MÃO
               </span>
             ) : (
               <button
                 type="button"
                 onClick={() => onSelectWeaponSlot(slotIndex)}
-                className="px-2.5 py-0.5 bg-white/10 hover:bg-amber-400/25 border border-white/25 hover:border-amber-300 text-white/85 hover:text-amber-200 font-display text-[10px] font-bold tracking-widest cursor-pointer transition-colors"
+                className="px-2.5 py-0.5 rounded bg-white/[0.06] hover:bg-amber-400/20 border border-white/20 hover:border-amber-300 text-white/85 hover:text-amber-200 font-display text-[10px] font-bold tracking-widest cursor-pointer transition-colors"
               >
                 EQUIPAR
               </button>
             )}
           </div>
 
-          {/* Silhouette + Name + Independent Chamber Ammo */}
-          <div className="p-3 bg-black/35 border border-white/10 flex items-center justify-between gap-3">
+          {/* Silhouette + Independent Chamber Ammo */}
+          <div className="px-4 py-3 rounded-md bg-black/35 border border-white/10 flex items-center justify-between gap-3">
             <WeaponSilhouette
               level={weapon.level}
               ammoHolder={weapon.ammoHolder}
@@ -562,7 +547,7 @@ const InventoryModal: React.FC<{
             />
             <div className="text-right">
               <div className="text-[9px] font-display tracking-[0.14em] text-white/50">
-                MUNIÇÃO NO CANO
+                MUNIÇÃO
               </div>
               <div className="mt-0.5 flex items-center justify-end gap-1.5">
                 <PaperDartIcon className="w-6 h-3 text-white" />
@@ -577,47 +562,60 @@ const InventoryModal: React.FC<{
             </div>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between gap-2">
+          <div className="mt-3 flex items-center justify-between gap-2">
             <div className="font-display text-sm font-bold tracking-wider text-white">
               {spec.name}
             </div>
-            <div className="font-mono-num text-[10px] text-white/65 shrink-0">
+            <div className="font-mono-num text-[10px] text-white/55 shrink-0">
               RECARGA <strong className="text-white/90">{effectiveReload}s</strong>
             </div>
           </div>
-          <div className="mt-0.5 text-[11px] text-white/60 leading-snug">{spec.description}</div>
+          <div className="mt-1 text-[11px] text-white/55 leading-snug min-h-[32px]">
+            {spec.description}
+          </div>
         </div>
 
-        {/* ATTACHMENT SLOTS UNDERNEATH WEAPON (Drag & Drop between Weapon 1 and Weapon 2!) */}
-        <div className="mt-4 pt-3.5 border-t border-white/15">
+        {/* ATTACHMENT SLOTS UNDERNEATH WEAPON — Fixed height so modal never resizes */}
+        <div className="mt-3.5 pt-3.5 border-t border-white/10">
           <div className="flex items-center justify-between mb-2">
-            <span className="font-display text-[10px] font-bold tracking-[0.15em] text-amber-300/90">
+            <span className="font-display text-[10px] font-bold tracking-[0.15em] text-white/60">
               SLOTS DE ACESSÓRIOS
             </span>
             {hasBothWeapons && (
-              <span className="text-[10px] text-white/45">Arraste para a outra arma</span>
+              <span className="text-[10px] text-white/40">Arraste para a outra arma</span>
             )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {!spec.supportsAttachments ? (
-              <div className="sm:col-span-2 p-3 bg-black/35 border border-amber-400/25 text-center text-[11px] text-amber-200/80">
-                <strong className="font-display tracking-wider">INCOMPATÍVEL COM ACESSÓRIOS</strong>
-                <div className="text-[10px] text-white/55 mt-0.5">
+              <div
+                className="sm:col-span-2 min-h-[146px] p-4 rounded-md border border-amber-400/35 flex flex-col items-center justify-center text-center"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(-45deg, rgba(180,120,30,0.14) 0px, rgba(180,120,30,0.14) 8px, rgba(24,18,10,0.65) 8px, rgba(24,18,10,0.65) 16px)',
+                }}
+              >
+                <div className="flex items-center gap-1.5 text-amber-300 font-display text-xs font-extrabold tracking-wider">
+                  <X className="w-3.5 h-3.5" />
+                  <span>INCOMPATÍVEL COM ACESSÓRIOS</span>
+                </div>
+                <div className="text-[10.5px] text-white/60 mt-1 max-w-xs">
                   A Cano Quíntuplo (5 Canos) não aceita bocais nem suportes de munição.
                 </div>
               </div>
             ) : (
               <>
-            {/* Slot A: BOCAL (Mouthpiece — colored by tier: Nv.1 Blue, Nv.2 Yellow, Nv.3 Lilac) */}
+            {/* Slot A: BOCAL (Mouthpiece — fixed height) */}
             {!spec.supportsMouthpiece ? (
-              <div className="p-2.5 border bg-black/35 border-white/10 opacity-75">
-                <div className="text-[10px] font-display tracking-wider text-white/50">BOCAL</div>
-                <div className="mt-1 font-display text-xs font-bold tracking-wide text-amber-200/75">
-                  INTEGRADO (NV.1)
-                </div>
-                <div className="mt-0.5 text-[10px] text-white/45">
-                  Não aceita bocal externo
+              <div className="min-h-[146px] p-3 rounded-md border bg-black/30 border-white/10 opacity-75 flex flex-col justify-between">
+                <div>
+                  <div className="text-[10px] font-display tracking-wider text-white/50">BOCAL</div>
+                  <div className="mt-1.5 font-display text-xs font-bold tracking-wide text-amber-200/80">
+                    INTEGRADO (NV.1)
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-white/45">
+                    Não aceita bocal externo
+                  </div>
                 </div>
               </div>
             ) : (() => {
@@ -633,40 +631,55 @@ const InventoryModal: React.FC<{
               onDragOver={(e) => handleDragOver(e, slotIndex, 'mouthpiece')}
               onDragLeave={() => setHoverTarget(null)}
               onDrop={(e) => handleDrop(e, slotIndex, 'mouthpiece')}
-              className={`p-2.5 border transition-all ${
+              className={`min-h-[146px] p-3 rounded-md border flex flex-col justify-between transition-all ${
                 isDropBocal
                   ? 'bg-amber-400/25 border-amber-300 ring-2 ring-amber-300/50'
                   : canAcceptBocal
                     ? 'bg-amber-400/10 border-amber-400/60 border-dashed'
                     : bocalTier
                       ? `${bocalTier.bgClass} ${bocalTier.borderClass} cursor-grab active:cursor-grabbing`
-                      : 'bg-black/30 border-white/15'
+                      : 'bg-black/25 border-white/12'
               }`}
             >
-              <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/60">
-                <span>BOCAL</span>
-                <div className="flex items-center gap-1">
-                  {bocalTier && (
-                    <span className={`font-mono-num text-[9px] font-bold px-1 border ${bocalTier.borderClass} ${bocalTier.textClass}`}>
-                      {bocalTier.badgeLabel}
-                    </span>
-                  )}
-                  {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
-                    <GripVertical className={`w-3.5 h-3.5 ${bocalTier?.textClass ?? 'text-amber-300/80'}`} />
-                  )}
+              <div>
+                <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/55">
+                  <span>BOCAL</span>
+                  <div className="flex items-center gap-1">
+                    {bocalTier && (
+                      <span className={`font-mono-num text-[9px] font-bold px-1 rounded border ${bocalTier.borderClass} ${bocalTier.textClass}`}>
+                        {bocalTier.badgeLabel}
+                      </span>
+                    )}
+                    {weapon.mouthpieceLevel > 0 && hasBothWeapons && (
+                      <GripVertical className={`w-3.5 h-3.5 ${bocalTier?.textClass ?? 'text-amber-300/80'}`} />
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div
-                className={`mt-1 font-display text-xs font-bold tracking-wide ${
-                  bocalTier ? bocalTier.textClass : 'text-white/40'
-                }`}
-              >
-                {bocalSpec.shortName}
-              </div>
-              <div className="mt-0.5 text-[10px] text-white/55">
-                {weapon.mouthpieceLevel > 0
-                  ? `-${Math.round((1 - bocalSpec.gravityMult) * 100)}% queda`
-                  : 'Slot vazio'}
+                {weapon.mouthpieceLevel > 0 ? (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <MouthpieceSlotBadgeIcon className={`w-5 h-5 shrink-0 ${bocalTier?.textClass ?? 'text-amber-300'}`} />
+                    <div className="min-w-0">
+                      <div className={`font-display text-xs font-bold tracking-wide truncate ${bocalTier ? bocalTier.textClass : 'text-white'}`}>
+                        {bocalSpec.shortName}
+                      </div>
+                      <div className="text-[10px] text-white/60">
+                        -{Math.round((1 - bocalSpec.gravityMult) * 100)}% queda
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex items-center gap-2.5 text-white/45">
+                    <div className="w-7 h-7 rounded border border-dashed border-white/20 flex items-center justify-center shrink-0">
+                      <MouthpieceSlotBadgeIcon className="w-4 h-4 opacity-35" />
+                    </div>
+                    <div>
+                      <div className="font-display text-xs font-bold tracking-wide text-white/65">
+                        SEM BOCAL
+                      </div>
+                      <div className="text-[10px] text-white/40">Slot vazio</div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {weapon.mouthpieceLevel > 0 && (
@@ -675,7 +688,7 @@ const InventoryModal: React.FC<{
                     <button
                       type="button"
                       onClick={() => onTransferAttachment(slotIndex, otherSlot, 'mouthpiece')}
-                      className="w-full py-1 px-2 bg-white/10 hover:bg-amber-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      className="w-full py-1 px-2 rounded bg-white/10 hover:bg-amber-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
                     >
                       <ArrowLeftRight className="w-3 h-3" />
                       <span>MOVER P/ ARMA {otherSlot + 1}</span>
@@ -684,7 +697,7 @@ const InventoryModal: React.FC<{
                   <button
                     type="button"
                     onClick={() => onUnequipAttachment(slotIndex, 'mouthpiece')}
-                    className="w-full py-1 px-2 bg-red-500/15 hover:bg-red-500/30 border border-red-400/40 text-[10px] font-display font-bold tracking-wider text-red-200 cursor-pointer transition-colors"
+                    className="w-full py-1 px-2 rounded bg-red-500/15 hover:bg-red-500/30 border border-red-400/40 text-[10px] font-display font-bold tracking-wider text-red-200 cursor-pointer transition-colors"
                   >
                     DESEQUIPAR (DROPAR)
                   </button>
@@ -694,7 +707,7 @@ const InventoryModal: React.FC<{
               );
             })()}
 
-            {/* Slot B: MUNIÇÃO EXTRA (Porta-Dardos +3 ou Tambor Improvisado +6) */}
+            {/* Slot B: MUNIÇÃO EXTRA (Porta-Dardos +3, Tambor +6 ou Cinturão +10 — fixed height) */}
             <div
               draggable={weapon.ammoHolder !== 'none'}
               onDragStart={(e) => handleDragStart(e, slotIndex, 'ammoHolder')}
@@ -705,50 +718,81 @@ const InventoryModal: React.FC<{
               onDragOver={(e) => handleDragOver(e, slotIndex, 'ammoHolder')}
               onDragLeave={() => setHoverTarget(null)}
               onDrop={(e) => handleDrop(e, slotIndex, 'ammoHolder')}
-              className={`p-2.5 border transition-all ${
+              className={`min-h-[146px] p-3 rounded-md border flex flex-col justify-between transition-all ${
                 isDropHolder
                   ? 'bg-emerald-400/25 border-emerald-300 ring-2 ring-emerald-300/50'
                   : canAcceptHolder
                     ? 'bg-emerald-400/10 border-emerald-400/60 border-dashed'
-                    : weapon.ammoHolder === 'drum'
-                      ? 'bg-[rgba(245,158,11,0.14)] border-amber-400/60 cursor-grab active:cursor-grabbing'
-                      : weapon.ammoHolder === 'quiver'
-                        ? 'bg-[rgba(16,185,129,0.14)] border-emerald-400/55 cursor-grab active:cursor-grabbing'
-                        : 'bg-black/30 border-white/15'
+                    : weapon.ammoHolder === 'belt'
+                      ? 'bg-[rgba(192,132,252,0.14)] border-purple-400/60 cursor-grab active:cursor-grabbing'
+                      : weapon.ammoHolder === 'drum'
+                        ? 'bg-[rgba(245,158,11,0.14)] border-amber-400/60 cursor-grab active:cursor-grabbing'
+                        : weapon.ammoHolder === 'quiver'
+                          ? 'bg-[rgba(16,185,129,0.14)] border-emerald-400/55 cursor-grab active:cursor-grabbing'
+                          : 'bg-black/25 border-white/12'
               }`}
             >
-              <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/60">
-                <span>MUNIÇÃO EXTRA</span>
-                {weapon.ammoHolder !== 'none' && hasBothWeapons && (
-                  <GripVertical
-                    className={`w-3.5 h-3.5 ${
-                      weapon.ammoHolder === 'drum' ? 'text-amber-300/80' : 'text-emerald-300/80'
-                    }`}
-                  />
+              <div>
+                <div className="flex items-center justify-between gap-1 text-[10px] font-display tracking-wider text-white/55">
+                  <span>MUNIÇÃO EXTRA</span>
+                  {weapon.ammoHolder !== 'none' && hasBothWeapons && (
+                    <GripVertical
+                      className={`w-3.5 h-3.5 ${
+                        weapon.ammoHolder === 'belt'
+                          ? 'text-purple-300/85'
+                          : weapon.ammoHolder === 'drum'
+                            ? 'text-amber-300/80'
+                            : 'text-emerald-300/80'
+                      }`}
+                    />
+                  )}
+                </div>
+                {weapon.ammoHolder !== 'none' ? (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    {weapon.ammoHolder === 'belt' ? (
+                      <BeltSlotBadgeIcon className="w-5 h-5 shrink-0 text-purple-300" />
+                    ) : weapon.ammoHolder === 'drum' ? (
+                      <DrumSlotBadgeIcon className="w-5 h-5 shrink-0 text-amber-300" />
+                    ) : (
+                      <DartSlotBadgeIcon className="w-5 h-5 shrink-0 text-emerald-300" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`font-display text-xs font-bold tracking-wide flex items-center justify-between gap-1 ${
+                          weapon.ammoHolder === 'belt'
+                            ? 'text-purple-300'
+                            : weapon.ammoHolder === 'drum'
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                        }`}
+                      >
+                        <span className="truncate">{holderSpec.shortName}</span>
+                        <span className="font-mono-num text-[11px] text-white/90 shrink-0">
+                          {weapon.holderDarts}/{holderSpec.capacity}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-white/60 truncate">
+                        {weapon.ammoHolder === 'belt'
+                          ? '+10 dardos · -8% mov'
+                          : weapon.ammoHolder === 'drum'
+                            ? '+6 dardos · -25% mira'
+                            : '+20% vel. recarga'}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex items-center gap-2.5 text-white/45">
+                    <div className="w-7 h-7 rounded border border-dashed border-white/20 flex items-center justify-center shrink-0">
+                      <DartSlotBadgeIcon className="w-4 h-4 opacity-35" />
+                    </div>
+                    <div>
+                      <div className="font-display text-xs font-bold tracking-wide text-white/65">
+                        VAZIO
+                      </div>
+                      <div className="text-[10px] text-white/40">Slot vazio</div>
+                    </div>
+                  </div>
                 )}
-              </div>
-              <div
-                className={`mt-1 font-display text-xs font-bold tracking-wide flex items-center justify-between gap-1 ${
-                  weapon.ammoHolder === 'drum'
-                    ? 'text-amber-300'
-                    : weapon.ammoHolder === 'quiver'
-                      ? 'text-emerald-300'
-                      : 'text-white/40'
-                }`}
-              >
-                <span>{weapon.ammoHolder !== 'none' ? holderSpec.shortName : 'VAZIO'}</span>
-                {weapon.ammoHolder !== 'none' && (
-                  <span className="font-mono-num text-[11px] text-white/90">
-                    {weapon.holderDarts}/{holderSpec.capacity}
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 text-[10px] text-white/60">
-                {weapon.ammoHolder === 'quiver'
-                  ? '+20% vel. recarga'
-                  : weapon.ammoHolder === 'drum'
-                    ? '+6 dardos · -25% vel. mira'
-                    : 'Slot vazio'}
               </div>
 
               {weapon.ammoHolder !== 'none' && (
@@ -757,7 +801,7 @@ const InventoryModal: React.FC<{
                     <button
                       type="button"
                       onClick={() => onTransferAttachment(slotIndex, otherSlot, 'ammoHolder')}
-                      className="w-full py-1 px-2 bg-white/10 hover:bg-emerald-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      className="w-full py-1 px-2 rounded bg-white/10 hover:bg-emerald-400/25 border border-white/15 text-[10px] font-display font-bold tracking-wider text-white/85 flex items-center justify-center gap-1 cursor-pointer transition-colors"
                     >
                       <ArrowLeftRight className="w-3 h-3" />
                       <span>MOVER P/ ARMA {otherSlot + 1}</span>
@@ -766,7 +810,7 @@ const InventoryModal: React.FC<{
                   <button
                     type="button"
                     onClick={() => onUnequipAttachment(slotIndex, 'ammoHolder')}
-                    className="w-full py-1 px-2 bg-red-500/15 hover:bg-red-500/30 border border-red-400/40 text-[10px] font-display font-bold tracking-wider text-red-200 cursor-pointer transition-colors"
+                    className="w-full py-1 px-2 rounded bg-red-500/15 hover:bg-red-500/30 border border-red-400/40 text-[10px] font-display font-bold tracking-wider text-red-200 cursor-pointer transition-colors"
                   >
                     DESEQUIPAR (DROPAR)
                   </button>
@@ -798,19 +842,16 @@ const InventoryModal: React.FC<{
         setHoverTarget(null);
         onUnequipAttachment(payload.fromSlot, payload.kind);
       }}
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[rgba(6,8,10,0.82)] p-4 md:p-6 select-none"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[rgba(6,8,10,0.82)] backdrop-blur-sm p-4 md:p-6 select-none"
     >
       <div
         ref={modalRef}
-        className="relative w-full max-w-4xl bg-[rgba(12,15,18,0.97)] border border-white/25 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto"
+        className="relative w-full max-w-5xl rounded-xl bg-[rgba(11,15,20,0.97)] border border-white/15 p-5 md:p-7 text-white shadow-2xl max-h-[92vh] overflow-y-auto"
       >
-        <TapeStrip className="top-[2px] -left-[14px] -rotate-45" />
-        <TapeStrip className="bottom-[2px] -right-[14px] -rotate-45" />
-
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/15">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
           <div>
-            <div className="font-display text-[11px] font-bold tracking-[0.18em] text-amber-300">
+            <div className="font-display text-[11px] font-bold tracking-[0.18em] text-white/55">
               INVENTÁRIO &amp; ACESSÓRIOS
             </div>
             <h2 className="font-display text-2xl md:text-3xl font-extrabold tracking-wider text-white">
@@ -821,114 +862,170 @@ const InventoryModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.96)] border border-amber-400 text-amber-300 font-display text-xs font-extrabold tracking-[0.12em] flex items-center gap-2 cursor-pointer transition-colors"
+            className="px-4 py-2 rounded-md bg-white/[0.04] hover:bg-white/[0.1] border border-white/20 hover:border-amber-400/70 text-white/85 hover:text-amber-200 font-display text-xs font-extrabold tracking-[0.12em] flex items-center gap-2 cursor-pointer transition-colors"
           >
             <span>
-              [ VOLTAR AO JOGO · {formatKeyCodeLabel(hud.settings.inventoryKey)} / ESC ]
+              [ {formatKeyCodeLabel(hud.settings.inventoryKey)} / ESC · VOLTAR AO JOGO ]
             </span>
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Personal Bag, Scissors & Supplies Summary Strip (Always visible with tier colors!) */}
+        {/* Unified Capacity + Supplies & Consumables Strip */}
         {(() => {
           const bagTier = hud.bagLevel !== 0 ? TIER_AURA_SPECS[hud.bagLevel] : null;
           const scisTier = hud.scissorsLevel !== 0 ? TIER_AURA_SPECS[hud.scissorsLevel] : null;
           return (
-        <div className="my-4 p-4 bg-white/5 border border-white/12 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+        <div className="my-4 p-4 rounded-lg bg-white/[0.03] border border-white/10 flex flex-col lg:flex-row lg:items-center gap-4">
+          {/* Left: Bag Tier & Progression */}
+          <div className="lg:pr-5 lg:border-r lg:border-white/10 shrink-0">
+            <div className="font-display text-[10px] font-bold tracking-[0.14em] text-white/45">
+              CAPACIDADE DE CARGA
+            </div>
+            <div
+              className={`mt-0.5 font-display text-sm font-extrabold tracking-wider ${
+                bagTier ? bagTier.textClass : 'text-white/85'
+              }`}
+            >
+              {BAG_SPECS[hud.bagLevel].name}
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Backpack
-                className={`w-5 h-5 shrink-0 ${
+                className={`w-4 h-4 shrink-0 mr-0.5 ${
                   bagTier ? bagTier.textClass : 'text-white/45'
                 }`}
               />
-              <div>
-                <div className="font-display text-[10px] font-bold tracking-[0.14em] text-white/55">
-                  CAPACIDADE DE CARGA
-                </div>
-                <div
-                  className={`font-display text-sm font-extrabold tracking-wider flex items-center gap-2 ${
-                    bagTier ? bagTier.textClass : 'text-white/85'
-                  }`}
-                >
-                  <span>{BAG_SPECS[hud.bagLevel].name}</span>
-                  {bagTier && (
-                    <span className={`font-mono-num text-[10px] px-1.5 py-0.5 border ${bagTier.borderClass} ${bagTier.bgClass}`}>
-                      {bagTier.badgeLabel}
-                    </span>
-                  )}
+              {([1, 2, 3] as const).map((lvl) => {
+                const isCurrent = hud.bagLevel === lvl;
+                const isPassed = hud.bagLevel > lvl;
+                const t = TIER_AURA_SPECS[lvl];
+                return (
+                  <span
+                    key={lvl}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono-num font-bold border transition-colors ${
+                      isCurrent
+                        ? `${t.bgClass} ${t.borderClass} ${t.textClass}`
+                        : isPassed
+                          ? 'bg-white/[0.06] border-white/20 text-white/65'
+                          : 'bg-black/30 border-white/10 text-white/30'
+                    }`}
+                  >
+                    {isCurrent ? `★ NV. ${lvl}` : `NV. ${lvl}`}
+                  </span>
+                );
+              })}
+
+              <div className="ml-1.5 flex flex-col gap-1">
+                <span className="font-mono-num text-[9.5px] font-bold tracking-wider text-white/60">
+                  NÍVEL {hud.bagLevel} DE 3
+                </span>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3].map((step) => (
+                    <span
+                      key={step}
+                      className={`h-1 w-4 rounded-full ${
+                        hud.bagLevel >= step ? 'bg-amber-400' : 'bg-white/15'
+                      }`}
+                    />
+                  ))}
                 </div>
               </div>
-            </div>
-
-            <div className="text-[11px] text-white/55">
-              {hud.bagLevel < 3
-                ? 'Encontre Bolsas no mapa ou em baús para evoluir os limites.'
-                : 'Bolsa no nível máximo (Nv.3)!'}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {/* Personal Bag Darts */}
-            <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PaperDartDiagonalIcon className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="font-display text-[11px] font-bold tracking-wider text-cyan-200/85">
+          {/* Right: 6 Compact Supply & Consumable Chips */}
+          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+            {/* Darts */}
+            <div className="px-2.5 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-2">
+              <PaperDartDiagonalIcon className="w-5 h-5 text-cyan-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
                   DARDOS
-                </span>
+                </div>
+                <div className="font-mono-num text-xs font-bold text-white">
+                  {hud.reserveDarts}
+                  <span className="text-white/40"> / {hud.reserveMax}</span>
+                </div>
               </div>
-              <span className="font-mono-num text-sm font-bold text-white">
-                {hud.reserveDarts}
-                <span className="text-white/45">/{hud.reserveMax}</span>
-              </span>
             </div>
 
-            {/* Whole Paper Sheets */}
-            <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PaperSheetIcon className="w-4 h-4 text-white shrink-0" />
-                <span className="font-display text-[11px] font-bold tracking-wider text-white/80">
+            {/* Paper Sheets */}
+            <div className="px-2.5 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-2">
+              <PaperSheetIcon className="w-5 h-5 text-white shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
                   FOLHAS
-                </span>
+                </div>
+                <div className="font-mono-num text-xs font-bold text-white">
+                  {hud.paperSheets}
+                  <span className="text-white/40"> / {hud.paperSheetsMax}</span>
+                </div>
               </div>
-              <span className="font-mono-num text-sm font-bold text-white">
-                {hud.paperSheets}
-                <span className="text-white/45">/{hud.paperSheetsMax}</span>
-              </span>
             </div>
 
-            {/* Cut Paper Strips */}
-            <div className="px-3 py-2 bg-black/35 border border-white/10 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PaperStripIcon className="w-4 h-4 text-amber-200 shrink-0" />
-                <span className="font-display text-[11px] font-bold tracking-wider text-amber-200/90">
+            {/* Paper Strips */}
+            <div className="px-2.5 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-2">
+              <PaperStripIcon className="w-5 h-5 text-amber-200 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
                   TIRAS
-                </span>
+                </div>
+                <div className="font-mono-num text-xs font-bold text-white">
+                  {hud.paperStrips}
+                  <span className="text-white/40"> / {hud.paperStripsMax}</span>
+                </div>
               </div>
-              <span className="font-mono-num text-sm font-bold text-amber-200">
-                {hud.paperStrips}
-                <span className="text-white/45">/{hud.paperStripsMax}</span>
-              </span>
             </div>
 
-            {/* Scissors Tier Card */}
+            {/* Scissors */}
             <div
-              className={`px-3 py-2 border flex items-center justify-between gap-2 ${
-                scisTier ? `${scisTier.bgClass} ${scisTier.borderClass}` : 'bg-black/35 border-white/10'
+              className={`px-2.5 py-2 rounded-md border flex items-center gap-2 ${
+                scisTier ? `${scisTier.bgClass} ${scisTier.borderClass}` : 'bg-white/[0.04] border-white/10'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <Scissors
-                  className={`w-4 h-4 shrink-0 ${scisTier ? scisTier.textClass : 'text-white/35'}`}
-                />
-                <span
-                  className={`font-display text-[11px] font-bold tracking-wider truncate ${
-                    scisTier ? scisTier.textClass : 'text-white/45'
+              <Scissors
+                className={`w-5 h-5 shrink-0 ${scisTier ? scisTier.textClass : 'text-white/35'}`}
+              />
+              <div className="min-w-0">
+                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
+                  TESOURA
+                </div>
+                <div
+                  className={`font-mono-num text-xs font-bold truncate ${
+                    scisTier ? scisTier.textClass : 'text-white/40'
                   }`}
                 >
-                  {hud.scissorsLevel > 0 ? `TESOURA ${scisTier?.badgeLabel}` : 'SEM TESOURA'}
-                </span>
+                  {hud.scissorsLevel > 0 ? scisTier?.badgeLabel : '—'}
+                </div>
+              </div>
+            </div>
+
+            {/* Energy Drink (Brown Capy) */}
+            <div className="px-2.5 py-2 rounded-md bg-cyan-500/10 border border-cyan-400/30 flex items-center gap-2">
+              <EnergyCanIcon className="w-5 h-5 text-cyan-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-[9px] font-bold tracking-wider text-cyan-200/75">
+                  ENERGÉTICO
+                </div>
+                <div className="font-mono-num text-xs font-bold text-white">
+                  {hud.brownCapyCount}
+                  <span className="text-white/40"> / {hud.consumablesMax}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Chocolate (POBRICKERS) */}
+            <div className="px-2.5 py-2 rounded-md bg-amber-500/10 border border-amber-400/30 flex items-center gap-2">
+              <ChocolateBarIcon className="w-5 h-5 text-amber-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-[9px] font-bold tracking-wider text-amber-200/75">
+                  CHOCOLATE
+                </div>
+                <div className="font-mono-num text-xs font-bold text-white">
+                  {hud.pobrickersCount}
+                  <span className="text-white/40"> / {hud.consumablesMax}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -940,13 +1037,6 @@ const InventoryModal: React.FC<{
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {renderWeaponCard(0, hud.weaponSlots[0])}
           {renderWeaponCard(1, hud.weaponSlots[1])}
-        </div>
-
-        <div className="mt-4 text-center text-[11px] text-white/55">
-          Arraste o <strong className="text-amber-300">Bocal</strong>, o{' '}
-          <strong className="text-emerald-300">Porta-Dardos (+3)</strong> ou o{' '}
-          <strong className="text-amber-300">Tambor (+6)</strong> entre suas duas armas (cada arma
-          mantém seus próprios acessórios e dardos).
         </div>
       </div>
     </div>
@@ -2556,7 +2646,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <TacticalModeCard
                       theme="cyan"
                       title="MODO SNIPER"
-                      badge="25 LATAS"
                       description="Tiro de precisão com Cano Sniper e munição ilimitada. Derrube 25 latas empilhadas no menor tempo."
                       icon={<Crosshair className="w-9 h-9" />}
                       onClick={() => {
@@ -2567,7 +2656,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <TacticalModeCard
                       theme="amber"
                       title="GALERIA DE TIRO"
-                      badge="30M · TRILHOS"
                       description="Painel completo com todas as armas, acessórios e 5 trilhos motorizados de alvos até 30 metros."
                       icon={<Crosshair className="w-9 h-9" />}
                       onClick={() => {
@@ -2601,7 +2689,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <TacticalModeCard
                       theme="amber"
                       title="ARSENAL"
-                      badge="8 ARMAS"
                       description="Visualize em 3D todas as zarabatanas de PVC, Sniper, 5 Canos e a Karambit de papelão."
                       icon={<WeaponSilhouette level={6} ammoHolder="none" className="w-16 h-6" />}
                       onClick={() => {
@@ -2614,7 +2701,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <TacticalModeCard
                       theme="red"
                       title="INIMIGOS"
-                      badge="4 TIPOS"
                       description="Robôs Tanque (1 e 5 canos), Aranha, Robô Chefe e Aranha Chefe com vidas por dificuldade."
                       icon={<Swords className="w-9 h-9" />}
                       onClick={() => {
@@ -2627,7 +2713,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <TacticalModeCard
                       theme="cyan"
                       title="ALVOS"
-                      badge="5 TIPOS"
                       description="Alvos coloridos (G/M/P), todos os balões + VANT, latas, garrafas quebráveis e drone."
                       icon={<Crosshair className="w-9 h-9" />}
                       onClick={() => {
@@ -2640,7 +2725,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     <TacticalModeCard
                       theme="emerald"
                       title="ITENS"
-                      badge="COMPLETO"
                       description="Mochilas, porta-balas (+3/+6/+10), bocais, tesouras, papéis, buffs e consumíveis em 3D."
                       icon={<Backpack className="w-9 h-9" />}
                       onClick={() => {
@@ -2686,7 +2770,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       <TacticalModeCard
                         theme="amber"
                         title="MODO TEMPO"
-                        badge="15 ALVOS"
                         description="Destrua todos os alvos no menor tempo! Sem craft — recolha dardos e abra baús pelo mapa."
                         icon={<Clock className="w-9 h-9" />}
                         focused={modeFocusIdx === 0}
@@ -2711,7 +2794,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       <TacticalModeCard
                         theme="emerald"
                         title="MODO LIVRE"
-                        badge="INFINITO"
                         description="Explore a obra, estoure balões, faça craft nos caixotes e treine livremente sem limite de tempo."
                         icon={<Compass className="w-9 h-9" />}
                         focused={modeFocusIdx === 1}
@@ -2736,7 +2818,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       <TacticalModeCard
                         theme="cyan"
                         title="ESTANDE DE TIRO"
-                        badge="MODOS DE TIRO"
                         description="Treine mira com munição ilimitada no Modo Sniper (25 latas) ou na Galeria de Tiro 30m."
                         icon={<Crosshair className="w-9 h-9" />}
                         focused={modeFocusIdx === 2}
@@ -2762,8 +2843,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       <TacticalModeCard
                         theme="red"
                         title="INVASÃO ROBÓTICA"
-                        badge="4 DIFICULDADES"
-                        description="Sobreviva (100 HP) aos robôs tanques e aranhas de papelão e enfrente o Chefe final no centro!"
+                        description="Sobreviva aos robôs tanques e aranhas de papelão e enfrente o Chefe final no centro!"
                         icon={<Swords className="w-9 h-9" />}
                         focused={modeFocusIdx === 3}
                         onMouseEnter={() => setModeFocusIdx(3)}

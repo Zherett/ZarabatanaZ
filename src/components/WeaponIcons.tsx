@@ -437,3 +437,48 @@ export const IncompatibleSlotXIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
+/** Compact vector energy drink can icon (Brown Capy / Energético) */
+export const EnergyCanIcon: React.FC<{ className?: string }> = ({
+  className = 'w-5 h-5',
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="6.5" y="4.5" width="11" height="15.5" rx="2.2" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M8.2 4.5 L9.2 2.8 H14.8 L15.8 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+    <path d="M6.5 7.5 H17.5" stroke="currentColor" strokeWidth="1.1" opacity="0.55" />
+    <path
+      d="M12.8 8.8 L9.9 13.1 H12.2 L11.2 17.2 L14.4 12.6 H12.0 L12.8 8.8 Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+/** Compact diagonal vector chocolate bar icon (POBRICKERS / Chocolate) */
+export const ChocolateBarIcon: React.FC<{ className?: string }> = ({
+  className = 'w-5 h-5',
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <g transform="rotate(-38 12 12)">
+      <rect x="5.5" y="4" width="13" height="16" rx="1.6" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M9.8 4 V20 M14.2 4 V20 M5.5 9.3 H18.5 M5.5 14.7 H18.5" stroke="currentColor" strokeWidth="1.2" opacity="0.75" />
+      <rect x="6.6" y="5.1" width="2.2" height="3.1" rx="0.4" fill="currentColor" fillOpacity="0.55" />
+      <rect x="10.9" y="5.1" width="2.2" height="3.1" rx="0.4" fill="currentColor" fillOpacity="0.55" />
+      <rect x="15.2" y="5.1" width="2.2" height="3.1" rx="0.4" fill="currentColor" fillOpacity="0.55" />
+      <rect x="6.6" y="10.4" width="2.2" height="3.1" rx="0.4" fill="currentColor" fillOpacity="0.45" />
+      <rect x="10.9" y="10.4" width="2.2" height="3.1" rx="0.4" fill="currentColor" fillOpacity="0.45" />
+      <rect x="15.2" y="10.4" width="2.2" height="3.1" rx="0.4" fill="currentColor" fillOpacity="0.45" />
+    </g>
+  </svg>
+);
+
