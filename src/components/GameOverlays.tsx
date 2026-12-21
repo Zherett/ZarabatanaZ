@@ -198,10 +198,120 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.20.0 BETA
+          ZARABATANAZ · v0.21.0 BETA
         </span>
       </div>
     </div>
+  );
+};
+
+type TacticalCardTheme = 'amber' | 'emerald' | 'cyan' | 'red';
+
+const TACTICAL_CARD_STYLES: Record<
+  TacticalCardTheme,
+  {
+    outer: string;
+    ring: string;
+    slantedBg: string;
+    title: string;
+    badge: string;
+    desc: string;
+  }
+> = {
+  amber: {
+    outer:
+      'bg-[rgba(34,26,14,0.92)] hover:bg-[rgba(48,36,18,0.97)] border-amber-400/90 hover:border-amber-300 shadow-[0_0_22px_rgba(251,191,36,0.22)]',
+    ring: 'ring-2 ring-amber-300/80',
+    slantedBg: 'bg-amber-500/25 border-r-2 border-amber-300/60 text-amber-200',
+    title: 'text-amber-300 group-hover:text-amber-200',
+    badge: 'bg-amber-400/20 border-amber-300/50 text-amber-200',
+    desc: 'text-amber-50/85',
+  },
+  emerald: {
+    outer:
+      'bg-[rgba(14,28,22,0.92)] hover:bg-[rgba(20,42,33,0.97)] border-emerald-400/85 hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.20)]',
+    ring: 'ring-2 ring-emerald-300/80',
+    slantedBg: 'bg-emerald-500/25 border-r-2 border-emerald-300/60 text-emerald-200',
+    title: 'text-emerald-300 group-hover:text-emerald-200',
+    badge: 'bg-emerald-400/20 border-emerald-300/50 text-emerald-200',
+    desc: 'text-emerald-50/85',
+  },
+  cyan: {
+    outer:
+      'bg-[rgba(12,24,34,0.92)] hover:bg-[rgba(18,36,50,0.97)] border-cyan-400/90 hover:border-cyan-300 shadow-[0_0_22px_rgba(34,211,238,0.22)]',
+    ring: 'ring-2 ring-cyan-300/80',
+    slantedBg: 'bg-cyan-500/25 border-r-2 border-cyan-300/60 text-cyan-200',
+    title: 'text-cyan-300 group-hover:text-cyan-200',
+    badge: 'bg-cyan-400/20 border-cyan-300/50 text-cyan-200',
+    desc: 'text-cyan-50/85',
+  },
+  red: {
+    outer:
+      'bg-[rgba(36,13,16,0.92)] hover:bg-[rgba(52,18,22,0.97)] border-red-400/90 hover:border-red-300 shadow-[0_0_22px_rgba(239,68,68,0.25)]',
+    ring: 'ring-2 ring-red-300/80',
+    slantedBg: 'bg-red-500/25 border-r-2 border-red-300/60 text-red-200',
+    title: 'text-red-300 group-hover:text-red-200',
+    badge: 'bg-red-500/25 border-red-300/50 text-red-200',
+    desc: 'text-red-50/85',
+  },
+};
+
+/** Slanted-badge tactical card matching the sketched layout: diagonal left icon pane, title, short desc & corner masking tape */
+const TacticalModeCard: React.FC<{
+  theme: TacticalCardTheme;
+  title: string;
+  badge?: string;
+  description: string;
+  icon: React.ReactNode;
+  focused?: boolean;
+  compact?: boolean;
+  onMouseEnter?: () => void;
+  onClick: () => void;
+}> = ({ theme, title, badge, description, icon, focused, compact, onMouseEnter, onClick }) => {
+  const s = TACTICAL_CARD_STYLES[theme];
+  return (
+    <button
+      type="button"
+      onMouseEnter={onMouseEnter}
+      onClick={onClick}
+      className={`group relative w-full text-left border-2 rounded-sm transition-all cursor-pointer overflow-visible flex items-stretch ${s.outer} ${
+        focused ? s.ring : ''
+      } ${compact ? 'min-h-[96px]' : 'min-h-[112px]'}`}
+    >
+      <TapeStrip className="-top-[4px] -right-[14px] rotate-45 z-20" />
+      {/* Left slanted icon block */}
+      <div
+        className={`relative shrink-0 flex items-center justify-center ${
+          compact ? 'w-20 pr-3' : 'w-24 sm:w-28 pr-4'
+        } ${s.slantedBg}`}
+        style={{ clipPath: 'polygon(0 0, 100% 0, 74% 100%, 0 100%)' }}
+      >
+        <div className="group-hover:scale-110 transition-transform">{icon}</div>
+      </div>
+
+      {/* Right title & short description */}
+      <div className={`flex-1 flex flex-col justify-center ${compact ? 'py-3 pl-2 pr-4' : 'py-3.5 pl-2 pr-5'}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className={`font-display font-extrabold tracking-[0.08em] leading-tight ${
+              compact ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
+            } ${s.title}`}
+          >
+            {title}
+          </span>
+          {badge && (
+            <span
+              className={`font-mono-num text-[9px] font-bold px-1.5 py-0.5 border shrink-0 mr-2 ${s.badge}`}
+            >
+              {badge}
+            </span>
+          )}
+        </div>
+        <p className={`mt-1.5 leading-snug ${compact ? 'text-[10.5px]' : 'text-[11px]'} ${s.desc}`}>
+          {description}
+        </p>
+      </div>
+    </button>
   );
 };
 
@@ -1529,7 +1639,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                 <nav className="md:w-52 shrink-0 border-b md:border-b-0 md:border-r border-white/15 bg-black/30 p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto">
                   {(
                     [
-                      { id: 'geral' as const, label: 'GERAL', desc: 'Auto-loot e preferências' },
+                      { id: 'geral' as const, label: 'GERAL', desc: 'Auto-loot e jogabilidade' },
                       { id: 'aim' as const, label: 'MIRA & SENSIBILIDADE', desc: 'Mouse, armas e sniper' },
                       { id: 'audio' as const, label: 'MÚSICA & SONS', desc: 'Áudio e perfil sonoro' },
                       { id: 'accessibility' as const, label: 'ACESSIBILIDADE', desc: 'Conforto e assistências' },
@@ -1603,6 +1713,34 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           );
                         })}
                       </div>
+
+                      <div className="pt-3 border-t border-white/12 space-y-2">
+                        <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
+                          JOGABILIDADE
+                        </div>
+                        <button
+                          type="button"
+                          data-gp-item="acc-auto-reload"
+                          onClick={() => onUpdateSettings({ autoReload: !hud.settings.autoReload })}
+                          className="w-full py-2.5 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                        >
+                          <div className="text-left">
+                            <div className="text-white/90 font-medium">Recarga automática</div>
+                            <div className="text-[10px] text-white/45 mt-0.5">
+                              Recarrega automaticamente ao ficar sem dardo no cano se houver munição disponível.
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                              hud.settings.autoReload
+                                ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                                : 'bg-white/10 border border-white/20 text-white/50'
+                            }`}
+                          >
+                            {hud.settings.autoReload ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      </div>
                     </>
                   )}
 
@@ -1666,31 +1804,8 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   {settingsTab === 'accessibility' && (
                     <div className="space-y-4">
                       <div className="text-xs font-display font-bold tracking-wider text-amber-300/90">
-                        ASSISTÊNCIAS &amp; CONFORTO
+                        CONFORTO VISUAL &amp; ERGONOMIA
                       </div>
-
-                      <button
-                        type="button"
-                        data-gp-item="acc-auto-reload"
-                        onClick={() => onUpdateSettings({ autoReload: !hud.settings.autoReload })}
-                        className="w-full py-2.5 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                      >
-                        <div className="text-left">
-                          <div className="text-white/90 font-medium">Recarga automática</div>
-                          <div className="text-[10px] text-white/45 mt-0.5">
-                            Recarrega automaticamente ao ficar sem dardo no cano se houver munição disponível.
-                          </div>
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
-                            hud.settings.autoReload
-                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
-                              : 'bg-white/10 border border-white/20 text-white/50'
-                          }`}
-                        >
-                          {hud.settings.autoReload ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
 
                       <button
                         type="button"
@@ -1739,34 +1854,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           {hud.settings.leftHandedMode ? 'ON' : 'OFF'}
                         </span>
                       </button>
-
-                      <div className="pt-2 border-t border-white/12 space-y-2">
-                        <div className="text-xs text-white/85">Conforto sonoro (Sopro &amp; Saliva)</div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onUpdateSettings({ soundProfile: 'real' })}
-                            className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                              hud.settings.soundProfile === 'real'
-                                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                                : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                            }`}
-                          >
-                            SOM REAL
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateSettings({ soundProfile: 'digital' })}
-                            className={`py-1.5 px-2 text-xs font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                              hud.settings.soundProfile === 'digital'
-                                ? 'bg-cyan-400/20 border-cyan-400 text-cyan-200'
-                                : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                            }`}
-                          >
-                            DIGITAL / SUAVE
-                          </button>
-                        </div>
-                      </div>
                     </div>
                   )}
 
@@ -2430,64 +2517,31 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
 
             {isMenu ? (
               rangeSelectOpen ? (
-                /* ESTANDE DE TIRO SUBMENU (Same visual format as Jogar modes!) */
+                /* ESTANDE DE TIRO SUBMENU — Slanted Tactical Cards */
                 <div className="pointer-events-auto w-full flex flex-col items-center gap-5">
                   <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* RANGE MODE 1: SNIPER (25 Latas) */}
-                    <button
-                      type="button"
+                    <TacticalModeCard
+                      theme="cyan"
+                      title="MODO SNIPER"
+                      badge="25 LATAS"
+                      description="Tiro de precisão com Cano Sniper e munição ilimitada. Derrube 25 latas empilhadas no menor tempo."
+                      icon={<Crosshair className="w-9 h-9" />}
                       onClick={() => {
                         onPlayMenuNavSound(true);
                         launchOrShowBriefing('can_range', 'range');
                       }}
-                      className="group relative w-full text-left px-5 py-4 bg-[rgba(14,28,38,0.9)] hover:bg-[rgba(20,42,56,0.96)] border-2 border-cyan-400/90 shadow-[0_0_22px_rgba(34,211,238,0.24)] rounded-sm transition-all cursor-pointer"
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Crosshair className="w-5 h-5 text-cyan-300 shrink-0" />
-                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-cyan-300 group-hover:text-cyan-200">
-                            [ MODO SNIPER ]
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-cyan-400/20 border border-cyan-300/45 text-cyan-200">
-                          SNIPER · 25 LATAS
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-cyan-50/85">
-                        Tiro ao alvo com Cano Sniper em estande gigante de cimento e munição
-                        ilimitada! Derrube todas as 25 latas empilhadas a média e longa distância no
-                        menor tempo possível.
-                      </p>
-                    </button>
-
-                    {/* RANGE MODE 2: GALERIA DE TIRO (30m Moving Rail Gallery & Full Arsenal) */}
-                    <button
-                      type="button"
+                    />
+                    <TacticalModeCard
+                      theme="amber"
+                      title="GALERIA DE TIRO"
+                      badge="30M · TRILHOS"
+                      description="Painel completo com todas as armas, acessórios e 5 trilhos motorizados de alvos até 30 metros."
+                      icon={<Crosshair className="w-9 h-9" />}
                       onClick={() => {
                         onPlayMenuNavSound(true);
                         launchOrShowBriefing('gallery_range', 'range');
                       }}
-                      className="group relative w-full text-left px-5 py-4 bg-[rgba(34,24,14,0.9)] hover:bg-[rgba(48,34,18,0.96)] border-2 border-amber-400/90 shadow-[0_0_22px_rgba(251,191,36,0.22)] rounded-sm transition-all cursor-pointer"
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Crosshair className="w-5 h-5 text-amber-300 shrink-0" />
-                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
-                            [ GALERIA DE TIRO ]
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/45 text-amber-200">
-                          30M · TRILHOS MÓVEIS
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-amber-50/85">
-                        Painel completo com todas as armas, acessórios, buffs (1 min) e consumíveis!
-                        Treine em 5 trilhos motorizados até 30 metros com alvos articulados de
-                        papelão que tombam ao serem acertados.
-                      </p>
-                    </button>
+                    />
                   </div>
 
                   <div className="relative flex items-center w-full max-w-xs justify-center">
@@ -2508,126 +2562,61 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   </div>
                 </div>
               ) : workshopHubOpen ? (
-                /* OFICINA HUB: Featured ARSENAL on top + INIMIGOS / ALVOS / ITENS below */
+                /* OFICINA HUB — Slanted Tactical Cards (2x2 Grid: ARSENAL, INIMIGOS, ALVOS, ITENS) */
                 <div className="pointer-events-auto w-full flex flex-col items-center gap-4">
-                  {/* FEATURED TOP CARD: ARSENAL */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onPlayMenuNavSound(true);
-                      setWorkshopCategory('weapons');
-                      setWorkshopHubOpen(false);
-                      setArsenalOpen(true);
-                    }}
-                    className="group relative w-full text-left px-6 py-5 bg-[rgba(48,36,18,0.9)] hover:bg-[rgba(68,49,22,0.96)] border-2 border-amber-400/95 shadow-[0_0_26px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-                  >
-                    <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-display text-2xl font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
-                          [ ARSENAL ]
-                        </span>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/50 text-amber-200">
-                          8 ARMAS
-                        </span>
-                      </div>
-                      <p className="text-xs leading-relaxed text-amber-50/85 max-w-xl">
-                        Visualize em 3D todas as zarabatanas de PVC (do Cano Básico ao Cano Sniper e
-                        5 Canos) e a Karambit de papelão, com comparativo de atributos.
-                      </p>
-                    </div>
-                    <WeaponSilhouette
-                      level={6}
-                      ammoHolder="none"
-                      className="w-44 h-12 text-amber-200/90 shrink-0 group-hover:scale-105 transition-transform"
+                  <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <TacticalModeCard
+                      theme="amber"
+                      title="ARSENAL"
+                      badge="8 ARMAS"
+                      description="Visualize em 3D todas as zarabatanas de PVC, Sniper, 5 Canos e a Karambit de papelão."
+                      icon={<WeaponSilhouette level={6} ammoHolder="none" className="w-16 h-6" />}
+                      onClick={() => {
+                        onPlayMenuNavSound(true);
+                        setWorkshopCategory('weapons');
+                        setWorkshopHubOpen(false);
+                        setArsenalOpen(true);
+                      }}
                     />
-                  </button>
-
-                  {/* SECONDARY ROW: INIMIGOS | ALVOS | ITENS */}
-                  <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    <button
-                      type="button"
+                    <TacticalModeCard
+                      theme="red"
+                      title="INIMIGOS"
+                      badge="4 TIPOS"
+                      description="Robôs Tanque (1 e 5 canos), Aranha, Robô Chefe e Aranha Chefe com vidas por dificuldade."
+                      icon={<Swords className="w-9 h-9" />}
                       onClick={() => {
                         onPlayMenuNavSound(true);
                         setWorkshopCategory('enemies');
                         setWorkshopHubOpen(false);
                         setArsenalOpen(true);
                       }}
-                      className="group relative text-left px-4 py-4 bg-[rgba(36,15,17,0.88)] hover:bg-[rgba(54,20,24,0.95)] border border-red-400/75 hover:border-red-300 rounded-sm transition-all cursor-pointer"
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Swords className="w-4 h-4 text-red-300 shrink-0" />
-                          <span className="font-display text-base font-extrabold tracking-[0.08em] text-red-300 group-hover:text-red-200">
-                            [ INIMIGOS ]
-                          </span>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 bg-red-500/20 border border-red-300/40 text-red-200">
-                          4
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-snug text-red-50/80">
-                        Robôs de papelão (1 cano, Aranha, 5 canos e Chefe) em 3D com quantidade de
-                        vidas.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
+                    />
+                    <TacticalModeCard
+                      theme="cyan"
+                      title="ALVOS"
+                      badge="5 TIPOS"
+                      description="Alvos coloridos (G/M/P), todos os balões + VANT, latas, garrafas quebráveis e drone."
+                      icon={<Crosshair className="w-9 h-9" />}
                       onClick={() => {
                         onPlayMenuNavSound(true);
                         setWorkshopCategory('targets');
                         setWorkshopHubOpen(false);
                         setArsenalOpen(true);
                       }}
-                      className="group relative text-left px-4 py-4 bg-[rgba(14,26,34,0.88)] hover:bg-[rgba(20,38,50,0.95)] border border-cyan-400/75 hover:border-cyan-300 rounded-sm transition-all cursor-pointer"
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Crosshair className="w-4 h-4 text-cyan-300 shrink-0" />
-                          <span className="font-display text-base font-extrabold tracking-[0.08em] text-cyan-300 group-hover:text-cyan-200">
-                            [ ALVOS ]
-                          </span>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 bg-cyan-500/20 border border-cyan-300/40 text-cyan-200">
-                          5
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-snug text-cyan-50/80">
-                        Alvo padrão, balão, lata, nova garrafa de vidro quebrável e drone voador em
-                        3D.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
+                    />
+                    <TacticalModeCard
+                      theme="emerald"
+                      title="ITENS"
+                      badge="COMPLETO"
+                      description="Mochilas, porta-balas (+3/+6/+10), bocais, tesouras, papéis, buffs e consumíveis em 3D."
+                      icon={<Backpack className="w-9 h-9" />}
                       onClick={() => {
                         onPlayMenuNavSound(true);
                         setWorkshopCategory('items');
                         setWorkshopHubOpen(false);
                         setArsenalOpen(true);
                       }}
-                      className="group relative text-left px-4 py-4 bg-[rgba(18,30,24,0.88)] hover:bg-[rgba(24,44,34,0.95)] border border-emerald-400/75 hover:border-emerald-300 rounded-sm transition-all cursor-pointer"
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Backpack className="w-4 h-4 text-emerald-300 shrink-0" />
-                          <span className="font-display text-base font-extrabold tracking-[0.08em] text-emerald-300 group-hover:text-emerald-200">
-                            [ ITENS ]
-                          </span>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 bg-emerald-500/20 border border-emerald-300/40 text-emerald-200">
-                          17
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-snug text-emerald-50/80">
-                        Mochila, dardos, acessórios, bocais, papéis, tesouras e todos os buffs em
-                        3D.
-                      </p>
-                    </button>
+                    />
                   </div>
 
                   {/* BACK BUTTON */}
@@ -2648,171 +2637,109 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                   </div>
                 </div>
               ) : modeSelectOpen ? (
-                /* CENTERED 2-COLUMN MODE SELECTION GRID (Future modes flow automatically into the 2 columns!) */
+                /* CENTERED 2-COLUMN MODE SELECTION GRID — Slanted Tactical Cards */
                 <div className="pointer-events-auto w-full flex flex-col items-center gap-5">
                   <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* MODE 1: MODO TEMPO */}
-                  <div className="relative flex items-center">
-                    {modeFocusIdx === 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
-                      >
-                        ▸
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onMouseEnter={() => setModeFocusIdx(0)}
-                      onClick={() => {
-                        onPlayMenuNavSound(true);
-                        launchOrShowBriefing('time_attack', 'modes');
-                      }}
-                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(48,36,18,0.88)] hover:bg-[rgba(68,49,22,0.95)] border-2 border-amber-400/95 shadow-[0_0_22px_rgba(251,191,36,0.3)] rounded-sm transition-all cursor-pointer ${
-                        modeFocusIdx === 0 ? 'ring-2 ring-amber-300/80' : ''
-                      }`}
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Clock className="w-5 h-5 text-amber-300 shrink-0" />
-                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-amber-300 group-hover:text-amber-200">
-                            [ MODO TEMPO ]
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-amber-400/20 border border-amber-300/45 text-amber-200">
-                          15 ALVOS
+                    {/* MODE 1: MODO TEMPO */}
+                    <div className="relative flex items-center">
+                      {modeFocusIdx === 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-5 text-amber-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                        >
+                          ▸
                         </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-amber-50/85">
-                        Destrua todos os alvos no menor tempo! Sem craft — encontre dardos no chão,
-                        recolha dos alvos (30%) e abra baús únicos com armas, munição e acessórios.
-                      </p>
-                    </button>
-                  </div>
+                      )}
+                      <TacticalModeCard
+                        theme="amber"
+                        title="MODO TEMPO"
+                        badge="15 ALVOS"
+                        description="Destrua todos os alvos no menor tempo! Sem craft — recolha dardos e abra baús pelo mapa."
+                        icon={<Clock className="w-9 h-9" />}
+                        focused={modeFocusIdx === 0}
+                        onMouseEnter={() => setModeFocusIdx(0)}
+                        onClick={() => {
+                          onPlayMenuNavSound(true);
+                          launchOrShowBriefing('time_attack', 'modes');
+                        }}
+                      />
+                    </div>
 
-                  {/* MODE 2: MODO LIVRE */}
-                  <div className="relative flex items-center">
-                    {modeFocusIdx === 1 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-5 text-emerald-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(52,211,153,0.7)]"
-                      >
-                        ▸
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onMouseEnter={() => setModeFocusIdx(1)}
-                      onClick={() => {
-                        onPlayMenuNavSound(true);
-                        launchOrShowBriefing('free_play', 'modes');
-                      }}
-                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(18,32,26,0.88)] hover:bg-[rgba(24,48,38,0.95)] border-2 border-emerald-400/85 shadow-[0_0_20px_rgba(16,185,129,0.22)] rounded-sm transition-all cursor-pointer ${
-                        modeFocusIdx === 1 ? 'ring-2 ring-emerald-300/80' : ''
-                      }`}
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Compass className="w-5 h-5 text-emerald-300 shrink-0" />
-                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-emerald-300 group-hover:text-emerald-200">
-                            [ MODO LIVRE ]
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-emerald-400/20 border border-emerald-300/45 text-emerald-200">
-                          INFINITO
+                    {/* MODE 2: MODO LIVRE */}
+                    <div className="relative flex items-center">
+                      {modeFocusIdx === 1 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-5 text-emerald-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(52,211,153,0.7)]"
+                        >
+                          ▸
                         </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-emerald-50/85">
-                        Pátio de tijolos vermelhos e cimento com muros altos e baixos escaláveis,
-                        alvos na parede e flutuantes, balões móveis com caretas, craft nos caixotes
-                        e baús que reaparecem.
-                      </p>
-                    </button>
-                  </div>
+                      )}
+                      <TacticalModeCard
+                        theme="emerald"
+                        title="MODO LIVRE"
+                        badge="INFINITO"
+                        description="Explore a obra, estoure balões, faça craft nos caixotes e treine livremente sem limite de tempo."
+                        icon={<Compass className="w-9 h-9" />}
+                        focused={modeFocusIdx === 1}
+                        onMouseEnter={() => setModeFocusIdx(1)}
+                        onClick={() => {
+                          onPlayMenuNavSound(true);
+                          launchOrShowBriefing('free_play', 'modes');
+                        }}
+                      />
+                    </div>
 
-                  {/* MODE 3: ESTANDE DE TIRO (Opens Range Submenu) */}
-                  <div className="relative flex items-center">
-                    {modeFocusIdx === 2 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-5 text-cyan-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(34,211,238,0.7)]"
-                      >
-                        ▸
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onMouseEnter={() => setModeFocusIdx(2)}
-                      onClick={() => {
-                        onPlayMenuNavSound(true);
-                        setModeSelectOpen(false);
-                        setRangeSelectOpen(true);
-                      }}
-                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(14,28,38,0.9)] hover:bg-[rgba(20,42,56,0.96)] border-2 border-cyan-400/90 shadow-[0_0_22px_rgba(34,211,238,0.24)] rounded-sm transition-all cursor-pointer ${
-                        modeFocusIdx === 2 ? 'ring-2 ring-cyan-300/80' : ''
-                      }`}
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Crosshair className="w-5 h-5 text-cyan-300 shrink-0" />
-                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-cyan-300 group-hover:text-cyan-200">
-                            [ ESTANDE DE TIRO ]
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-cyan-400/20 border border-cyan-300/45 text-cyan-200">
-                          MODOS DE TIRO
+                    {/* MODE 3: ESTANDE DE TIRO */}
+                    <div className="relative flex items-center">
+                      {modeFocusIdx === 2 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-5 text-cyan-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(34,211,238,0.7)]"
+                        >
+                          ▸
                         </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-cyan-50/85">
-                        Estande de tiro de cimento com baia de disparo e munição ilimitada! Escolha
-                        entre os desafios do estande, começando pelo Modo Sniper.
-                      </p>
-                    </button>
-                  </div>
+                      )}
+                      <TacticalModeCard
+                        theme="cyan"
+                        title="ESTANDE DE TIRO"
+                        badge="MODOS DE TIRO"
+                        description="Treine mira com munição ilimitada no Modo Sniper (25 latas) ou na Galeria de Tiro 30m."
+                        icon={<Crosshair className="w-9 h-9" />}
+                        focused={modeFocusIdx === 2}
+                        onMouseEnter={() => setModeFocusIdx(2)}
+                        onClick={() => {
+                          onPlayMenuNavSound(true);
+                          setModeSelectOpen(false);
+                          setRangeSelectOpen(true);
+                        }}
+                      />
+                    </div>
 
-                  {/* MODE 4: INVASÃO ROBÓTICA */}
-                  <div className="relative flex items-center">
-                    {modeFocusIdx === 3 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-5 text-red-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(248,113,113,0.75)]"
-                      >
-                        ▸
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onMouseEnter={() => setModeFocusIdx(3)}
-                      onClick={() => {
-                        onPlayMenuNavSound(true);
-                        launchOrShowBriefing('robot_invasion', 'modes');
-                      }}
-                      className={`group relative w-full text-left px-5 py-4 bg-[rgba(40,14,16,0.9)] hover:bg-[rgba(58,18,22,0.96)] border-2 border-red-400/90 shadow-[0_0_22px_rgba(239,68,68,0.26)] rounded-sm transition-all cursor-pointer ${
-                        modeFocusIdx === 3 ? 'ring-2 ring-red-300/80' : ''
-                      }`}
-                    >
-                      <TapeStrip className="top-[2px] -right-[14px] rotate-45" />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Swords className="w-5 h-5 text-red-300 shrink-0" />
-                          <div className="font-display text-lg font-extrabold tracking-[0.08em] text-red-300 group-hover:text-red-200">
-                            [ INVASÃO ROBÓTICA ]
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 bg-red-500/25 border border-red-300/50 text-red-200">
-                          DERROTE ROBÔS
+                    {/* MODE 4: INVASÃO ROBÓTICA */}
+                    <div className="relative flex items-center">
+                      {modeFocusIdx === 3 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-5 text-red-400 text-lg leading-none drop-shadow-[0_0_8px_rgba(248,113,113,0.75)]"
+                        >
+                          ▸
                         </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-red-50/85">
-                        Sobreviva no Pátio de Tijolos (100 HP)! Colete recursos, agache [C] atrás
-                        das muretas, acerte o alvo no topo da cabeça dos robôs de papelão (1 e 5
-                        canos) e derrote o Chefe final!
-                      </p>
-                    </button>
-                  </div>
+                      )}
+                      <TacticalModeCard
+                        theme="red"
+                        title="INVASÃO ROBÓTICA"
+                        badge="4 DIFICULDADES"
+                        description="Sobreviva (100 HP) aos robôs tanques e aranhas de papelão e enfrente o Chefe final no centro!"
+                        icon={<Swords className="w-9 h-9" />}
+                        focused={modeFocusIdx === 3}
+                        onMouseEnter={() => setModeFocusIdx(3)}
+                        onClick={() => {
+                          onPlayMenuNavSound(true);
+                          launchOrShowBriefing('robot_invasion', 'modes');
+                        }}
+                      />
+                    </div>
                   </div>
 
                   {/* BACK BUTTON */}

@@ -4,6 +4,7 @@ import { CAN_BASE_HEIGHT, CAN_BASE_RADIUS, createCanModel } from './canModel';
 import type { GalleryWallInteractable } from './galleryRange';
 import { ProceduralTextures } from './textures';
 import {
+  createBeltHolderMesh,
   createBoostPickupMesh,
   createDrumHolderMesh,
   createMouthpieceMesh,
@@ -779,9 +780,9 @@ export function buildCanRangeGeometry(
       hitRadius: 0.34,
     });
 
-    // 3. Lower shelf: Sniper Accessories (Porta-Dardos +3, Tambor +6, Bocal Nv.1, Bocal Nv.2, Bocal Nv.3)
+    // 3. Lower shelf: Sniper Accessories (Porta-Dardos +3, Tambor +6, Cinturão +10, Bocal Nv.1, Nv.2, Nv.3)
     const accY = 1.34;
-    const quiverZ = boothCz - 1.75;
+    const quiverZ = boothCz - 1.82;
     const quiverMesh = createQuiverMesh(weaponMats);
     quiverMesh.scale.setScalar(2.4);
     quiverMesh.position.set(rackX + 0.14, accY, quiverZ);
@@ -796,7 +797,7 @@ export function buildCanRangeGeometry(
       hitRadius: 0.32,
     });
 
-    const drumZ = boothCz - 0.95;
+    const drumZ = boothCz - 1.12;
     const drumMesh = createDrumHolderMesh(weaponMats);
     drumMesh.scale.setScalar(2.2);
     drumMesh.position.set(rackX + 0.14, accY, drumZ);
@@ -811,10 +812,26 @@ export function buildCanRangeGeometry(
       hitRadius: 0.32,
     });
 
+    const beltZ = boothCz - 0.38;
+    const beltMesh = createBeltHolderMesh(weaponMats, 10, false);
+    beltMesh.scale.setScalar(2.0);
+    beltMesh.rotation.set(0.25, Math.PI / 2, 0);
+    beltMesh.position.set(rackX + 0.14, accY, beltZ);
+    group.add(beltMesh);
+    interactables.push({
+      id: 'sniper-rack-belt',
+      kind: 'belt',
+      label: 'CINTURÃO DE BALAS (+10)',
+      x: rackX + 0.16,
+      y: accY,
+      z: beltZ,
+      hitRadius: 0.34,
+    });
+
     const bocalDefs: Array<{ lvl: 1 | 2 | 3; z: number; label: string }> = [
-      { lvl: 1, z: boothCz - 0.05, label: 'BOCAL SIMPLES (NV.1)' },
-      { lvl: 2, z: boothCz + 0.72, label: 'BOCAL REFORÇADO (NV.2)' },
-      { lvl: 3, z: boothCz + 1.48, label: 'BOCAL ALTA PRESSÃO (NV.3)' },
+      { lvl: 1, z: boothCz + 0.38, label: 'BOCAL SIMPLES (NV.1)' },
+      { lvl: 2, z: boothCz + 1.04, label: 'BOCAL REFORÇADO (NV.2)' },
+      { lvl: 3, z: boothCz + 1.68, label: 'BOCAL ALTA PRESSÃO (NV.3)' },
     ];
     for (const bd of bocalDefs) {
       const mMesh = createMouthpieceMesh(bd.lvl, false, weaponMats);

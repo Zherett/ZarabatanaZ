@@ -29,6 +29,8 @@ export interface ProceduralTextures {
   woodPlankMap: THREE.CanvasTexture;
   woodPlankBump: THREE.CanvasTexture;
   targetMap: THREE.CanvasTexture;
+  targetMapMedium: THREE.CanvasTexture;
+  targetMapSmall: THREE.CanvasTexture;
   pvcMap: THREE.CanvasTexture;
   tapeMap: THREE.CanvasTexture;
   paperMap: THREE.CanvasTexture;
@@ -756,8 +758,11 @@ function createConcreteFloorTextures(maxAniso: number): {
   };
 }
 
-/** Crisp concentric red & white bullseye floating target texture */
-function generateTargetTexture(maxAniso: number): THREE.CanvasTexture {
+/** Crisp concentric bullseye floating target texture (Red = Large, Green = Medium, Blue = Small) */
+function generateTargetTexture(
+  maxAniso: number,
+  palette: [string, string, string, string] = ['#c82323', '#d42626', '#d92121', '#e01b1b'],
+): THREE.CanvasTexture {
   const size = 512;
   const [c, ctx] = createCanvas(size, size);
   const cx = size / 2;
@@ -768,13 +773,13 @@ function generateTargetTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
 
   const rings: { radius: number; color: string }[] = [
-    { radius: 1.0, color: '#c82323' },
+    { radius: 1.0, color: palette[0] },
     { radius: 0.84, color: '#f6f3ec' },
-    { radius: 0.66, color: '#d42626' },
+    { radius: 0.66, color: palette[1] },
     { radius: 0.48, color: '#f6f3ec' },
-    { radius: 0.30, color: '#d92121' },
+    { radius: 0.30, color: palette[2] },
     { radius: 0.14, color: '#f6f3ec' },
-    { radius: 0.08, color: '#e01b1b' },
+    { radius: 0.08, color: palette[3] },
   ];
 
   for (const ring of rings) {
@@ -1014,69 +1019,103 @@ function generateBalloonFaceTextures(maxAniso: number): THREE.CanvasTexture[] {
     ctx.lineJoin = 'round';
 
     if (variant === 0) {
-      // Crossed silly eyes + big grin + sticking-out pink tongue
+      // Crossed silly eyes + big grin + sticking-out pink tongue (each eye in its own path!)
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#18181b';
       ctx.lineWidth = 4;
+      // Left eye
       ctx.beginPath();
       ctx.arc(cx - 24, cy - 16, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Right eye
+      ctx.beginPath();
       ctx.arc(cx + 24, cy - 12, 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
+      // Pupils (separate paths)
       ctx.fillStyle = '#18181b';
       ctx.beginPath();
-      ctx.arc(cx - 18, cy - 14, 6, 0, Math.PI * 2);
-      ctx.arc(cx + 18, cy - 14, 6, 0, Math.PI * 2);
+      ctx.arc(cx - 18, cy - 14, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx + 18, cy - 12, 5.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Wide cheeky mouth
+      // Pink silly tongue tucked cleanly below the right corner of the smile
+      ctx.fillStyle = '#fb7185';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(cx, cy + 12, 26, 0.1 * Math.PI, 0.9 * Math.PI);
-      ctx.lineWidth = 6;
+      ctx.ellipse(cx + 12, cy + 38, 10, 13, 0.18, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
 
-      // Pink silly tongue poking out right side
-      ctx.fillStyle = '#fb7185';
+      // Wide cheeky mouth drawn on top so the tongue emerges naturally from under the lip
       ctx.beginPath();
-      ctx.ellipse(cx + 14, cy + 36, 11, 14, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 3.5;
+      ctx.arc(cx, cy + 12, 25, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.lineWidth = 5.5;
       ctx.stroke();
     } else if (variant === 1) {
-      // Big surprised eyebrows + buckteeth grin
+      // Big surprised eyebrows + buckteeth grin (each eye isolated, teeth cleanly clipped inside mouth!)
       ctx.strokeStyle = '#18181b';
       ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(cx - 38, cy - 36);
       ctx.lineTo(cx - 12, cy - 28);
+      ctx.stroke();
+      ctx.beginPath();
       ctx.moveTo(cx + 38, cy - 36);
       ctx.lineTo(cx + 12, cy - 28);
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      // Left eye
       ctx.beginPath();
-      ctx.ellipse(cx - 22, cy - 12, 13, 16, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 22, cy - 12, 13, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 22, cy - 12, 13, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Right eye
+      ctx.beginPath();
+      ctx.ellipse(cx + 22, cy - 12, 13, 15, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#18181b';
       ctx.beginPath();
-      ctx.arc(cx - 20, cy - 8, 6, 0, Math.PI * 2);
-      ctx.arc(cx + 24, cy - 14, 6, 0, Math.PI * 2);
+      ctx.arc(cx - 20, cy - 9, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx + 24, cy - 14, 5.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Grin + two prominent white buckteeth
-      ctx.fillStyle = '#18181b';
+      // Grin + two prominent white buckteeth neatly clipped INSIDE the mouth cavity
+      ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy + 14, 24, 0, Math.PI);
+      ctx.closePath();
+      ctx.fillStyle = '#18181b';
       ctx.fill();
+      ctx.clip();
+
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(cx - 12, cy + 14, 11, 13);
-      ctx.fillRect(cx + 2, cy + 14, 11, 13);
-      ctx.strokeRect(cx - 12, cy + 14, 11, 13);
-      ctx.strokeRect(cx + 2, cy + 14, 11, 13);
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(cx - 11, cy + 15, 10, 12);
+      ctx.fillRect(cx + 1, cy + 15, 10, 12);
+      ctx.strokeRect(cx - 11, cy + 15, 10, 12);
+      ctx.strokeRect(cx + 1, cy + 15, 10, 12);
+      ctx.restore();
+
+      // Crisp mouth outline
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 14, 24, 0, Math.PI);
+      ctx.closePath();
+      ctx.stroke();
     } else if (variant === 2) {
       // Goofy X-O eyes + squiggly mouth
       ctx.strokeStyle = '#18181b';
@@ -1721,7 +1760,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const concretePillar = generateConcretePillarTextures(maxAnisotropy);
   const rebar = generateRebarTextures(maxAnisotropy);
   const woodPlank = generateWoodPlankTextures(maxAnisotropy);
-  const targetMap = generateTargetTexture(maxAnisotropy);
+  const targetMap = generateTargetTexture(maxAnisotropy, ['#c82323', '#d42626', '#d92121', '#e01b1b']);
+  const targetMapMedium = generateTargetTexture(maxAnisotropy, ['#15803d', '#16a34a', '#22c55e', '#16a34a']);
+  const targetMapSmall = generateTargetTexture(maxAnisotropy, ['#1d4ed8', '#2563eb', '#3b82f6', '#2563eb']);
   const pvcMap = createPvcTexture(maxAnisotropy);
   const tapeMap = generateTapeTexture(maxAnisotropy);
   const paperMap = generatePaperTexture(maxAnisotropy);
@@ -1759,6 +1800,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     woodPlank.map,
     woodPlank.bump,
     targetMap,
+    targetMapMedium,
+    targetMapSmall,
     pvcMap,
     tapeMap,
     paperMap,
@@ -1795,6 +1838,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     woodPlankMap: woodPlank.map,
     woodPlankBump: woodPlank.bump,
     targetMap,
+    targetMapMedium,
+    targetMapSmall,
     pvcMap,
     tapeMap,
     paperMap,

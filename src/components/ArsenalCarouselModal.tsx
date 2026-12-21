@@ -34,8 +34,14 @@ interface WorkshopDisplayItem {
     reloadPct: number;
     capacityLabel: string;
   };
-  /** Enemies only */
+  /** Enemies only: HP breakdown across difficulties */
   enemyHp?: number;
+  enemyHpByDifficulty?: Array<{
+    label: string;
+    hp: number;
+    maxRef: number;
+    tone: 'emerald' | 'amber' | 'red';
+  }>;
   /** Optional highlight tag for targets/items */
   highlightTag?: string;
 }
@@ -116,7 +122,11 @@ const ENEMY_ITEMS: WorkshopDisplayItem[] = [
         title: 'ROBÔ DE PAPELÃO (1 CANO)',
         subtitle: 'INVASÃO ROBÓTICA · PATRULHEIRO',
         description: 'Tanque de papelão patrulheiro equipado com zarabatana simples de 1 disparo.',
-        enemyHp: 2,
+        enemyHpByDifficulty: [
+          { label: 'FÁCIL / NORMAL', hp: 2, maxRef: 5, tone: 'emerald' },
+          { label: 'AVANÇADO', hp: 3, maxRef: 5, tone: 'amber' },
+          { label: 'DIFÍCIL', hp: 4, maxRef: 5, tone: 'red' },
+        ],
       },
       {
         id: 'enemy_five',
@@ -126,7 +136,11 @@ const ENEMY_ITEMS: WorkshopDisplayItem[] = [
         title: 'ROBÔ PESADO (5 CANOS)',
         subtitle: 'INVASÃO ROBÓTICA · ARTILHARIA',
         description: 'Chassi reforçado armado com feixe de 5 canos para fogo contínuo.',
-        enemyHp: 3,
+        enemyHpByDifficulty: [
+          { label: 'FÁCIL / NORMAL', hp: 3, maxRef: 5, tone: 'emerald' },
+          { label: 'AVANÇADO', hp: 4, maxRef: 5, tone: 'amber' },
+          { label: 'DIFÍCIL', hp: 5, maxRef: 5, tone: 'red' },
+        ],
       },
     ],
   },
@@ -137,7 +151,11 @@ const ENEMY_ITEMS: WorkshopDisplayItem[] = [
     title: 'ROBÔ ARANHA (2 CANOS)',
     subtitle: 'INVASÃO ROBÓTICA · ESCALADOR',
     description: 'Ágil e veloz, escala muretas e janelas do pátio e dispara rajadas rápidas de 2 dardos.',
-    enemyHp: 2,
+    enemyHpByDifficulty: [
+      { label: 'FÁCIL / NORMAL', hp: 2, maxRef: 5, tone: 'emerald' },
+      { label: 'AVANÇADO', hp: 3, maxRef: 5, tone: 'amber' },
+      { label: 'DIFÍCIL', hp: 4, maxRef: 5, tone: 'red' },
+    ],
   },
   {
     id: 'enemy_boss',
@@ -146,7 +164,9 @@ const ENEMY_ITEMS: WorkshopDisplayItem[] = [
     title: 'ROBÔ TANQUE CHEFE',
     subtitle: 'INVASÃO ROBÓTICA · FÁCIL / NORMAL',
     description: 'Papelão kraft escuro blindado, alta velocidade e rajada pesada de 5 canos.',
-    enemyHp: 10,
+    enemyHpByDifficulty: [
+      { label: 'FÁCIL / NORMAL', hp: 10, maxRef: 20, tone: 'emerald' },
+    ],
   },
   {
     id: 'enemy_spider_boss',
@@ -155,8 +175,11 @@ const ENEMY_ITEMS: WorkshopDisplayItem[] = [
     title: 'ARANHA CHEFE DE PAPELÃO ESCURO',
     subtitle: 'INVASÃO ROBÓTICA · AVANÇADO / DIFÍCIL',
     description:
-      'Versão gigante e escura da Aranha Robótica. Escala muretas e janelas, possui 15 HP no Avançado e 20 HP no Difícil.',
-    enemyHp: 15,
+      'Versão gigante e escura da Aranha Robótica. Escala muretas e janelas e surge no centro do mapa.',
+    enemyHpByDifficulty: [
+      { label: 'AVANÇADO', hp: 15, maxRef: 20, tone: 'amber' },
+      { label: 'DIFÍCIL', hp: 20, maxRef: 20, tone: 'red' },
+    ],
   },
 ];
 
@@ -168,37 +191,37 @@ const TARGET_ITEMS: WorkshopDisplayItem[] = [
     title: 'ALVO PADRÃO (GRANDE)',
     subtitle: 'MODO TEMPO & MODO LIVRE',
     description:
-      'Alvo circular com anéis concêntricos e centro bullseye. Disponível nos tamanhos Grande, Médio e Pequeno.',
+      'Alvo circular pintado com anéis concêntricos: Vermelho (Grande), Verde (Médio) e Azul (Pequeno).',
     highlightTag: '1 ACERTO · BÔNUS BULLSEYE',
     variants: [
       {
         id: 'target_standard',
-        badge: 'ALVO · GRANDE',
+        badge: 'ALVO · VERMELHO',
         shortLabel: 'ALVO GRANDE',
-        variantLabel: 'GRANDE',
-        title: 'ALVO PADRÃO (GRANDE)',
+        variantLabel: 'GRANDE (VERMELHO)',
+        title: 'ALVO PADRÃO — GRANDE (VERMELHO)',
         subtitle: 'MODO TEMPO & MODO LIVRE',
-        description: 'Versão grande do alvo circular com anéis concêntricos e centro bullseye.',
+        description: 'Versão grande pintada em vermelho com anéis concêntricos e centro bullseye.',
         highlightTag: '1 ACERTO · TAMANHO GRANDE',
       },
       {
         id: 'target_standard_medium',
-        badge: 'ALVO · MÉDIO',
+        badge: 'ALVO · VERDE',
         shortLabel: 'ALVO MÉDIO',
-        variantLabel: 'MÉDIO',
-        title: 'ALVO PADRÃO (MÉDIO)',
+        variantLabel: 'MÉDIO (VERDE)',
+        title: 'ALVO PADRÃO — MÉDIO (VERDE)',
         subtitle: 'MODO TEMPO & MODO LIVRE',
-        description: 'Versão intermediária do alvo circular, exigindo mais precisão em corredores.',
+        description: 'Versão intermediária pintada em verde, exigindo mais precisão em corredores.',
         highlightTag: '1 ACERTO · TAMANHO MÉDIO',
       },
       {
         id: 'target_standard_small',
-        badge: 'ALVO · PEQUENO',
+        badge: 'ALVO · AZUL',
         shortLabel: 'ALVO PEQUENO',
-        variantLabel: 'PEQUENO',
-        title: 'ALVO PADRÃO (PEQUENO)',
+        variantLabel: 'PEQUENO (AZUL)',
+        title: 'ALVO PADRÃO — PEQUENO (AZUL)',
         subtitle: 'MODO TEMPO & MODO LIVRE',
-        description: 'Versão compacta do alvo circular para tiros de alta precisão à distância.',
+        description: 'Versão compacta pintada em azul para tiros de alta precisão à distância.',
         highlightTag: '1 ACERTO · TAMANHO PEQUENO',
       },
     ],
@@ -940,7 +963,42 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
             </>
           )}
 
-          {currentItem.enemyHp !== undefined && (
+          {currentItem.enemyHpByDifficulty ? (
+            <div className="space-y-1.5 py-2 px-3 bg-red-500/10 border border-red-400/35 rounded-sm">
+              <div className="flex items-center gap-1.5 text-[10px] font-display font-bold tracking-[0.16em] text-red-200/90 mb-1">
+                <Heart className="w-3.5 h-3.5 text-red-400 fill-red-400/40" />
+                <span>VIDAS POR DIFICULDADE</span>
+              </div>
+              {currentItem.enemyHpByDifficulty.map((row) => {
+                const pct = Math.min(100, Math.max(12, Math.round((row.hp / row.maxRef) * 100)));
+                const barCls =
+                  row.tone === 'red'
+                    ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.45)]'
+                    : row.tone === 'amber'
+                      ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
+                      : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.4)]';
+                const textCls =
+                  row.tone === 'red'
+                    ? 'text-red-300'
+                    : row.tone === 'amber'
+                      ? 'text-amber-300'
+                      : 'text-emerald-300';
+                return (
+                  <div key={row.label} className="flex items-center gap-2.5 text-[10px]">
+                    <span className="font-display font-bold tracking-[0.1em] text-white/75 w-28 shrink-0">
+                      {row.label}
+                    </span>
+                    <div className="flex-1 h-2 bg-white/12 rounded-[1px] overflow-hidden">
+                      <div className={`h-full ${barCls}`} style={{ width: `${pct}%` }} />
+                    </div>
+                    <span className={`font-mono-num font-black w-14 text-right shrink-0 ${textCls}`}>
+                      {row.hp} {row.hp === 1 ? 'VIDA' : 'VIDAS'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : currentItem.enemyHp !== undefined ? (
             <div className="flex items-center justify-between py-1.5 px-3 bg-red-500/12 border border-red-400/35 rounded-sm">
               <span className="font-display text-xs font-bold tracking-[0.14em] text-red-200 flex items-center gap-1.5">
                 <Heart className="w-3.5 h-3.5 text-red-400 fill-red-400/40" />
@@ -950,7 +1008,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
                 {currentItem.enemyHp} {currentItem.enemyHp === 1 ? 'VIDA' : 'VIDAS'}
               </span>
             </div>
-          )}
+          ) : null}
 
           {currentItem.highlightTag && (
             <div className="flex items-center justify-between py-1 px-2.5 bg-amber-400/10 border border-amber-400/30 rounded-sm text-[11px]">

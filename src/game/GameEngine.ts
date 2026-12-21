@@ -1749,8 +1749,14 @@ export class GameEngine {
         group.rotation.y = fixedYaw;
       }
 
+      const targetTex =
+        sizeTier === 'large'
+          ? this.textures.targetMap
+          : sizeTier === 'medium'
+            ? this.textures.targetMapMedium
+            : this.textures.targetMapSmall;
       const discMat = new THREE.MeshStandardMaterial({
-        map: this.textures.targetMap,
+        map: targetTex,
         roughness: 0.55,
         metalness: 0.02,
         emissive: new THREE.Color(0x000000),
@@ -2165,12 +2171,18 @@ export class GameEngine {
       case 'target_standard':
       case 'target_standard_medium':
       case 'target_standard_small': {
-        const sizeFit = id === 'target_standard' ? 0.66 : id === 'target_standard_medium' ? 0.50 : 0.36;
+        const sizeFit = id === 'target_standard' ? 0.44 : id === 'target_standard_medium' ? 0.31 : 0.21;
+        const targetTex =
+          id === 'target_standard'
+            ? this.textures.targetMap
+            : id === 'target_standard_medium'
+              ? this.textures.targetMapMedium
+              : this.textures.targetMapSmall;
         const tg = new THREE.Group();
         const disc = new THREE.Mesh(
           new THREE.CylinderGeometry(0.36, 0.36, 0.04, 32),
           new THREE.MeshStandardMaterial({
-            map: this.textures.targetMap,
+            map: targetTex,
             roughness: 0.55,
             metalness: 0.02,
           }),
@@ -2363,6 +2375,15 @@ export class GameEngine {
         maxHeight = 0.37;
         maxWidth = 0.56;
         baseY = 0.27;
+      } else if (id === 'target_standard') {
+        maxHeight = 0.44;
+        maxWidth = 0.44;
+      } else if (id === 'target_standard_medium') {
+        maxHeight = 0.31;
+        maxWidth = 0.31;
+      } else if (id === 'target_standard_small') {
+        maxHeight = 0.21;
+        maxWidth = 0.21;
       }
       const initRot = built.initRot ?? [0.08, 0.35, 0];
       wrapper.userData.baseY = baseY;
@@ -2990,6 +3011,7 @@ export class GameEngine {
           popFromX: this.playerPos.x,
           popFromZ: this.playerPos.z,
           noAutoLootUntil,
+          bypassFloorCap: true,
           label: MOUTHPIECE_SPECS[lvl].name,
         });
       }
@@ -3008,6 +3030,7 @@ export class GameEngine {
           popFromX: this.playerPos.x,
           popFromZ: this.playerPos.z,
           noAutoLootUntil,
+          bypassFloorCap: true,
           label: `${spec.name} (${oldDarts}/${spec.capacity})`,
         });
       }
@@ -4564,7 +4587,7 @@ export class GameEngine {
     }
 
     const active = this.getActiveWeapon();
-    if (item.kind === 'quiver' || item.kind === 'drum') {
+    if (item.kind === 'quiver' || item.kind === 'drum' || item.kind === 'belt') {
       const spec = WEAPON_SPECS[active.level];
       if (!spec.supportsAttachments) {
         this.showHint(`${spec.shortName} não aceita suporte de munição!`, 1.8);
@@ -9572,7 +9595,7 @@ export class GameEngine {
         } else if (w.kind === 'weapon') {
           prompt = `[${keyLbl}] Trocar para ${w.label}`;
           promptTone = 'better';
-        } else if (w.kind === 'quiver' || w.kind === 'drum' || w.kind === 'mouthpiece') {
+        } else if (w.kind === 'quiver' || w.kind === 'drum' || w.kind === 'belt' || w.kind === 'mouthpiece') {
           prompt = `[${keyLbl}] Anexar ${w.label}`;
           promptTone = 'item';
         } else if (w.kind === 'boost') {
@@ -10557,29 +10580,46 @@ export class GameEngine {
     }
 
     const key = (c: number, r: number) => r * cols + c;
-    const visited = new Uint8Array(rows * cols);
-    const parent = new Int32Array(rows * cols).fill(-1);
-    const queue: number[] = [];
+    const totalCells = rows * cols;
+    const distArr = new Float32Array(totalCells).fill(Infinity);
+    const parent = new Int32Array(totalCells).fill(-1);
+    const closed = new Uint8Array(totalCells);
 
     const startK = key(start.c, start.r);
     const goalK = key(goal.c, goal.r);
-    visited[startK] = 1;
-    queue.push(startK);
+    distArr[startK] = 0;
+    const open: number[] = [startK];
 
+    // Weighted Dijkstra on 17x17 grid: open floor (0) costs 1.0, half-wall (2) costs 2.2, window (3) costs 2.8.
+    // Spiders will ALWAYS prefer walking around a short open corner, and only climb a half-wall/window when truly shorter!
     const dirs = [
       [1, 0],
       [-1, 0],
       [0, 1],
       [0, -1],
     ];
-    let head = 0;
     let found = false;
-    while (head < queue.length) {
-      const cur = queue[head++];
+    while (open.length > 0) {
+      let bestIdx = 0;
+      let bestD = distArr[open[0]];
+      for (let i = 1; i < open.length; i++) {
+        const d = distArr[open[i]];
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = i;
+        }
+      }
+      const cur = open[bestIdx];
+      open[bestIdx] = open[open.length - 1];
+      open.pop();
+
+      if (closed[cur]) continue;
+      closed[cur] = 1;
       if (cur === goalK) {
         found = true;
         break;
       }
+
       const cc = cur % cols;
       const cr = (cur - cc) / cols;
       for (const [dc, dr] of dirs) {
@@ -10588,10 +10628,14 @@ export class GameEngine {
         if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
         if (!isWalkable(nc, nr)) continue;
         const nk = key(nc, nr);
-        if (!visited[nk]) {
-          visited[nk] = 1;
+        if (closed[nk]) continue;
+        const cellVal = grid[nr][nc];
+        const stepCost = cellVal === 0 ? 1.0 : cellVal === 2 ? 2.2 : 2.8;
+        const nd = bestD + stepCost;
+        if (nd < distArr[nk]) {
+          distArr[nk] = nd;
           parent[nk] = cur;
-          queue.push(nk);
+          open.push(nk);
         }
       }
     }

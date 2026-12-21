@@ -46,7 +46,7 @@ export type GalleryTargetVariant = 'circle' | 'capybara' | 'robot';
 
 export interface GalleryWallInteractable {
   id: string;
-  kind: 'weapon' | 'quiver' | 'drum' | 'mouthpiece' | 'boost' | 'consumable' | 'notebook' | 'ammo_station';
+  kind: 'weapon' | 'quiver' | 'drum' | 'belt' | 'mouthpiece' | 'boost' | 'consumable' | 'notebook' | 'ammo_station';
   label: string;
   weaponLevel?: WeaponLevel;
   mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
@@ -1378,13 +1378,13 @@ export function buildGalleryRangeGeometry(
 
   const accessorySpots: Array<{
     id: string;
-    kind: 'quiver' | 'drum' | 'mouthpiece';
+    kind: 'quiver' | 'drum' | 'belt' | 'mouthpiece';
     mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
     label: string;
     shortTag: string;
     y: number;
     z: number;
-    showcaseKind: 'quiver' | 'drum' | 'mouthpiece';
+    showcaseKind: 'quiver' | 'drum' | 'belt' | 'mouthpiece';
   }> = [
     {
       id: 'wall-acc-quiver',
@@ -1392,7 +1392,7 @@ export function buildGalleryRangeGeometry(
       label: 'PORTA-DARDOS (+3)',
       shortTag: 'PORTA +3',
       y: 2.02,
-      z: 4.6,
+      z: 4.28,
       showcaseKind: 'quiver',
     },
     {
@@ -1401,8 +1401,17 @@ export function buildGalleryRangeGeometry(
       label: 'TAMBOR IMPROVISADO (+6)',
       shortTag: 'TAMBOR +6',
       y: 2.02,
-      z: 5.9,
+      z: 5.25,
       showcaseKind: 'drum',
+    },
+    {
+      id: 'wall-acc-belt',
+      kind: 'belt',
+      label: 'CINTURÃO DE BALAS (+10)',
+      shortTag: 'CINTURÃO +10',
+      y: 2.02,
+      z: 6.22,
+      showcaseKind: 'belt',
     },
     {
       id: 'wall-acc-mp1',

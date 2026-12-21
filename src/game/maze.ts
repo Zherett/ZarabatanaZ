@@ -1995,11 +1995,11 @@ export function isPointInsideWall(
     const boxes = getWallBoxes(c, r, grid, WALL_THICKNESS);
     for (const b of boxes) {
       if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) {
-        if (cell === 3 && y > WINDOW_SILL_TOP + 0.08 && y < WINDOW_LINTEL_BOTTOM - 0.02) {
+        if (cell === 3 && y > WINDOW_SILL_TOP + 0.01 && y < WINDOW_LINTEL_BOTTOM - 0.01) {
           const isHoriz = b.maxX - b.minX >= b.maxZ - b.minZ;
           const cx = (c + 0.5) * CELL_SIZE;
           const cz = (r + 0.5) * CELL_SIZE;
-          const halfWin = WINDOW_OPENING_WIDTH * 0.5 - 0.04;
+          const halfWin = WINDOW_OPENING_WIDTH * 0.5;
           if (isHoriz ? Math.abs(x - cx) < halfWin : Math.abs(z - cz) < halfWin) {
             return false;
           }
