@@ -6352,6 +6352,17 @@ export class GameEngine {
       let ry = THREE.MathUtils.lerp(0.22, 0.06, this.aimProgress);
       let rz = THREE.MathUtils.lerp(-0.18, -0.34, this.aimProgress);
 
+      if (this.isVaulting) {
+        const vp = Math.sin(this.vaultProgress * Math.PI);
+        px += 0.08 * vp;
+        py -= 0.06 * vp;
+        rz -= 0.25 * vp;
+        this.hands.leftHand.visible = true;
+        this.hands.applyLeftHandTarget(vp, this.vaultHandPos, this.vaultHandRot, 'open_flat');
+      } else if (this.hands.leftHand.visible) {
+        this.hands.leftHand.visible = false;
+      }
+
       if (this.karambitSpinPivot) {
         this.karambitSpinPivot.rotation.set(0, 0, 0);
       }

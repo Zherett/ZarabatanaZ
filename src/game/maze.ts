@@ -756,7 +756,20 @@ export function buildMazeGeometry(
     roughness: 0.72,
     metalness: 0.56,
   });
-  disposables.push(wallMat, pillarMat, sillMat, plinthMat, rebarMat);
+  const woodPlankMat = new THREE.MeshStandardMaterial({
+    color: 0xe6d6c0,
+    map: textures.woodPlankMap,
+    bumpMap: textures.woodPlankBump,
+    bumpScale: 0.035,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const nailMat = new THREE.MeshStandardMaterial({
+    color: 0x262626,
+    roughness: 0.55,
+    metalness: 0.65,
+  });
+  disposables.push(wallMat, pillarMat, sillMat, plinthMat, rebarMat, woodPlankMat, nailMat);
 
   const wallMeshes: THREE.Object3D[] = [floor];
   const dummy = new THREE.Object3D();
@@ -1044,6 +1057,60 @@ export function buildMazeGeometry(
 
         group.add(lowMesh, topMesh, pierA, pierB, sillMesh, lintelMesh, beamMesh, plinthMesh);
         wallMeshes.push(lowMesh, topMesh, pierA, pierB);
+
+        // Exterior facade windows (looking out toward the sidewalk & outer perimeter wall):
+        // nail irregular wooden planks across the OUTSIDE of the window so it's clearly non-passable!
+        const isExteriorWindow = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
+        if (isExteriorWindow) {
+          const outSign =
+            r === 0 ? -1 : r === rows - 1 ? 1 : c === 0 ? -1 : 1;
+          const plankT = 0.032;
+          const plankH = 0.19;
+          const plankLen = Math.min(span - 0.14, effOpenW + 0.36);
+          const plankGeo = new THREE.BoxGeometry(plankLen, plankH, plankT);
+          const nailGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.014, 6);
+          nailGeo.rotateX(Math.PI / 2);
+          disposables.push(plankGeo, nailGeo);
+
+          const boardCount = 5;
+          const seedBase = c * 97 + r * 53 + 17;
+          for (let bi = 0; bi < boardCount; bi++) {
+            const hRand = Math.sin(seedBase + bi * 12.73) * 43758.5453;
+            const frac = hRand - Math.floor(hRand);
+            const hRand2 = Math.sin(seedBase + bi * 29.19) * 19384.231;
+            const frac2 = hRand2 - Math.floor(hRand2);
+
+            const tY = (bi + 0.5) / boardCount;
+            const py = WINDOW_SILL_TOP + 0.1 + tY * (openH - 0.18) + (frac - 0.5) * 0.07;
+            const tiltZ = (frac2 - 0.5) * 0.15; // Irregular nailed angle (±4.3°)
+            const latShift = (frac - 0.5) * 0.1;
+
+            const boardGrp = new THREE.Group();
+            const plank = new THREE.Mesh(plankGeo, woodPlankMat);
+            plank.castShadow = true;
+            plank.receiveShadow = true;
+            boardGrp.add(plank);
+
+            // 2 nails on each end of the plank
+            for (const nx of [-plankLen * 0.43, plankLen * 0.43]) {
+              for (const ny of [-0.045, 0.045]) {
+                const nail = new THREE.Mesh(nailGeo, nailMat);
+                nail.position.set(nx, ny, outSign * (plankT * 0.5 + 0.004));
+                boardGrp.add(nail);
+              }
+            }
+
+            if (isHoriz) {
+              boardGrp.position.set(bx + latShift, py, bz + outSign * (thick * 0.5 + plankT * 0.5 + 0.005));
+              boardGrp.rotation.z = tiltZ;
+            } else {
+              boardGrp.position.set(bx + outSign * (thick * 0.5 + plankT * 0.5 + 0.005), py, bz + latShift);
+              boardGrp.rotation.y = Math.PI / 2;
+              boardGrp.rotation.z = tiltZ;
+            }
+            group.add(boardGrp);
+          }
+        }
       }
     }
   }
@@ -1969,8 +2036,8 @@ export function findVaultCandidate(
         const facingDot = forwardX * toWallX + forwardZ * toWallZ;
         if (facingDot < 0.62) continue;
 
-        // Compute clean landing spot on the opposite side of the wall/window
-        const clearDist = halfThick + 0.72;
+        // Compute clean landing spot cleanly past the opposite face of the thin wall/window
+        const clearDist = halfThick + 0.82;
         const endX = isHoriz
           ? cell === 3
             ? THREE.MathUtils.clamp(px, cellCenter.x - 0.55, cellCenter.x + 0.55)
@@ -1982,11 +2049,12 @@ export function findVaultCandidate(
             ? THREE.MathUtils.clamp(pz, cellCenter.z - 0.55, cellCenter.z + 0.55)
             : pz;
 
-        // Ensure landing spot is inside the arena and not embedded in a solid wall
-        const lc = Math.floor(endX / CELL_SIZE);
-        const lr = Math.floor(endZ / CELL_SIZE);
-        if (lr <= 0 || lr >= rows - 1 || lc <= 0 || lc >= cols - 1) continue;
-        if (grid[lr][lc] !== 0) continue;
+        // Ensure landing spot stays inside the inner house bounds and does NOT land inside any solid wall box!
+        const minInside = CELL_SIZE * 0.65;
+        const maxInsideX = (cols - 0.65) * CELL_SIZE;
+        const maxInsideZ = (rows - 0.65) * CELL_SIZE;
+        if (endX < minInside || endX > maxInsideX || endZ < minInside || endZ > maxInsideZ) continue;
+        if (isPointInsideWall(endX, 0.75, endZ, grid)) continue;
 
         if (!best || distToFace < best.dist) {
           best = {

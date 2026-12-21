@@ -26,6 +26,8 @@ export interface ProceduralTextures {
   concretePillarBump: THREE.CanvasTexture;
   rebarMap: THREE.CanvasTexture;
   rebarBump: THREE.CanvasTexture;
+  woodPlankMap: THREE.CanvasTexture;
+  woodPlankBump: THREE.CanvasTexture;
   targetMap: THREE.CanvasTexture;
   pvcMap: THREE.CanvasTexture;
   tapeMap: THREE.CanvasTexture;
@@ -1631,6 +1633,85 @@ function generateRebarTextures(maxAniso: number): {
   };
 }
 
+/** Simple stylized construction pine wood plank texture for boarded-up exterior windows */
+function generateWoodPlankTextures(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 128;
+  const [c, ctx] = createCanvas(w, h);
+  const [bc, bctx] = createCanvas(w, h);
+  const rand = seededRand(33791);
+
+  // Warm raw construction pine wood base
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+  baseGrad.addColorStop(0, '#a87d4c');
+  baseGrad.addColorStop(0.5, '#ba8f5c');
+  baseGrad.addColorStop(1, '#966c3e');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, w, h);
+
+  // Clean horizontal wood grain lines
+  for (let i = 0; i < 42; i++) {
+    const y = rand() * h;
+    const thick = 1 + rand() * 3.2;
+    const dark = rand() > 0.35;
+    ctx.strokeStyle = dark
+      ? `rgba(74, 48, 22, ${0.14 + rand() * 0.18})`
+      : `rgba(226, 194, 146, ${0.12 + rand() * 0.14})`;
+    ctx.lineWidth = thick;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(
+      w * 0.33,
+      y + (rand() - 0.5) * 9,
+      w * 0.66,
+      y + (rand() - 0.5) * 9,
+      w,
+      y + (rand() - 0.5) * 5,
+    );
+    ctx.stroke();
+
+    bctx.strokeStyle = dark ? 'rgba(95,95,95,0.4)' : 'rgba(160,160,160,0.35)';
+    bctx.lineWidth = thick;
+    bctx.stroke();
+  }
+
+  // 2 subtle wood knots
+  for (let k = 0; k < 2; k++) {
+    const kx = 90 + rand() * (w - 180);
+    const ky = 28 + rand() * (h - 56);
+    const rx = 14 + rand() * 14;
+    const ry = 6 + rand() * 6;
+    const g = ctx.createRadialGradient(kx, ky, 1, kx, ky, rx);
+    g.addColorStop(0, 'rgba(62, 38, 16, 0.55)');
+    g.addColorStop(0.6, 'rgba(90, 58, 28, 0.25)');
+    g.addColorStop(1, 'rgba(90, 58, 28, 0)');
+    ctx.save();
+    ctx.translate(kx, ky);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Slight darkened edge outline so individual nailed planks read crisply against brick & sky
+  ctx.strokeStyle = 'rgba(54, 34, 16, 0.42)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+
+  return {
+    map: configureTexture(c, true, maxAniso, 1, 1),
+    bump: configureTexture(bc, false, maxAniso, 1, 1),
+  };
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
   const wall = generateWallTextures(maxAnisotropy);
   const redBrick = createRedBrickTextures(maxAnisotropy);
@@ -1639,6 +1720,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const concreteWall = generateConcreteWallTextures(maxAnisotropy);
   const concretePillar = generateConcretePillarTextures(maxAnisotropy);
   const rebar = generateRebarTextures(maxAnisotropy);
+  const woodPlank = generateWoodPlankTextures(maxAnisotropy);
   const targetMap = generateTargetTexture(maxAnisotropy);
   const pvcMap = createPvcTexture(maxAnisotropy);
   const tapeMap = generateTapeTexture(maxAnisotropy);
@@ -1674,6 +1756,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     concretePillar.bump,
     rebar.map,
     rebar.bump,
+    woodPlank.map,
+    woodPlank.bump,
     targetMap,
     pvcMap,
     tapeMap,
@@ -1708,6 +1792,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     concretePillarBump: concretePillar.bump,
     rebarMap: rebar.map,
     rebarBump: rebar.bump,
+    woodPlankMap: woodPlank.map,
+    woodPlankBump: woodPlank.bump,
     targetMap,
     pvcMap,
     tapeMap,
