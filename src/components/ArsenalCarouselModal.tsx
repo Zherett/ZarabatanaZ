@@ -395,7 +395,7 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
       {
         id: 'item_quiver',
         badge: 'ACESSÓRIO · +3',
-        shortLabel: 'PORTA +3',
+        shortLabel: 'PORTA-DARDOS +3',
         variantLabel: 'PORTA-DARDOS (+3)',
         title: AMMO_HOLDER_SPECS.quiver.name,
         subtitle: 'SUPORTE LATERAL PARA ZARABATANAS',

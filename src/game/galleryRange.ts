@@ -1390,7 +1390,7 @@ export function buildGalleryRangeGeometry(
       id: 'wall-acc-quiver',
       kind: 'quiver',
       label: 'PORTA-DARDOS (+3)',
-      shortTag: 'PORTA +3',
+      shortTag: 'PORTA-DARDOS +3',
       y: 2.02,
       z: 4.28,
       showcaseKind: 'quiver',

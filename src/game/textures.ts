@@ -1043,18 +1043,48 @@ function generateBalloonFaceTextures(maxAniso: number): THREE.CanvasTexture[] {
       ctx.arc(cx + 18, cy - 12, 5.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Pink silly tongue tucked cleanly below the right corner of the smile
+      // Pink silly tongue hanging ONLY below the smile arc (exact lip anchor points, zero overhang above!)
+      const mouthCx = cx;
+      const mouthCy = cy + 12;
+      const mouthR = 25;
+      const a1 = 0.2 * Math.PI;
+      const a2 = 0.48 * Math.PI;
+      const p1x = mouthCx + mouthR * Math.cos(a1);
+      const p1y = mouthCy + mouthR * Math.sin(a1);
+      const p2x = mouthCx + mouthR * Math.cos(a2);
+      const p2y = mouthCy + mouthR * Math.sin(a2);
+      const midA = (a1 + a2) * 0.5;
+      const nx = Math.cos(midA);
+      const ny = Math.sin(midA);
+
       ctx.fillStyle = '#fb7185';
       ctx.strokeStyle = '#18181b';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.ellipse(cx + 12, cy + 38, 10, 13, 0.18, 0, Math.PI * 2);
+      ctx.moveTo(p1x, p1y);
+      ctx.bezierCurveTo(
+        p1x + nx * 19,
+        p1y + ny * 19,
+        p2x + nx * 19,
+        p2y + ny * 19,
+        p2x,
+        p2y,
+      );
+      ctx.arc(mouthCx, mouthCy, mouthR, a2, a1, true);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Wide cheeky mouth drawn on top so the tongue emerges naturally from under the lip
+      // Subtle center crease inside the tongue
       ctx.beginPath();
-      ctx.arc(cx, cy + 12, 25, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.moveTo(mouthCx + (mouthR + 2) * nx, mouthCy + (mouthR + 2) * ny);
+      ctx.lineTo(mouthCx + (mouthR + 10) * nx, mouthCy + (mouthR + 10) * ny);
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Wide cheeky mouth drawn cleanly on top so the tongue emerges naturally from under the lip
+      ctx.beginPath();
+      ctx.arc(mouthCx, mouthCy, mouthR, 0.12 * Math.PI, 0.88 * Math.PI);
       ctx.lineWidth = 5.5;
       ctx.stroke();
     } else if (variant === 1) {

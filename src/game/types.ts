@@ -559,7 +559,7 @@ export const AMMO_HOLDER_SPECS: Record<AmmoHolderKind, AmmoHolderSpec> = {
   quiver: {
     kind: 'quiver',
     name: 'PORTA-DARDOS (+3)',
-    shortName: 'PORTA +3',
+    shortName: 'PORTA-DARDOS +3',
     capacity: 3,
     reloadTimeMult: 0.8,
     aimSpeedMult: 1.0,

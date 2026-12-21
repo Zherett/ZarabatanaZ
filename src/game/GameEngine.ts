@@ -1871,7 +1871,7 @@ export class GameEngine {
       const pos = cellToWorld(startCell.col, startCell.row);
       const waypoints = this.computeDroneWaypoints(pos.x, pos.z, nextCell.col, nextCell.row, droneGrid);
       const firstWp = waypoints.shift() ?? cellToWorld(nextCell.col, nextCell.row);
-      const baseY = 3.55 + i * 0.55;
+      const baseY = 5.75 + i * 0.55;
 
       const built = createFlyingDroneMesh();
       built.group.position.set(pos.x, baseY, pos.z);
@@ -8435,7 +8435,7 @@ export class GameEngine {
         d.group.rotation.z = Math.sin(elapsed * 2.4 + d.phaseOffset) * 0.08;
       }
 
-      d.y = d.baseY + Math.sin(elapsed * 1.9 + d.phaseOffset) * 0.34;
+      d.y = d.baseY + Math.sin(elapsed * 1.9 + d.phaseOffset) * 0.26;
       d.group.position.set(d.x, d.y, d.z);
 
       // Spin all 4 twin-blade quadcopter rotors rapidly!
