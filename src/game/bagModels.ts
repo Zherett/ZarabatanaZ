@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { BagLevel } from './types';
 
 export type ActiveBagLevel = Exclude<BagLevel, 0>;
@@ -46,9 +47,30 @@ function loadRawBag(level: ActiveBagLevel): Promise<CachedBagAsset | null> {
         });
         if (!found) return null;
         const mesh = found as THREE.Mesh;
+        let geometry = mesh.geometry;
+        const material = mesh.material;
+
+        // Apply true smooth shading ("Shade Smooth") to Bag 2 so faceted polygons interpolate smoothly
+        if (level === 2) {
+          const cloned = geometry.clone();
+          cloned.deleteAttribute('normal');
+          const merged = mergeVertices(cloned, 1e-4);
+          cloned.dispose();
+          merged.computeVertexNormals();
+          geometry = merged;
+
+          const mats = Array.isArray(material) ? material : [material];
+          for (const m of mats) {
+            if ('flatShading' in m) {
+              (m as THREE.MeshStandardMaterial).flatShading = false;
+              m.needsUpdate = true;
+            }
+          }
+        }
+
         return {
-          geometry: mesh.geometry,
-          material: mesh.material,
+          geometry,
+          material,
         };
       })
       .catch(() => null);
@@ -69,7 +91,7 @@ export function preloadBagModels(): void {
  * Creates a lightweight 3D pickup/showcase mesh for the backpack of the given level (1, 2, or 3).
  * Uses shared cached GPU geometry & PBR textures protected via userData.sharedAsset = true.
  */
-export function createBagPickupMesh(level: ActiveBagLevel = 1): THREE.Group {
+export function createBagPickupMesh(level: ActiveBagLevel = 1, scaleMultiplier = 1): THREE.Group {
   const container = new THREE.Group();
   container.name = `bagModelLv${level}`;
   container.userData.bagLevel = level;
@@ -78,7 +100,7 @@ export function createBagPickupMesh(level: ActiveBagLevel = 1): THREE.Group {
     if (!asset) return;
     // Guard against container already discarded before async load completed
     const mesh = new THREE.Mesh(asset.geometry, asset.material);
-    mesh.scale.setScalar(BAG_PICKUP_SCALES[level]);
+    mesh.scale.setScalar(BAG_PICKUP_SCALES[level] * scaleMultiplier);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.sharedAsset = true;

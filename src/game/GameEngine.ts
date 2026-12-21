@@ -66,6 +66,7 @@ import {
   resolvePlatformBoxesCollision,
   SolidPlatformBox,
   TARGET_SPAWNS,
+  WALL_THICKNESS,
 } from './maze';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
@@ -1673,7 +1674,7 @@ export class GameEngine {
       let tx = cell.x;
       let tz = cell.z;
       let fixedYaw = 0;
-      const wallOffset = CELL_SIZE * 0.5 - 0.07;
+      const wallOffset = CELL_SIZE - WALL_THICKNESS * 0.5 - 0.05;
 
       if (def.wallMount === 'north') {
         tz = cell.z - wallOffset;
@@ -9325,42 +9326,29 @@ export class GameEngine {
     this.nearbyPromptTone = promptTone;
   }
 
-  /** Lazily creates and updates the discreet blue vector-dart hologram above a targeted crafting workbench */
+  /** Lazily creates and updates a clean floating button prompt above a targeted crafting workbench */
   private updateCraftTableHologram(crate: CrateWorkbenchDef, keyLbl: string, elapsed: number) {
     if (!this.craftHoloGroup) {
       const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 176;
+      canvas.width = 160;
+      canvas.height = 160;
       this.craftHoloCanvas = canvas;
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       this.craftHoloTex = tex;
 
       const grp = new THREE.Group();
-      const panelGeo = new THREE.PlaneGeometry(0.38, 0.26);
+      const panelGeo = new THREE.PlaneGeometry(0.19, 0.19);
       const panelMat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
-        opacity: 0.88,
+        opacity: 1.0,
+        alphaTest: 0.02,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
       const panel = new THREE.Mesh(panelGeo, panelMat);
       grp.add(panel);
-
-      // Subtle holographic blue projection cone
-      const beamGeo = new THREE.ConeGeometry(0.11, 0.16, 14, 1, true);
-      beamGeo.rotateX(Math.PI);
-      const beamMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.14,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const beam = new THREE.Mesh(beamGeo, beamMat);
-      beam.position.y = -0.18;
-      grp.add(beam);
 
       grp.visible = false;
       this.scene.add(grp);
@@ -9375,66 +9363,22 @@ export class GameEngine {
     if (this.lastCraftHoloKey !== holoCacheKey && this.craftHoloCanvas && this.craftHoloTex) {
       this.lastCraftHoloKey = holoCacheKey;
       const ctx = this.craftHoloCanvas.getContext('2d')!;
-      const w = 256;
-      const h = 176;
+      const w = 160;
+      const h = 160;
       ctx.clearRect(0, 0, w, h);
 
-      // Discreet translucent blue holographic pill
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, 'rgba(10, 38, 72, 0.78)');
-      bg.addColorStop(1, 'rgba(7, 24, 50, 0.84)');
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.roundRect(10, 10, w - 20, h - 20, 18);
-      ctx.fill();
-
-      // Subtle scanlines
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-      for (let y = 16; y < h - 16; y += 6) {
-        ctx.fillRect(14, y, w - 28, 2);
-      }
-
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.roundRect(10, 10, w - 20, h - 20, 18);
-      ctx.stroke();
-
-      // Vectorized paper blowgun dart cone icon (angled diagonally, glowing cyan-blue)
-      ctx.save();
-      ctx.translate(w / 2, 60);
-      ctx.rotate(-0.32);
-      ctx.strokeStyle = '#7dd3fc';
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-      ctx.lineWidth = 3.5;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(64, 0); // Sharp dart tip
-      ctx.lineTo(-54, -22);
-      ctx.lineTo(-42, 0);
-      ctx.lineTo(-54, 22);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Inner rolled paper seam lines
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(62, 0);
-      ctx.lineTo(-42, 0);
-      ctx.moveTo(12, -10);
-      ctx.lineTo(-22, 13);
-      ctx.stroke();
-      ctx.restore();
-
       const cx = w / 2;
-      const cy = 128;
+      const cy = h / 2;
 
       if (useGamepad) {
-        // Draw real handcrafted controller icon matching GamepadIcons.tsx (no "CRAFT" text)
+        // Exact same controller button icons used in the Settings menu (GamepadIcons.tsx)
         if (gpBtn >= 0 && gpBtn <= 3) {
-          const rOuter = 22;
-          const rInner = 18.5;
+          const rOuter = 44;
+          const rInner = 37;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 5;
           if (gpStyle === 'ps') {
             const colors = ['#60a5fa', '#f87171', '#f472b6', '#4ade80']; // Cross, Circle, Square, Triangle
             const c = colors[gpBtn];
@@ -9442,7 +9386,8 @@ export class GameEngine {
             ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
             ctx.fillStyle = '#181715';
             ctx.fill();
-            ctx.lineWidth = 3.5;
+            ctx.shadowColor = 'transparent';
+            ctx.lineWidth = 7;
             ctx.strokeStyle = '#090807';
             ctx.stroke();
 
@@ -9450,45 +9395,41 @@ export class GameEngine {
             ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
             ctx.fillStyle = '#232220';
             ctx.fill();
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 4;
             ctx.strokeStyle = c;
-            ctx.globalAlpha = 0.65;
+            ctx.globalAlpha = 0.6;
             ctx.stroke();
             ctx.globalAlpha = 1;
 
             ctx.strokeStyle = c;
-            ctx.lineWidth = 4.2;
+            ctx.lineWidth = 8.5;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
             if (gpBtn === 0) {
-              // Cross
               ctx.beginPath();
-              ctx.moveTo(cx - 8, cy - 8);
-              ctx.lineTo(cx + 8, cy + 8);
-              ctx.moveTo(cx + 8, cy - 8);
-              ctx.lineTo(cx - 8, cy + 8);
+              ctx.moveTo(cx - 16, cy - 16);
+              ctx.lineTo(cx + 16, cy + 16);
+              ctx.moveTo(cx + 16, cy - 16);
+              ctx.lineTo(cx - 16, cy + 16);
               ctx.stroke();
             } else if (gpBtn === 1) {
-              // Circle
               ctx.beginPath();
-              ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+              ctx.arc(cx, cy, 18.5, 0, Math.PI * 2);
               ctx.stroke();
             } else if (gpBtn === 2) {
-              // Square
               ctx.beginPath();
-              ctx.roundRect(cx - 8.5, cy - 8.5, 17, 17, 2);
+              ctx.roundRect(cx - 17, cy - 17, 34, 34, 4);
               ctx.stroke();
             } else {
-              // Triangle
               ctx.beginPath();
-              ctx.moveTo(cx, cy - 9.5);
-              ctx.lineTo(cx + 9.5, cy + 7.5);
-              ctx.lineTo(cx - 9.5, cy + 7.5);
+              ctx.moveTo(cx, cy - 19);
+              ctx.lineTo(cx + 19.5, cy + 15.5);
+              ctx.lineTo(cx - 19.5, cy + 15.5);
               ctx.closePath();
               ctx.stroke();
             }
           } else {
-            // Xbox (A, B, X, Y)
+            // Modelo X (A, B, X, Y)
             const xMeta: Record<number, { letter: string; color: string; bg: string }> = {
               0: { letter: 'A', color: '#86efac', bg: '#166534' },
               1: { letter: 'B', color: '#fca5a5', bg: '#991b1b' },
@@ -9500,7 +9441,8 @@ export class GameEngine {
             ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
             ctx.fillStyle = '#141312';
             ctx.fill();
-            ctx.lineWidth = 3.5;
+            ctx.shadowColor = 'transparent';
+            ctx.lineWidth = 7;
             ctx.strokeStyle = '#090807';
             ctx.stroke();
 
@@ -9508,58 +9450,119 @@ export class GameEngine {
             ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
             ctx.fillStyle = m.bg;
             ctx.fill();
-            ctx.lineWidth = 2.2;
+            ctx.lineWidth = 4.5;
             ctx.strokeStyle = m.color;
             ctx.stroke();
 
             ctx.fillStyle = '#ffffff';
-            ctx.font = '900 24px sans-serif';
+            ctx.font = '900 46px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(m.letter, cx, cy + 1);
+            ctx.fillText(m.letter, cx, cy + 2);
           }
+          ctx.restore();
         } else {
-          // Shoulder / trigger / stick button badge
+          // Bumpers / triggers / stick clicks matching GamepadIcons.tsx
           const btnLabel = formatGamepadButtonLabel(gpBtn, gpStyle);
-          const pillW = Math.max(66, btnLabel.length * 16 + 26);
-          ctx.fillStyle = '#1c1b19';
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.roundRect(cx - pillW / 2, cy - 19, pillW, 38, 12);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = '#f8fafc';
-          ctx.font = '900 20px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(btnLabel, cx, cy + 1);
+          const isStick = gpBtn === 10 || gpBtn === 11;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 5;
+          if (isStick) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+            ctx.fillStyle = '#181715';
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#d6b47c';
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx, cy, 29, 0, Math.PI * 2);
+            ctx.fillStyle = '#2c2925';
+            ctx.fill();
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = '900 32px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(btnLabel, cx, cy + 2);
+          } else {
+            const pillW = Math.min(138, Math.max(96, btnLabel.length * 26 + 38));
+            const pillH = 66;
+            ctx.fillStyle = '#262421';
+            ctx.strokeStyle = gpBtn === 6 || gpBtn === 7 ? '#fbbf24' : '#d6b47c';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.roundRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH, 18);
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.stroke();
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = '900 34px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(btnLabel, cx, cy + 2);
+          }
+          ctx.restore();
         }
       } else {
-        // PC: compact keycap badge with ONLY the key letter (no brackets, no "CRAFT")
-        const keyW = Math.max(52, keyLbl.length * 16 + 24);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.6;
+        // PC Keyboard: black square keycap with subtle 3D depth + crisp white letter
+        const keyW = Math.min(132, Math.max(82, keyLbl.length * 26 + 38));
+        const keyH = 82;
+        const depth = 7;
+        const x0 = cx - keyW / 2;
+        const y0 = cy - keyH / 2 - depth * 0.4;
+
+        // Soft drop shadow + subtle 3D keycap base (low depth)
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = '#09090b';
         ctx.beginPath();
-        ctx.roundRect(cx - keyW / 2, cy - 20, keyW, 40, 10);
+        ctx.roundRect(x0, y0 + depth, keyW, keyH, 14);
         ctx.fill();
+        ctx.restore();
+
+        // Top keycap face
+        const topGrad = ctx.createLinearGradient(0, y0, 0, y0 + keyH);
+        topGrad.addColorStop(0, '#222226');
+        topGrad.addColorStop(1, '#121215');
+        ctx.fillStyle = topGrad;
+        ctx.beginPath();
+        ctx.roundRect(x0, y0, keyW, keyH, 14);
+        ctx.fill();
+
+        // Crisp dark key rim + subtle top specular edge
+        ctx.strokeStyle = '#3f3f46';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(x0 + 1.5, y0 + 1.5, keyW - 3, keyH - 3, 12.5);
         ctx.stroke();
 
-        ctx.fillStyle = '#e0f2fe';
-        ctx.font = 'bold 23px monospace';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 14, y0 + 4);
+        ctx.lineTo(x0 + keyW - 14, y0 + 4);
+        ctx.stroke();
+
+        // Normal clean white letter
+        const fontSize = keyLbl.length > 2 ? 32 : 44;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(keyLbl, cx, cy + 1);
+        ctx.fillText(keyLbl, cx, y0 + keyH / 2 + 1);
       }
 
       this.craftHoloTex.needsUpdate = true;
     }
 
-    const bob = Math.sin(elapsed * 2.6) * 0.016;
+    const bob = Math.sin(elapsed * 2.6) * 0.015;
     this.craftHoloGroup.visible = true;
-    this.craftHoloGroup.position.set(crate.x, crate.size + 0.38 + bob, crate.z);
+    this.craftHoloGroup.position.set(crate.x, crate.size + 0.30 + bob, crate.z);
     this.craftHoloGroup.lookAt(
       this.camera.position.x,
       this.craftHoloGroup.position.y,

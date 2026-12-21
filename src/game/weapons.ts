@@ -755,8 +755,8 @@ export function createDrumHolderMesh(mats: WeaponMaterials, visibleDarts = 6): T
 /**
  * Optimized 3D Backpack/Bag pickup mesh (Lv.1 supermarket bag, Lv.2 sling bag, Lv.3 school backpack).
  */
-export function createBagPickupMesh(level: ActiveBagLevel = 1): THREE.Group {
-  return createBagGlbMesh(level);
+export function createBagPickupMesh(level: ActiveBagLevel = 1, scaleMultiplier = 1): THREE.Group {
+  return createBagGlbMesh(level, scaleMultiplier);
 }
 
 /**
@@ -2101,7 +2101,8 @@ export function createItemShowcaseMesh(
     const sLvl = opts?.scissorsLevel ?? 1;
     holder.add(createScissorsPickupMesh(sLvl));
   } else if (kind === 'bag') {
-    const bag = createBagPickupMesh(opts?.bagLevel ?? 1);
+    const bLvl = opts?.bagLevel ?? 1;
+    const bag = createBagPickupMesh(bLvl, bLvl === 3 ? 1.28 : 1.0);
     bag.rotation.set(0.08, 0.35, 0);
     holder.add(bag);
   } else if (kind === 'paper_sheet') {
@@ -2175,7 +2176,7 @@ export function updateBagPickupVisual(pickupGroup: THREE.Group, tier: 1 | 2 | 3)
   while (floatHolder.children.length > 0) {
     floatHolder.remove(floatHolder.children[0]);
   }
-  const nextBag = createBagPickupMesh(tier);
+  const nextBag = createBagPickupMesh(tier, tier === 3 ? 1.28 : 1.0);
   nextBag.rotation.set(0.08, 0.35, 0);
   floatHolder.add(nextBag);
 }

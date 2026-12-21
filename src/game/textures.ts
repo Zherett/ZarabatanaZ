@@ -22,6 +22,10 @@ export interface ProceduralTextures {
   concreteFloorRoughness?: THREE.CanvasTexture;
   concreteWallMap: THREE.CanvasTexture;
   concreteWallBump: THREE.CanvasTexture;
+  concretePillarMap: THREE.CanvasTexture;
+  concretePillarBump: THREE.CanvasTexture;
+  rebarMap: THREE.CanvasTexture;
+  rebarBump: THREE.CanvasTexture;
   targetMap: THREE.CanvasTexture;
   pvcMap: THREE.CanvasTexture;
   tapeMap: THREE.CanvasTexture;
@@ -1508,12 +1512,160 @@ function generateConcreteWallTextures(maxAniso: number): {
   };
 }
 
+/** Raw poured concrete texture for construction pillars, ring beams, and window lintels/sills */
+function generateConcretePillarTextures(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const [c, ctx] = createCanvas(size, size);
+  const [bc, bctx] = createCanvas(size, size);
+  const rand = seededRand(61423);
+
+  // Warm raw poured cement base (matching reference Brazilian construction pillars)
+  ctx.fillStyle = '#b9b7b0';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, size, size);
+
+  // Subtle vertical wood-formwork ("caixaria") board seams and grain streaks
+  const boards = 4;
+  const bw = size / boards;
+  for (let b = 0; b < boards; b++) {
+    const bx = b * bw;
+    const toneShift = Math.floor((rand() - 0.5) * 16);
+    ctx.fillStyle = `rgb(${184 + toneShift}, ${182 + toneShift}, ${175 + toneShift})`;
+    ctx.fillRect(bx, 0, bw, size);
+
+    // Subtle vertical wood-grain imprints in concrete
+    for (let s = 0; s < 26; s++) {
+      const sx = bx + rand() * bw;
+      const alpha = 0.04 + rand() * 0.06;
+      ctx.fillStyle = rand() > 0.5 ? `rgba(85,82,76,${alpha})` : `rgba(232,230,224,${alpha})`;
+      ctx.fillRect(sx, 0, 1 + rand() * 3, size);
+      bctx.fillStyle = rand() > 0.5 ? 'rgba(110,110,110,0.22)' : 'rgba(155,155,155,0.22)';
+      bctx.fillRect(sx, 0, 1 + rand() * 2, size);
+    }
+
+    // Formwork seam line
+    ctx.fillStyle = 'rgba(72, 70, 65, 0.34)';
+    ctx.fillRect(bx, 0, 2, size);
+    bctx.fillStyle = '#484848';
+    bctx.fillRect(bx, 0, 2, size);
+  }
+
+  // Soft cloudy cement moisture / curing mottling
+  for (let i = 0; i < 42; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const pr = 22 + rand() * 58;
+    const dark = rand() > 0.45;
+    const g = ctx.createRadialGradient(px, py, 2, px, py, pr);
+    g.addColorStop(0, dark ? 'rgba(92,90,84,0.16)' : 'rgba(235,233,228,0.15)');
+    g.addColorStop(1, 'rgba(180,178,172,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine sand aggregate & air-pocket pinholes
+  for (let i = 0; i < 2600; i++) {
+    const nx = rand() * size;
+    const ny = rand() * size;
+    const isHole = rand() < 0.08;
+    if (isHole) {
+      const r = 1.2 + rand() * 2.2;
+      ctx.fillStyle = 'rgba(60, 58, 54, 0.38)';
+      ctx.beginPath();
+      ctx.arc(nx, ny, r, 0, Math.PI * 2);
+      ctx.fill();
+      bctx.fillStyle = '#363636';
+      bctx.beginPath();
+      bctx.arc(nx, ny, r, 0, Math.PI * 2);
+      bctx.fill();
+    } else {
+      const a = 0.06 + rand() * 0.09;
+      ctx.fillStyle = rand() > 0.5 ? `rgba(40,38,35,${a})` : `rgba(245,244,240,${a})`;
+      ctx.fillRect(nx, ny, 2, 2);
+    }
+  }
+
+  // Horizontal mortar splash hints near bottom & top edges
+  for (let i = 0; i < 16; i++) {
+    const mx = rand() * size;
+    const my = rand() * size;
+    ctx.fillStyle = 'rgba(165, 112, 82, 0.09)';
+    ctx.beginPath();
+    ctx.arc(mx, my, 8 + rand() * 18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return {
+    map: configureTexture(c, true, maxAniso, 1, 1),
+    bump: configureTexture(bc, false, maxAniso, 1, 1),
+  };
+}
+
+/** Ribbed oxidized construction steel rebar ("vergalhão") texture + bump map */
+function generateRebarTextures(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const [c, ctx] = createCanvas(size, size);
+  const [bc, bctx] = createCanvas(size, size);
+  const rand = seededRand(88317);
+
+  ctx.fillStyle = '#4a3d36';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#555555';
+  bctx.fillRect(0, 0, size, size);
+
+  // Diagonal raised steel ribs
+  const ribSpacing = 16;
+  for (let y = -size; y < size * 2; y += ribSpacing) {
+    ctx.strokeStyle = 'rgba(98, 72, 56, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y + 36);
+    ctx.stroke();
+
+    bctx.strokeStyle = '#d8d8d8';
+    bctx.lineWidth = 4;
+    bctx.beginPath();
+    bctx.moveTo(0, y);
+    bctx.lineTo(size, y + 36);
+    bctx.stroke();
+  }
+
+  // Subtle rust mottling & dark mill-scale speckles
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 1.5 + rand() * 5;
+    ctx.fillStyle =
+      rand() < 0.48 ? 'rgba(138, 74, 38, 0.24)' : 'rgba(34, 32, 30, 0.26)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return {
+    map: configureTexture(c, true, maxAniso, 1, 3),
+    bump: configureTexture(bc, false, maxAniso, 1, 3),
+  };
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
   const wall = generateWallTextures(maxAnisotropy);
   const redBrick = createRedBrickTextures(maxAnisotropy);
   const floor = generateFloorTextures(maxAnisotropy);
   const concreteFloor = createConcreteFloorTextures(maxAnisotropy);
   const concreteWall = generateConcreteWallTextures(maxAnisotropy);
+  const concretePillar = generateConcretePillarTextures(maxAnisotropy);
+  const rebar = generateRebarTextures(maxAnisotropy);
   const targetMap = generateTargetTexture(maxAnisotropy);
   const pvcMap = createPvcTexture(maxAnisotropy);
   const tapeMap = generateTapeTexture(maxAnisotropy);
@@ -1545,6 +1697,10 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     ...(concreteFloor.roughness ? [concreteFloor.roughness] : []),
     concreteWall.map,
     concreteWall.bump,
+    concretePillar.map,
+    concretePillar.bump,
+    rebar.map,
+    rebar.bump,
     targetMap,
     pvcMap,
     tapeMap,
@@ -1575,6 +1731,10 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     concreteFloorRoughness: concreteFloor.roughness,
     concreteWallMap: concreteWall.map,
     concreteWallBump: concreteWall.bump,
+    concretePillarMap: concretePillar.map,
+    concretePillarBump: concretePillar.bump,
+    rebarMap: rebar.map,
+    rebarBump: rebar.bump,
     targetMap,
     pvcMap,
     tapeMap,

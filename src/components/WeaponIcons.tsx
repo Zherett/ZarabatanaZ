@@ -310,3 +310,102 @@ export const KarambitSilhouette: React.FC<{ className?: string }> = ({
   </svg>
 );
 
+/** Compact vectorized diagonal paper dart icon for the HUD Ammo Holder (Porta-Dardos) rarity square */
+export const DartSlotBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <path
+      d="M3.5 19.5 L15.8 5.2 C17.3 4.3 19.3 5.2 20.1 7.2 C20.4 8.2 20.3 9.2 19.8 9.8 L3.5 19.5 Z"
+      fill="#09090b"
+      fillOpacity="0.34"
+      stroke="#09090b"
+      strokeWidth="1.9"
+      strokeLinejoin="round"
+    />
+    <path d="M14.5 6.8 L19.5 7.4" stroke="#09090b" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M9.6 12.6 L13.8 13.0" stroke="#09090b" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+);
+
+/** Compact vectorized revolver drum icon for the HUD Ammo Holder (Tambor +6) rarity square */
+export const DrumSlotBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <circle
+      cx="12"
+      cy="12"
+      r="8.2"
+      fill="#09090b"
+      fillOpacity="0.32"
+      stroke="#09090b"
+      strokeWidth="1.9"
+    />
+    <circle cx="12" cy="12" r="1.7" fill="#09090b" />
+    <circle cx="12" cy="7.2" r="1.45" fill="#09090b" />
+    <circle cx="16.1" cy="9.6" r="1.45" fill="#09090b" />
+    <circle cx="16.1" cy="14.4" r="1.45" fill="#09090b" />
+    <circle cx="12" cy="16.8" r="1.45" fill="#09090b" />
+    <circle cx="7.9" cy="14.4" r="1.45" fill="#09090b" />
+    <circle cx="7.9" cy="9.6" r="1.45" fill="#09090b" />
+  </svg>
+);
+
+/** Compact vectorized tapered mouthpiece (bocal) icon for the HUD Mouthpiece rarity square */
+export const MouthpieceSlotBadgeIcon: React.FC<{ className?: string }> = ({
+  className = 'w-4 h-4',
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <path
+      d="M4.5 9.2 L16.2 5.4 L19.6 5.4 C20.8 8.8 20.8 15.2 19.6 18.6 L16.2 18.6 L4.5 15.0 C3.6 13.4 3.6 10.8 4.5 9.2 Z"
+      fill="#09090b"
+      fillOpacity="0.26"
+      stroke="#09090b"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    {/* Wide dark mouth rim on the right */}
+    <path
+      d="M15.8 5.4 L19.5 5.4 C20.7 8.8 20.7 15.2 19.5 18.6 L15.8 18.6 C17.1 15.0 17.1 9.0 15.8 5.4 Z"
+      fill="#09090b"
+    />
+    {/* Narrow tube opening on the left */}
+    <ellipse cx="4.5" cy="12.1" rx="1.2" ry="2.8" fill="#09090b" />
+  </svg>
+);
+
+/** Crisp X icon shown inside an incompatible weapon accessory slot */
+export const IncompatibleSlotXIcon: React.FC<{ className?: string }> = ({
+  className = 'w-3.5 h-3.5',
+}) => (
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <path
+      d="M4 4 L12 12 M12 4 L4 12"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+

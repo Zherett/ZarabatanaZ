@@ -29,7 +29,11 @@ import {
 import { FullArenaMapOverlay, RadarMinimap } from './RadarMinimap';
 import { GamepadActionIcon, GamepadButtonIcon } from './GamepadIcons';
 import {
+  DartSlotBadgeIcon,
+  DrumSlotBadgeIcon,
+  IncompatibleSlotXIcon,
   KarambitSilhouette,
+  MouthpieceSlotBadgeIcon,
   PaperDartDiagonalIcon,
   PaperDartIcon,
   PaperSheetIcon,
@@ -985,36 +989,60 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
                 {!isMelee && (
                   <div className="flex flex-col items-end gap-1.5 pt-0.5">
-                    {/* Top Square: Accessory 1 — Ammo Holder (Yellow = Tambor +6, Sky = Porta +3, Dim = None) */}
+                    {/* Top Square: Accessory 1 — Ammo Holder (Yellow = Tambor +6, Sky = Porta +3, X = Incompatible, Dim = Empty) */}
                     <span
                       title={
-                        hud.ammoHolder === 'drum'
-                          ? 'Tambor (+6)'
-                          : hud.ammoHolder === 'quiver'
-                            ? 'Porta-Dardos (+3)'
-                            : 'Sem suporte de munição'
+                        !spec.supportsAttachments
+                          ? 'Incompatível com suporte de munição'
+                          : hud.ammoHolder === 'drum'
+                            ? 'Tambor (+6)'
+                            : hud.ammoHolder === 'quiver'
+                              ? 'Porta-Dardos (+3)'
+                              : 'Sem suporte de munição'
                       }
-                      className={`block w-4 h-4 rounded-[3px] border ${
-                        hud.ammoHolder === 'drum'
-                          ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
-                          : hud.ammoHolder === 'quiver'
-                            ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
-                            : 'bg-white/12 border-white/25'
-                      }`}
-                    />
-                    {/* Bottom Square: Accessory 2 — Bocal Tier (Blue Nv.1, Yellow Nv.2, Purple Nv.3, Dim = None) */}
-                    <span
-                      title={bocalSpec.name}
-                      className={`block w-4 h-4 rounded-[3px] border ${
-                        hud.mouthpieceLevel === 3
-                          ? 'bg-purple-500 border-purple-300 shadow-[0_0_8px_rgba(168,85,247,0.6)]'
-                          : hud.mouthpieceLevel === 2
+                      className={`flex items-center justify-center w-5 h-5 rounded-[3px] border ${
+                        !spec.supportsAttachments
+                          ? 'bg-black/45 border-white/20 text-white/45'
+                          : hud.ammoHolder === 'drum'
                             ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
-                            : hud.mouthpieceLevel === 1
+                            : hud.ammoHolder === 'quiver'
                               ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
                               : 'bg-white/12 border-white/25'
                       }`}
-                    />
+                    >
+                      {!spec.supportsAttachments ? (
+                        <IncompatibleSlotXIcon className="w-3.5 h-3.5" />
+                      ) : hud.ammoHolder === 'drum' ? (
+                        <DrumSlotBadgeIcon className="w-4 h-4" />
+                      ) : hud.ammoHolder === 'quiver' ? (
+                        <DartSlotBadgeIcon className="w-4 h-4" />
+                      ) : null}
+                    </span>
+                    {/* Bottom Square: Accessory 2 — Bocal Tier (Blue Nv.1, Yellow Nv.2, Purple Nv.3, X = Incompatible, Dim = Empty) */}
+                    <span
+                      title={
+                        !spec.supportsMouthpiece
+                          ? 'Incompatível com bocal'
+                          : bocalSpec.name
+                      }
+                      className={`flex items-center justify-center w-5 h-5 rounded-[3px] border ${
+                        !spec.supportsMouthpiece
+                          ? 'bg-black/45 border-white/20 text-white/45'
+                          : hud.mouthpieceLevel === 3
+                            ? 'bg-purple-500 border-purple-300 shadow-[0_0_8px_rgba(168,85,247,0.6)]'
+                            : hud.mouthpieceLevel === 2
+                              ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
+                              : hud.mouthpieceLevel === 1
+                                ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
+                                : 'bg-white/12 border-white/25'
+                      }`}
+                    >
+                      {!spec.supportsMouthpiece ? (
+                        <IncompatibleSlotXIcon className="w-3.5 h-3.5" />
+                      ) : hud.mouthpieceLevel > 0 ? (
+                        <MouthpieceSlotBadgeIcon className="w-4 h-4" />
+                      ) : null}
+                    </span>
                   </div>
                 )}
               </div>

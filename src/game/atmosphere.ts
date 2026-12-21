@@ -221,6 +221,9 @@ function createSkyDetailMaskTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -338,8 +341,8 @@ const SKY_FRAG_SHADER = /* glsl */ `
     float sunDisc = smoothstep(0.9990, 0.99965, sunDot) * 2.4 * uSunDiscAlpha;
     col += uSunGlowColor * (wideGlow + tightGlow) + vec3(1.0, 0.98, 0.92) * sunDisc;
 
-    // Sample static cloud mask (R = drifting clouds)
-    float cloudMask = texture2D(uMaskTex, vec2(fract(vUv.x + uCloudOffset), vUv.y)).r;
+    // Sample static cloud mask (R = drifting clouds); RepeatWrapping handles wrapS seamlessly without fract() mipmap seam
+    float cloudMask = texture2D(uMaskTex, vec2(vUv.x + uCloudOffset, vUv.y)).r;
 
     // Softly tinted clouds (fading smoothly near horizon)
     float cloudAmt = clamp(cloudMask * uCloudOpacity * smoothstep(0.02, 0.16, h), 0.0, 0.92);
