@@ -210,53 +210,68 @@ type TacticalCardTheme = 'amber' | 'emerald' | 'cyan' | 'red';
 const TACTICAL_CARD_STYLES: Record<
   TacticalCardTheme,
   {
-    outer: string;
+    body: string;
     ring: string;
-    slantedBg: string;
+    trapFill: string;
+    strokeHex: string;
+    trapGlow: string;
+    iconColor: string;
     title: string;
     badge: string;
     desc: string;
   }
 > = {
   amber: {
-    outer:
-      'bg-[rgba(34,26,14,0.92)] hover:bg-[rgba(48,36,18,0.97)] border-amber-400/90 hover:border-amber-300 shadow-[0_0_22px_rgba(251,191,36,0.22)]',
+    body:
+      'bg-[rgba(18,15,10,0.93)] group-hover:bg-[rgba(28,22,12,0.97)] border-amber-400/95 group-hover:border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.22)]',
     ring: 'ring-2 ring-amber-300/80',
-    slantedBg: 'bg-amber-500/25 border-r-2 border-amber-300/60 text-amber-200',
+    trapFill: 'rgba(66, 46, 14, 0.94)',
+    strokeHex: '#fbbf24',
+    trapGlow: 'drop-shadow-[0_0_8px_rgba(251,191,36,0.38)]',
+    iconColor: 'text-amber-200',
     title: 'text-amber-300 group-hover:text-amber-200',
-    badge: 'bg-amber-400/20 border-amber-300/50 text-amber-200',
-    desc: 'text-amber-50/85',
+    badge: 'bg-amber-400/15 border-amber-300/65 text-amber-200',
+    desc: 'text-amber-50/88',
   },
   emerald: {
-    outer:
-      'bg-[rgba(14,28,22,0.92)] hover:bg-[rgba(20,42,33,0.97)] border-emerald-400/85 hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.20)]',
+    body:
+      'bg-[rgba(9,18,15,0.93)] group-hover:bg-[rgba(14,28,22,0.97)] border-emerald-400/95 group-hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.22)]',
     ring: 'ring-2 ring-emerald-300/80',
-    slantedBg: 'bg-emerald-500/25 border-r-2 border-emerald-300/60 text-emerald-200',
+    trapFill: 'rgba(13, 56, 42, 0.94)',
+    strokeHex: '#34d399',
+    trapGlow: 'drop-shadow-[0_0_8px_rgba(52,211,153,0.38)]',
+    iconColor: 'text-emerald-200',
     title: 'text-emerald-300 group-hover:text-emerald-200',
-    badge: 'bg-emerald-400/20 border-emerald-300/50 text-emerald-200',
-    desc: 'text-emerald-50/85',
+    badge: 'bg-emerald-400/15 border-emerald-300/65 text-emerald-200',
+    desc: 'text-emerald-50/88',
   },
   cyan: {
-    outer:
-      'bg-[rgba(12,24,34,0.92)] hover:bg-[rgba(18,36,50,0.97)] border-cyan-400/90 hover:border-cyan-300 shadow-[0_0_22px_rgba(34,211,238,0.22)]',
+    body:
+      'bg-[rgba(8,16,24,0.93)] group-hover:bg-[rgba(12,26,38,0.97)] border-cyan-400/95 group-hover:border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]',
     ring: 'ring-2 ring-cyan-300/80',
-    slantedBg: 'bg-cyan-500/25 border-r-2 border-cyan-300/60 text-cyan-200',
+    trapFill: 'rgba(11, 56, 72, 0.94)',
+    strokeHex: '#22d3ee',
+    trapGlow: 'drop-shadow-[0_0_8px_rgba(34,211,238,0.42)]',
+    iconColor: 'text-cyan-200',
     title: 'text-cyan-300 group-hover:text-cyan-200',
-    badge: 'bg-cyan-400/20 border-cyan-300/50 text-cyan-200',
-    desc: 'text-cyan-50/85',
+    badge: 'bg-cyan-400/15 border-cyan-300/65 text-cyan-200',
+    desc: 'text-cyan-50/88',
   },
   red: {
-    outer:
-      'bg-[rgba(36,13,16,0.92)] hover:bg-[rgba(52,18,22,0.97)] border-red-400/90 hover:border-red-300 shadow-[0_0_22px_rgba(239,68,68,0.25)]',
+    body:
+      'bg-[rgba(20,9,12,0.93)] group-hover:bg-[rgba(32,13,17,0.97)] border-red-400/95 group-hover:border-red-300 shadow-[0_0_20px_rgba(239,68,68,0.25)]',
     ring: 'ring-2 ring-red-300/80',
-    slantedBg: 'bg-red-500/25 border-r-2 border-red-300/60 text-red-200',
+    trapFill: 'rgba(68, 16, 22, 0.94)',
+    strokeHex: '#f87171',
+    trapGlow: 'drop-shadow-[0_0_8px_rgba(248,113,113,0.4)]',
+    iconColor: 'text-red-200',
     title: 'text-red-300 group-hover:text-red-200',
-    badge: 'bg-red-500/25 border-red-300/50 text-red-200',
-    desc: 'text-red-50/85',
+    badge: 'bg-red-500/20 border-red-300/65 text-red-200',
+    desc: 'text-red-50/88',
   },
 };
 
-/** Slanted-badge tactical card matching the sketched layout: diagonal left icon pane, title, short desc & corner masking tape */
+/** Overhanging slanted-trapezoid tactical card with crisp SVG border, recessed dark body & corner masking tape */
 const TacticalModeCard: React.FC<{
   theme: TacticalCardTheme;
   title: string;
@@ -274,23 +289,41 @@ const TacticalModeCard: React.FC<{
       type="button"
       onMouseEnter={onMouseEnter}
       onClick={onClick}
-      className={`group relative w-full text-left border-2 rounded-sm transition-all cursor-pointer overflow-visible flex items-stretch ${s.outer} ${
-        focused ? s.ring : ''
-      } ${compact ? 'min-h-[96px]' : 'min-h-[112px]'}`}
+      className={`group relative w-full text-left flex items-stretch cursor-pointer overflow-visible transition-transform duration-150 hover:-translate-y-0.5 ${
+        compact ? 'min-h-[108px]' : 'min-h-[124px]'
+      }`}
     >
-      <TapeStrip className="-top-[4px] -right-[14px] rotate-45 z-20" />
-      {/* Left slanted icon block */}
+      {/* Left overhanging slanted trapezoid with crisp glowing 4-sided vector border */}
       <div
-        className={`relative shrink-0 flex items-center justify-center ${
-          compact ? 'w-20 pr-3' : 'w-24 sm:w-28 pr-4'
-        } ${s.slantedBg}`}
-        style={{ clipPath: 'polygon(0 0, 100% 0, 74% 100%, 0 100%)' }}
+        className={`relative z-10 shrink-0 flex items-center justify-center ${
+          compact ? 'w-24 pr-4' : 'w-28 sm:w-32 pr-5'
+        } ${s.iconColor}`}
       >
-        <div className="group-hover:scale-110 transition-transform">{icon}</div>
+        <svg
+          viewBox="0 0 120 120"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className={`absolute inset-0 w-full h-full pointer-events-none ${s.trapGlow}`}
+        >
+          <polygon
+            points="2,2 117,2 89,118 2,118"
+            fill={s.trapFill}
+            stroke={s.strokeHex}
+            strokeWidth="2.4"
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <div className="relative z-10 group-hover:scale-110 transition-transform">{icon}</div>
       </div>
 
-      {/* Right title & short description */}
-      <div className={`flex-1 flex flex-col justify-center ${compact ? 'py-3 pl-2 pr-4' : 'py-3.5 pl-2 pr-5'}`}>
+      {/* Right recessed dark body tucked seamlessly behind the trapezoid's diagonal edge */}
+      <div
+        className={`relative flex-1 my-2 -ml-7 pl-10 pr-5 py-3 border-2 border-l-0 rounded-r-[2px] flex flex-col justify-center transition-colors ${s.body} ${
+          focused ? s.ring : ''
+        }`}
+      >
+        <TapeStrip className="-top-[5px] -right-[14px] rotate-45 z-20" />
         <div className="flex items-center justify-between gap-2">
           <span
             className={`font-display font-extrabold tracking-[0.08em] leading-tight ${
@@ -301,13 +334,13 @@ const TacticalModeCard: React.FC<{
           </span>
           {badge && (
             <span
-              className={`font-mono-num text-[9px] font-bold px-1.5 py-0.5 border shrink-0 mr-2 ${s.badge}`}
+              className={`font-mono-num text-[10px] font-bold px-2 py-0.5 border shrink-0 mr-2 ${s.badge}`}
             >
               {badge}
             </span>
           )}
         </div>
-        <p className={`mt-1.5 leading-snug ${compact ? 'text-[10.5px]' : 'text-[11px]'} ${s.desc}`}>
+        <p className={`mt-1.5 leading-snug ${compact ? 'text-[10.5px]' : 'text-[11.5px]'} ${s.desc}`}>
           {description}
         </p>
       </div>
