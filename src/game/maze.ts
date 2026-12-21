@@ -476,22 +476,24 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'scissors-5', col: 14, row: 2, kind: 'scissors', scissorsLevel: 2, label: 'TESOURA PRETA (NV.2)' },
 ];
 
-/** Single-use loot chests for Modo Tempo — placed neatly against corridor walls */
+/** Single-use loot chests for Modo Tempo — placed flush against corridor walls + 1 center courtyard chest */
 export const CHEST_SPAWNS_TIME: ChestSpawnDef[] = [
-  { id: 'chest-t1', col: 4, row: 1, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
-  { id: 'chest-t2', col: 6, row: 5, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
-  { id: 'chest-t3', col: 10, row: 7, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
-  { id: 'chest-t4', col: 3, row: 11, ox: 0.0, oz: 1.15, y: 0, rotY: Math.PI },
-  { id: 'chest-t5', col: 15, row: 7, ox: 1.15, oz: 0.0, y: 0, rotY: -Math.PI / 2 },
-  { id: 'chest-t6', col: 11, row: 15, ox: 0.0, oz: 1.15, y: 0, rotY: Math.PI },
+  { id: 'chest-t1', col: 4, row: 1, ox: 0.0, oz: -1.48, y: 0, rotY: 0 },
+  { id: 'chest-t2', col: 6, row: 5, ox: 0.0, oz: -1.48, y: 0, rotY: 0 },
+  { id: 'chest-t3', col: 10, row: 7, ox: 0.0, oz: -1.48, y: 0, rotY: 0 },
+  { id: 'chest-t4', col: 3, row: 11, ox: 0.0, oz: 1.48, y: 0, rotY: Math.PI },
+  { id: 'chest-t5', col: 15, row: 7, ox: 1.48, oz: 0.0, y: 0, rotY: -Math.PI / 2 },
+  { id: 'chest-t6', col: 11, row: 15, ox: 0.0, oz: 1.48, y: 0, rotY: Math.PI },
+  { id: 'chest-t7', col: 8, row: 8, ox: 0.0, oz: 0.0, y: 0, rotY: 0 },
 ];
 
-/** Respawning cardboard loot boxes for Modo Livre & Invasão Robótica — ALL placed on the floor inside apartments (none on half-walls!) */
+/** Respawning cardboard loot boxes for Modo Livre & Invasão Robótica — flush against walls + 1 center courtyard chest */
 export const CHEST_SPAWNS_FREE: ChestSpawnDef[] = [
-  { id: 'chest-f1', col: 4, row: 1, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
-  { id: 'chest-f2', col: 12, row: 1, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
-  { id: 'chest-f3', col: 1, row: 8, ox: -1.15, oz: 0.0, y: 0, rotY: Math.PI / 2 },
-  { id: 'chest-f4', col: 14, row: 15, ox: 0.0, oz: 1.15, y: 0, rotY: Math.PI },
+  { id: 'chest-f1', col: 4, row: 1, ox: 0.0, oz: -1.48, y: 0, rotY: 0 },
+  { id: 'chest-f2', col: 12, row: 1, ox: 0.0, oz: -1.48, y: 0, rotY: 0 },
+  { id: 'chest-f3', col: 1, row: 8, ox: -1.48, oz: 0.0, y: 0, rotY: Math.PI / 2 },
+  { id: 'chest-f4', col: 14, row: 15, ox: 0.0, oz: 1.48, y: 0, rotY: Math.PI },
+  { id: 'chest-f5', col: 8, row: 8, ox: 0.0, oz: 0.0, y: 0, rotY: 0 },
 ];
 
 export interface CrateWorkbenchDef {

@@ -144,6 +144,16 @@ export const WeaponSilhouette: React.FC<WeaponSilhouetteProps> = ({
           <circle cx="94.8" cy="37.5" r="1.7" fill="currentColor" />
         </g>
       )}
+      {ammoHolder === 'belt' && (
+        <g opacity="0.92">
+          {/* Flexible hanging 10-dart ammo belt silhouette */}
+          <rect x="86" y="28.5" width="28" height="3.2" rx="0.8" fill="currentColor" />
+          <rect x="87" y="33" width="26" height="3.2" rx="0.8" fill="currentColor" />
+          <rect x="88" y="37.5" width="24" height="3.2" rx="0.8" fill="currentColor" />
+          <rect x="89.5" y="42" width="21" height="3.2" rx="0.8" fill="currentColor" />
+          <rect x="91" y="46.5" width="18" height="3.2" rx="0.8" fill="currentColor" />
+        </g>
+      )}
     </svg>
   );
 };
@@ -357,6 +367,24 @@ export const DrumSlotBadgeIcon: React.FC<{ className?: string }> = ({ className 
     <circle cx="12" cy="16.8" r="1.45" fill="#09090b" />
     <circle cx="7.9" cy="14.4" r="1.45" fill="#09090b" />
     <circle cx="7.9" cy="9.6" r="1.45" fill="#09090b" />
+  </svg>
+);
+
+/** Compact vectorized 10-dart flexible belt icon for the HUD Ammo Holder (Cinturão +10) rarity square */
+export const BeltSlotBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="2.8" y="6.5" width="3.2" height="11" rx="1" fill="#09090b" fillOpacity="0.32" stroke="#09090b" strokeWidth="1.4" />
+    <rect x="7.4" y="5.8" width="3.2" height="12.4" rx="1" fill="#09090b" fillOpacity="0.32" stroke="#09090b" strokeWidth="1.4" />
+    <rect x="12.0" y="5.8" width="3.2" height="12.4" rx="1" fill="#09090b" fillOpacity="0.32" stroke="#09090b" strokeWidth="1.4" />
+    <rect x="16.6" y="6.5" width="3.2" height="11" rx="1" fill="#09090b" fillOpacity="0.32" stroke="#09090b" strokeWidth="1.4" />
+    <line x1="2.2" y1="9.4" x2="21.2" y2="9.4" stroke="#09090b" strokeWidth="1.8" strokeLinecap="round" />
+    <line x1="2.2" y1="14.6" x2="21.2" y2="14.6" stroke="#09090b" strokeWidth="1.8" strokeLinecap="round" />
   </svg>
 );
 

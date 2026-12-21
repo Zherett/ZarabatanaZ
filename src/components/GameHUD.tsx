@@ -29,6 +29,7 @@ import {
 import { FullArenaMapOverlay, RadarMinimap } from './RadarMinimap';
 import { GamepadActionIcon, GamepadButtonIcon } from './GamepadIcons';
 import {
+  BeltSlotBadgeIcon,
   DartSlotBadgeIcon,
   DrumSlotBadgeIcon,
   IncompatibleSlotXIcon,
@@ -990,29 +991,35 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
                 {!isMelee && (
                   <div className="flex flex-col items-end gap-1.5 pt-0.5">
-                    {/* Top Square: Accessory 1 — Ammo Holder (Yellow = Tambor +6, Sky = Porta +3, X = Incompatible, Dim = Empty) */}
+                    {/* Top Square: Accessory 1 — Ammo Holder (Purple = Cinturão +10, Yellow = Tambor +6, Sky = Porta +3, X = Incompatible, Dim = Empty) */}
                     <span
                       title={
                         !spec.supportsAttachments
                           ? 'Incompatível com suporte de munição'
-                          : hud.ammoHolder === 'drum'
-                            ? 'Tambor (+6)'
-                            : hud.ammoHolder === 'quiver'
-                              ? 'Porta-Dardos (+3)'
-                              : 'Sem suporte de munição'
+                          : hud.ammoHolder === 'belt'
+                            ? 'Cinturão (+10)'
+                            : hud.ammoHolder === 'drum'
+                              ? 'Tambor (+6)'
+                              : hud.ammoHolder === 'quiver'
+                                ? 'Porta-Dardos (+3)'
+                                : 'Sem suporte de munição'
                       }
                       className={`flex items-center justify-center w-5 h-5 rounded-[3px] border ${
                         !spec.supportsAttachments
                           ? 'bg-black/45 border-white/20 text-white/45'
-                          : hud.ammoHolder === 'drum'
-                            ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
-                            : hud.ammoHolder === 'quiver'
-                              ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
-                              : 'bg-white/12 border-white/25'
+                          : hud.ammoHolder === 'belt'
+                            ? 'bg-purple-400 border-purple-200 shadow-[0_0_8px_rgba(192,132,252,0.58)]'
+                            : hud.ammoHolder === 'drum'
+                              ? 'bg-yellow-400 border-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.55)]'
+                              : hud.ammoHolder === 'quiver'
+                                ? 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
+                                : 'bg-white/12 border-white/25'
                       }`}
                     >
                       {!spec.supportsAttachments ? (
                         <IncompatibleSlotXIcon className="w-3.5 h-3.5" />
+                      ) : hud.ammoHolder === 'belt' ? (
+                        <BeltSlotBadgeIcon className="w-4 h-4" />
                       ) : hud.ammoHolder === 'drum' ? (
                         <DrumSlotBadgeIcon className="w-4 h-4" />
                       ) : hud.ammoHolder === 'quiver' ? (
@@ -1190,7 +1197,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       ? 'Puxando do Porta-Dardos...'
                       : hud.reloadSource === 'drum'
                         ? 'Puxando do Tambor...'
-                        : 'Pegando dardo da Bolsa...'}
+                        : hud.reloadSource === 'belt'
+                          ? 'Puxando do Cinturão...'
+                          : 'Pegando dardo da Bolsa...'}
                   </span>
                   <span className="font-mono-num">{Math.round(hud.reloadProgress * 100)}%</span>
                 </div>
@@ -1201,7 +1210,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                         ? 'bg-emerald-300'
                         : hud.reloadSource === 'drum'
                           ? 'bg-amber-300'
-                          : 'bg-white/85'
+                          : hud.reloadSource === 'belt'
+                            ? 'bg-purple-300'
+                            : 'bg-white/85'
                     }`}
                     style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
                   />

@@ -20,9 +20,12 @@ interface WorkshopDisplayItem {
   id: WorkshopItemId;
   badge: string;
   shortLabel: string;
+  variantLabel?: string;
   title: string;
   subtitle: string;
   description: string;
+  /** Optional grouped sub-variants navigated with < > arrows above the Description panel */
+  variants?: WorkshopDisplayItem[];
   /** Weapons only */
   weaponStats?: {
     reachPct: number;
@@ -53,9 +56,9 @@ function buildWeaponItems(): WorkshopDisplayItem[] {
     );
     const capacityLabel =
       s.capacity === 1
-        ? '1 DARDO (+3/+6 COM ACESSÓRIO)'
+        ? '1 DARDO (+3/+6/+10 COM ACESSÓRIO)'
         : s.supportsAttachments
-          ? `${s.capacity} DARDOS (+3/+6 COM ACESSÓRIO)`
+          ? `${s.capacity} DARDOS (+3/+6/+10 COM ACESSÓRIO)`
           : `${s.capacity} DARDOS (SEM ACESSÓRIOS)`;
 
     return {
@@ -98,12 +101,34 @@ function buildWeaponItems(): WorkshopDisplayItem[] {
 const ENEMY_ITEMS: WorkshopDisplayItem[] = [
   {
     id: 'enemy_single',
-    badge: 'INIMIGO · 1 CANO',
-    shortLabel: 'ROBÔ 1 CANO',
+    badge: 'INIMIGO · TANQUE',
+    shortLabel: 'ROBÔ TANQUE',
     title: 'ROBÔ DE PAPELÃO (1 CANO)',
     subtitle: 'INVASÃO ROBÓTICA · PATRULHEIRO',
     description: 'Tanque de papelão patrulheiro equipado com zarabatana simples de 1 disparo.',
     enemyHp: 2,
+    variants: [
+      {
+        id: 'enemy_single',
+        badge: 'INIMIGO · 1 CANO',
+        shortLabel: 'ROBÔ 1 CANO',
+        variantLabel: 'TANQUE 1 CANO',
+        title: 'ROBÔ DE PAPELÃO (1 CANO)',
+        subtitle: 'INVASÃO ROBÓTICA · PATRULHEIRO',
+        description: 'Tanque de papelão patrulheiro equipado com zarabatana simples de 1 disparo.',
+        enemyHp: 2,
+      },
+      {
+        id: 'enemy_five',
+        badge: 'INIMIGO · 5 CANOS',
+        shortLabel: 'ROBÔ 5 CANOS',
+        variantLabel: 'TANQUE 5 CANOS',
+        title: 'ROBÔ PESADO (5 CANOS)',
+        subtitle: 'INVASÃO ROBÓTICA · ARTILHARIA',
+        description: 'Chassi reforçado armado com feixe de 5 canos para fogo contínuo.',
+        enemyHp: 3,
+      },
+    ],
   },
   {
     id: 'enemy_spider',
@@ -111,26 +136,27 @@ const ENEMY_ITEMS: WorkshopDisplayItem[] = [
     shortLabel: 'ROBÔ ARANHA',
     title: 'ROBÔ ARANHA (2 CANOS)',
     subtitle: 'INVASÃO ROBÓTICA · ESCALADOR',
-    description: 'Ágil e veloz, escala muretas do pátio e dispara rajadas rápidas de 2 dardos.',
+    description: 'Ágil e veloz, escala muretas e janelas do pátio e dispara rajadas rápidas de 2 dardos.',
     enemyHp: 2,
-  },
-  {
-    id: 'enemy_five',
-    badge: 'INIMIGO · 5 CANOS',
-    shortLabel: 'ROBÔ 5 CANOS',
-    title: 'ROBÔ PESADO (5 CANOS)',
-    subtitle: 'INVASÃO ROBÓTICA · ARTILHARIA',
-    description: 'Chassi reforçado armado com feixe de 5 canos para fogo contínuo.',
-    enemyHp: 3,
   },
   {
     id: 'enemy_boss',
     badge: 'CHEFE FINAL',
     shortLabel: 'ROBÔ CHEFE',
-    title: 'ROBÔ CHEFE',
-    subtitle: 'INVASÃO ROBÓTICA · CHEFE FINAL',
+    title: 'ROBÔ TANQUE CHEFE',
+    subtitle: 'INVASÃO ROBÓTICA · FÁCIL / NORMAL',
     description: 'Papelão kraft escuro blindado, alta velocidade e rajada pesada de 5 canos.',
     enemyHp: 10,
+  },
+  {
+    id: 'enemy_spider_boss',
+    badge: 'CHEFE · ARANHA',
+    shortLabel: 'ARANHA CHEFE',
+    title: 'ARANHA CHEFE DE PAPELÃO ESCURO',
+    subtitle: 'INVASÃO ROBÓTICA · AVANÇADO / DIFÍCIL',
+    description:
+      'Versão gigante e escura da Aranha Robótica. Escala muretas e janelas, possui 15 HP no Avançado e 20 HP no Difícil.',
+    enemyHp: 15,
   },
 ];
 
@@ -139,21 +165,106 @@ const TARGET_ITEMS: WorkshopDisplayItem[] = [
     id: 'target_standard',
     badge: 'ALVO CLÁSSICO',
     shortLabel: 'ALVO PADRÃO',
-    title: 'ALVO PADRÃO (CIRCULAR)',
+    title: 'ALVO PADRÃO (GRANDE)',
     subtitle: 'MODO TEMPO & MODO LIVRE',
     description:
       'Alvo circular com anéis concêntricos e centro bullseye. Disponível nos tamanhos Grande, Médio e Pequeno.',
     highlightTag: '1 ACERTO · BÔNUS BULLSEYE',
+    variants: [
+      {
+        id: 'target_standard',
+        badge: 'ALVO · GRANDE',
+        shortLabel: 'ALVO GRANDE',
+        variantLabel: 'GRANDE',
+        title: 'ALVO PADRÃO (GRANDE)',
+        subtitle: 'MODO TEMPO & MODO LIVRE',
+        description: 'Versão grande do alvo circular com anéis concêntricos e centro bullseye.',
+        highlightTag: '1 ACERTO · TAMANHO GRANDE',
+      },
+      {
+        id: 'target_standard_medium',
+        badge: 'ALVO · MÉDIO',
+        shortLabel: 'ALVO MÉDIO',
+        variantLabel: 'MÉDIO',
+        title: 'ALVO PADRÃO (MÉDIO)',
+        subtitle: 'MODO TEMPO & MODO LIVRE',
+        description: 'Versão intermediária do alvo circular, exigindo mais precisão em corredores.',
+        highlightTag: '1 ACERTO · TAMANHO MÉDIO',
+      },
+      {
+        id: 'target_standard_small',
+        badge: 'ALVO · PEQUENO',
+        shortLabel: 'ALVO PEQUENO',
+        variantLabel: 'PEQUENO',
+        title: 'ALVO PADRÃO (PEQUENO)',
+        subtitle: 'MODO TEMPO & MODO LIVRE',
+        description: 'Versão compacta do alvo circular para tiros de alta precisão à distância.',
+        highlightTag: '1 ACERTO · TAMANHO PEQUENO',
+      },
+    ],
   },
   {
     id: 'target_balloon',
     badge: 'ALVO MÓVEL',
     shortLabel: 'BALÃO',
     title: 'BALÃO COM CARETA',
-    subtitle: 'MODO LIVRE & MULTIPLAYER',
+    subtitle: 'MODO LIVRE & INVASÃO ROBÓTICA',
     description:
-      'Balão flutuante que percorre o pátio; ao estourar, derruba dardos ou tiras de papel.',
+      'Balão flutuante que percorre o pátio; ao estourar, derruba dardos, tiras de papel ou acessórios.',
     highlightTag: '1 ACERTO · DROPA SUPRIMENTOS',
+    variants: [
+      {
+        id: 'target_balloon',
+        badge: 'BALÃO · COMUM',
+        shortLabel: 'BALÃO VERMELHO',
+        variantLabel: 'VERMELHO (LÍNGUA)',
+        title: 'BALÃO VERMELHO (LÍNGUA DE FORA)',
+        subtitle: 'MODO LIVRE & INVASÃO ROBÓTICA',
+        description: 'Balão vermelho com olhos vesgos e língua de fora. Dropa suprimentos ao estourar.',
+        highlightTag: '1 ACERTO · DROPA SUPRIMENTOS',
+      },
+      {
+        id: 'target_balloon_1',
+        badge: 'BALÃO · COMUM',
+        shortLabel: 'BALÃO AMARELO',
+        variantLabel: 'AMARELO (DENTUÇO)',
+        title: 'BALÃO AMARELO (DENTUÇO)',
+        subtitle: 'MODO LIVRE & INVASÃO ROBÓTICA',
+        description: 'Balão amarelo com sobrancelhas levantadas e sorriso dentuço. Dropa suprimentos ao estourar.',
+        highlightTag: '1 ACERTO · DROPA SUPRIMENTOS',
+      },
+      {
+        id: 'target_balloon_2',
+        badge: 'BALÃO · COMUM',
+        shortLabel: 'BALÃO ROXO',
+        variantLabel: 'ROXO (ZONZO)',
+        title: 'BALÃO ROXO (OLHO X-O)',
+        subtitle: 'MODO LIVRE & INVASÃO ROBÓTICA',
+        description: 'Balão roxo com careta maluca X-O e boca ondulada. Dropa suprimentos ao estourar.',
+        highlightTag: '1 ACERTO · DROPA SUPRIMENTOS',
+      },
+      {
+        id: 'target_balloon_3',
+        badge: 'BALÃO · COMUM',
+        shortLabel: 'BALÃO AZUL',
+        variantLabel: 'AZUL (PISCADA)',
+        title: 'BALÃO AZUL (PISCADA MAROTA)',
+        subtitle: 'MODO LIVRE & INVASÃO ROBÓTICA',
+        description: 'Balão azul com piscada marota e sorriso torto. Dropa suprimentos ao estourar.',
+        highlightTag: '1 ACERTO · DROPA SUPRIMENTOS',
+      },
+      {
+        id: 'target_balloon_vant',
+        badge: 'BALÃO · ESPECIAL',
+        shortLabel: 'BALÃO VANT',
+        variantLabel: 'VERDE VANT (RADAR)',
+        title: 'BALÃO VANT (RADAR 10s)',
+        subtitle: 'INVASÃO ROBÓTICA · ESPECIAL',
+        description:
+          'Balão verde neon raro. Ao estourar, revela todos os robôs e chefes no radar por 10 segundos e derruba loot especial.',
+        highlightTag: '1 ACERTO · REVELA RADAR 10s',
+      },
+    ],
   },
   {
     id: 'target_can',
@@ -190,30 +301,44 @@ const TARGET_ITEMS: WorkshopDisplayItem[] = [
 const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
   {
     id: 'item_bag_1',
-    badge: 'BOLSA · NV. 1',
-    shortLabel: 'BOLSA NV.1',
+    badge: 'MOCHILAS',
+    shortLabel: 'MOCHILAS',
     title: BAG_SPECS[1].name,
-    subtitle: 'SACOLA DE SUPERMERCADO · INVENTÁRIO NV. 1',
+    subtitle: 'CAPACIDADE DE INVENTÁRIO',
     description: BAG_SPECS[1].description,
     highlightTag: '15 DARDOS · 10 FOLHAS · 20 TIRAS',
-  },
-  {
-    id: 'item_bag_2',
-    badge: 'BOLSA · NV. 2',
-    shortLabel: 'BOLSA NV.2',
-    title: BAG_SPECS[2].name,
-    subtitle: 'MOCHILA TRANSVERSAL · INVENTÁRIO NV. 2',
-    description: BAG_SPECS[2].description,
-    highlightTag: '18 DARDOS · 12 FOLHAS · 24 TIRAS',
-  },
-  {
-    id: 'item_bag_3',
-    badge: 'BOLSA · NV. 3',
-    shortLabel: 'BOLSA NV.3',
-    title: BAG_SPECS[3].name,
-    subtitle: 'MOCHILA ESCOLAR · INVENTÁRIO NV. 3',
-    description: BAG_SPECS[3].description,
-    highlightTag: '21 DARDOS · 14 FOLHAS · 28 TIRAS',
+    variants: [
+      {
+        id: 'item_bag_1',
+        badge: 'BOLSA · NV. 1',
+        shortLabel: 'BOLSA NV.1',
+        variantLabel: 'NV. 1 · SACOLA',
+        title: BAG_SPECS[1].name,
+        subtitle: 'SACOLA DE SUPERMERCADO · INVENTÁRIO NV. 1',
+        description: BAG_SPECS[1].description,
+        highlightTag: '15 DARDOS · 10 FOLHAS · 20 TIRAS',
+      },
+      {
+        id: 'item_bag_2',
+        badge: 'BOLSA · NV. 2',
+        shortLabel: 'BOLSA NV.2',
+        variantLabel: 'NV. 2 · TRANSVERSAL',
+        title: BAG_SPECS[2].name,
+        subtitle: 'MOCHILA TRANSVERSAL · INVENTÁRIO NV. 2',
+        description: BAG_SPECS[2].description,
+        highlightTag: '18 DARDOS · 12 FOLHAS · 24 TIRAS',
+      },
+      {
+        id: 'item_bag_3',
+        badge: 'BOLSA · NV. 3',
+        shortLabel: 'BOLSA NV.3',
+        variantLabel: 'NV. 3 · ESCOLAR',
+        title: BAG_SPECS[3].name,
+        subtitle: 'MOCHILA ESCOLAR · INVENTÁRIO NV. 3',
+        description: BAG_SPECS[3].description,
+        highlightTag: '21 DARDOS · 14 FOLHAS · 28 TIRAS',
+      },
+    ],
   },
   {
     id: 'item_dart',
@@ -232,53 +357,90 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
     title: 'CAIXA DE BALAS (+10 DARDOS)',
     subtitle: 'DROP DE ROBÔS E BAÚS',
     description:
-      'Caixa de papelão aberta cheia de dardos de papel enrolados, encontrada em robôs derrotados ou baús na Invasão Robótica.',
+      'Caixa de papelão preta aberta cheia de dardos de papel enrolados, encontrada em robôs derrotados ou baús na Invasão Robótica.',
     highlightTag: '+10 DARDOS NA RESERVA',
   },
   {
     id: 'item_quiver',
-    badge: 'ACESSÓRIO',
-    shortLabel: 'PORTA +3',
+    badge: 'PORTA-BALAS',
+    shortLabel: 'PORTA-BALAS',
     title: AMMO_HOLDER_SPECS.quiver.name,
-    subtitle: 'SUPORTE LATERAL PARA ZARABATANAS',
+    subtitle: 'ACESSÓRIOS DE MUNIÇÃO PARA ZARABATANAS',
     description: AMMO_HOLDER_SPECS.quiver.description,
     highlightTag: '+3 DARDOS · RECARGA +20%',
-  },
-  {
-    id: 'item_drum',
-    badge: 'ACESSÓRIO',
-    shortLabel: 'TAMBOR +6',
-    title: AMMO_HOLDER_SPECS.drum.name,
-    subtitle: 'SUPORTE CIRCULAR DE 6 CANOS',
-    description: AMMO_HOLDER_SPECS.drum.description,
-    highlightTag: '+6 DARDOS · MIRA -25%',
+    variants: [
+      {
+        id: 'item_quiver',
+        badge: 'ACESSÓRIO · +3',
+        shortLabel: 'PORTA +3',
+        variantLabel: 'PORTA-DARDOS (+3)',
+        title: AMMO_HOLDER_SPECS.quiver.name,
+        subtitle: 'SUPORTE LATERAL PARA ZARABATANAS',
+        description: AMMO_HOLDER_SPECS.quiver.description,
+        highlightTag: '+3 DARDOS · RECARGA +20%',
+      },
+      {
+        id: 'item_drum',
+        badge: 'ACESSÓRIO · +6',
+        shortLabel: 'TAMBOR +6',
+        variantLabel: 'TAMBOR (+6)',
+        title: AMMO_HOLDER_SPECS.drum.name,
+        subtitle: 'SUPORTE CIRCULAR DE 6 CANOS',
+        description: AMMO_HOLDER_SPECS.drum.description,
+        highlightTag: '+6 DARDOS · RECARGA +5% · MIRA -25%',
+      },
+      {
+        id: 'item_belt',
+        badge: 'ACESSÓRIO · +10',
+        shortLabel: 'CINTURÃO +10',
+        variantLabel: 'CINTURÃO (+10)',
+        title: AMMO_HOLDER_SPECS.belt.name,
+        subtitle: 'CINTURÃO FLEXÍVEL DE 10 CANOS ARTICULADOS',
+        description: AMMO_HOLDER_SPECS.belt.description,
+        highlightTag: '+10 DARDOS · REC +3% · MIRA -30% · MOV -8%',
+      },
+    ],
   },
   {
     id: 'item_bocal_1',
-    badge: 'BOCAL · NV. 1',
-    shortLabel: 'BOCAL NV.1',
+    badge: 'BOCAIS',
+    shortLabel: 'BOCAIS',
     title: MOUTHPIECE_SPECS[1].name,
-    subtitle: 'ACABAMENTO EM PVC MARROM',
+    subtitle: 'ACESSÓRIO DE VEDAÇÃO E POTÊNCIA',
     description: MOUTHPIECE_SPECS[1].description,
     highlightTag: '+10% SOPRO · -17% QUEDA',
-  },
-  {
-    id: 'item_bocal_2',
-    badge: 'BOCAL · NV. 2',
-    shortLabel: 'BOCAL NV.2',
-    title: MOUTHPIECE_SPECS[2].name,
-    subtitle: 'PVC MARROM COM BORDA DE FITA PRETA',
-    description: MOUTHPIECE_SPECS[2].description,
-    highlightTag: '+20% SOPRO · -32% QUEDA',
-  },
-  {
-    id: 'item_bocal_3',
-    badge: 'BOCAL · NV. 3',
-    shortLabel: 'BOCAL NV.3',
-    title: MOUTHPIECE_SPECS[3].name,
-    subtitle: '100% REVESTIDO EM FITA ISOLANTE PRETA',
-    description: MOUTHPIECE_SPECS[3].description,
-    highlightTag: '+30% SOPRO · -44% QUEDA',
+    variants: [
+      {
+        id: 'item_bocal_1',
+        badge: 'BOCAL · NV. 1',
+        shortLabel: 'BOCAL NV.1',
+        variantLabel: 'BOCAL NV. 1',
+        title: MOUTHPIECE_SPECS[1].name,
+        subtitle: 'ACABAMENTO EM PVC MARROM',
+        description: MOUTHPIECE_SPECS[1].description,
+        highlightTag: '+10% SOPRO · -17% QUEDA',
+      },
+      {
+        id: 'item_bocal_2',
+        badge: 'BOCAL · NV. 2',
+        shortLabel: 'BOCAL NV.2',
+        variantLabel: 'BOCAL NV. 2',
+        title: MOUTHPIECE_SPECS[2].name,
+        subtitle: 'PVC MARROM COM BORDA DE FITA PRETA',
+        description: MOUTHPIECE_SPECS[2].description,
+        highlightTag: '+20% SOPRO · -32% QUEDA',
+      },
+      {
+        id: 'item_bocal_3',
+        badge: 'BOCAL · NV. 3',
+        shortLabel: 'BOCAL NV.3',
+        variantLabel: 'BOCAL NV. 3',
+        title: MOUTHPIECE_SPECS[3].name,
+        subtitle: '100% REVESTIDO EM FITA ISOLANTE PRETA',
+        description: MOUTHPIECE_SPECS[3].description,
+        highlightTag: '+30% SOPRO · -44% QUEDA',
+      },
+    ],
   },
   {
     id: 'item_sheet',
@@ -302,30 +464,44 @@ const WORKSHOP_ITEMS: WorkshopDisplayItem[] = [
   },
   {
     id: 'item_scissors_1',
-    badge: 'FERRAMENTA · NV. 1',
-    shortLabel: 'TESOURA 1',
+    badge: 'TESOURAS',
+    shortLabel: 'TESOURAS',
     title: SCISSORS_SPECS[1].name,
-    subtitle: 'CORTE DE FOLHAS NA BANCADA',
+    subtitle: 'FERRAMENTA DE CORTE NA BANCADA',
     description: SCISSORS_SPECS[1].description,
     highlightTag: `CORTE: ${SCISSORS_SPECS[1].cutDurationNormal.toFixed(1)}s`,
-  },
-  {
-    id: 'item_scissors_2',
-    badge: 'FERRAMENTA · NV. 2',
-    shortLabel: 'TESOURA 2',
-    title: SCISSORS_SPECS[2].name,
-    subtitle: 'CORTE RÁPIDO NA BANCADA',
-    description: SCISSORS_SPECS[2].description,
-    highlightTag: `CORTE: ${SCISSORS_SPECS[2].cutDurationNormal.toFixed(2)}s`,
-  },
-  {
-    id: 'item_scissors_3',
-    badge: 'FERRAMENTA · NV. 3',
-    shortLabel: 'TESOURA 3',
-    title: SCISSORS_SPECS[3].name,
-    subtitle: 'VELOCIDADE MÁXIMA DE CORTE',
-    description: SCISSORS_SPECS[3].description,
-    highlightTag: `CORTE: ${SCISSORS_SPECS[3].cutDurationNormal.toFixed(1)}s`,
+    variants: [
+      {
+        id: 'item_scissors_1',
+        badge: 'FERRAMENTA · NV. 1',
+        shortLabel: 'TESOURA 1',
+        variantLabel: 'TESOURA NV. 1',
+        title: SCISSORS_SPECS[1].name,
+        subtitle: 'CORTE DE FOLHAS NA BANCADA',
+        description: SCISSORS_SPECS[1].description,
+        highlightTag: `CORTE: ${SCISSORS_SPECS[1].cutDurationNormal.toFixed(1)}s`,
+      },
+      {
+        id: 'item_scissors_2',
+        badge: 'FERRAMENTA · NV. 2',
+        shortLabel: 'TESOURA 2',
+        variantLabel: 'TESOURA NV. 2',
+        title: SCISSORS_SPECS[2].name,
+        subtitle: 'CORTE RÁPIDO NA BANCADA',
+        description: SCISSORS_SPECS[2].description,
+        highlightTag: `CORTE: ${SCISSORS_SPECS[2].cutDurationNormal.toFixed(2)}s`,
+      },
+      {
+        id: 'item_scissors_3',
+        badge: 'FERRAMENTA · NV. 3',
+        shortLabel: 'TESOURA 3',
+        variantLabel: 'TESOURA NV. 3',
+        title: SCISSORS_SPECS[3].name,
+        subtitle: 'VELOCIDADE MÁXIMA DE CORTE',
+        description: SCISSORS_SPECS[3].description,
+        highlightTag: `CORTE: ${SCISSORS_SPECS[3].cutDurationNormal.toFixed(1)}s`,
+      },
+    ],
   },
   {
     id: 'item_boost_stamina',
@@ -478,22 +654,31 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
   }, [category, items, initialWeapon]);
 
   const [selectedIdx, setSelectedIdx] = useState(initialIdx);
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [equippedMenuWeapon, setEquippedMenuWeapon] = useState<WeaponLevel>(initialWeapon);
 
   const selectedIdxRef = useRef(selectedIdx);
   selectedIdxRef.current = selectedIdx;
+  const selectedVariantIdxRef = useRef(selectedVariantIdx);
+  selectedVariantIdxRef.current = selectedVariantIdx;
 
   const dragRef = useRef({ dragging: false, lastX: 0, lastY: 0 });
 
   const safeIdx = Math.min(selectedIdx, items.length - 1);
-  const currentItem = items[safeIdx];
+  const currentGroup = items[safeIdx];
+  const variants = currentGroup.variants;
+  const safeVariantIdx = variants ? Math.min(selectedVariantIdx, variants.length - 1) : 0;
+  const currentItem = variants ? variants[safeVariantIdx] : currentGroup;
   const prevItem = items[(safeIdx - 1 + items.length) % items.length];
   const nextItem = items[(safeIdx + 1) % items.length];
 
-  // Reset index and sync 3D stage whenever category changes or component mounts
+  // Reset index & variant and sync 3D stage whenever category changes or component mounts
   useEffect(() => {
     setSelectedIdx(initialIdx);
-    stageControls.onSelectWeapon(items[initialIdx].id, 0);
+    setSelectedVariantIdx(0);
+    const grp = items[initialIdx];
+    const firstId = grp.variants ? grp.variants[0].id : grp.id;
+    stageControls.onSelectWeapon(firstId, 0);
   }, [initialIdx, items, stageControls]);
 
   const stepCarousel = useCallback(
@@ -501,7 +686,22 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
       onPlayMenuNavSound(false);
       const nextIdx = (selectedIdxRef.current + delta + items.length) % items.length;
       setSelectedIdx(nextIdx);
-      stageControls.onSelectWeapon(items[nextIdx].id, delta);
+      setSelectedVariantIdx(0);
+      const grp = items[nextIdx];
+      const targetId = grp.variants ? grp.variants[0].id : grp.id;
+      stageControls.onSelectWeapon(targetId, delta);
+    },
+    [items, onPlayMenuNavSound, stageControls],
+  );
+
+  const stepVariant = useCallback(
+    (delta: -1 | 1) => {
+      const grp = items[selectedIdxRef.current];
+      if (!grp?.variants || grp.variants.length <= 1) return;
+      onPlayMenuNavSound(false);
+      const nextVarIdx = (selectedVariantIdxRef.current + delta + grp.variants.length) % grp.variants.length;
+      setSelectedVariantIdx(nextVarIdx);
+      stageControls.onSelectWeapon(grp.variants[nextVarIdx].id, delta);
     },
     [items, onPlayMenuNavSound, stageControls],
   );
@@ -519,11 +719,17 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
       } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
         e.preventDefault();
         stepCarousel(1);
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyQ') {
+        e.preventDefault();
+        stepVariant(-1);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyE') {
+        e.preventDefault();
+        stepVariant(1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, onPlayMenuNavSound, stepCarousel]);
+  }, [onClose, onPlayMenuNavSound, stepCarousel, stepVariant]);
 
   useEffect(() => {
     return subscribeGamepadNav((action) => {
@@ -534,6 +740,10 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         stepCarousel(-1);
       } else if (action === 'right') {
         stepCarousel(1);
+      } else if (action === 'up') {
+        stepVariant(-1);
+      } else if (action === 'down') {
+        stepVariant(1);
       } else if (action === 'confirm') {
         const item = items[selectedIdxRef.current];
         if (typeof item.id === 'number') {
@@ -543,7 +753,7 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         }
       }
     });
-  }, [items, subscribeGamepadNav, onClose, onSelectMenuWeapon, onPlayMenuNavSound, stepCarousel]);
+  }, [items, subscribeGamepadNav, onClose, onSelectMenuWeapon, onPlayMenuNavSound, stepCarousel, stepVariant]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current.dragging = true;
@@ -667,8 +877,37 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM DETAILS PANEL + CAROUSEL DOTS */}
+      {/* BOTTOM DETAILS PANEL + VARIANT ARROWS + CAROUSEL DOTS */}
       <div className="relative z-10 pointer-events-none flex flex-col items-center px-4 pb-4 gap-2">
+        {variants && variants.length > 1 && (
+          <div className="pointer-events-auto flex items-center justify-between gap-3 w-full max-w-md px-2.5 py-1.5 bg-[rgba(12,15,19,0.92)] border border-amber-400/45 rounded-sm shadow-lg">
+            <button
+              type="button"
+              onClick={() => stepVariant(-1)}
+              aria-label="Variante anterior"
+              className="w-8 h-7 bg-white/8 hover:bg-amber-400/20 border border-white/20 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col items-center text-center min-w-0">
+              <span className="text-[9px] font-display font-bold tracking-[0.18em] text-amber-300/85">
+                VARIANTE {safeVariantIdx + 1} / {variants.length}
+              </span>
+              <span className="font-display text-xs font-extrabold tracking-[0.1em] text-white truncate max-w-[260px]">
+                {currentItem.variantLabel ?? currentItem.shortLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => stepVariant(1)}
+              aria-label="Próxima variante"
+              className="w-8 h-7 bg-white/8 hover:bg-amber-400/20 border border-white/20 hover:border-amber-400 text-white hover:text-amber-300 rounded-sm cursor-pointer flex items-center justify-center transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         <div className="pointer-events-auto w-full max-w-md bg-[rgba(12,15,19,0.92)] border border-white/25 rounded-sm p-3.5 shadow-2xl space-y-2.5">
           <div className="flex items-center justify-between border-b border-white/12 pb-1">
             <span className="font-display text-xs font-extrabold tracking-[0.16em] text-white">
@@ -765,7 +1004,9 @@ export const ArsenalCarouselModal: React.FC<ArsenalCarouselModalProps> = ({
                 onPlayMenuNavSound(false);
                 const dir = idx > selectedIdxRef.current ? 1 : idx < selectedIdxRef.current ? -1 : 0;
                 setSelectedIdx(idx);
-                stageControls.onSelectWeapon(item.id, dir);
+                setSelectedVariantIdx(0);
+                const targetId = item.variants ? item.variants[0].id : item.id;
+                stageControls.onSelectWeapon(targetId, dir);
               }}
               title={item.title}
               className={`h-2 rounded-full transition-all cursor-pointer shrink-0 ${

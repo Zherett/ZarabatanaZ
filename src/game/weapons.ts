@@ -758,6 +758,102 @@ export function createDrumHolderMesh(mats: WeaponMaterials, visibleDarts = 6): T
 }
 
 /**
+ * Articulated 10-Dart Flexible Ammo Belt ("Cinturão de Balas +10"):
+ * 10 parallel hollow cardboard/PVC tubes held by 2 black elastic tape straps,
+ * each holding a rolled white paper cone dart. Exposes `userData.beltLinks`
+ * so GameEngine can apply subtle chain sway as the player moves!
+ */
+export function createBeltHolderMesh(
+  mats: WeaponMaterials,
+  visibleDarts = 10,
+  hangingOnWeapon = false,
+): THREE.Group {
+  const group = new THREE.Group();
+  const beltLinks: THREE.Group[] = [];
+
+  const count = 10;
+  const tubeOuterR = 0.0072;
+  const tubeInnerR = 0.0057;
+  const tubeLen = 0.042;
+  const pitch = 0.0154;
+
+  const tubeOuterGeo = new THREE.CylinderGeometry(tubeOuterR, tubeOuterR, tubeLen, 16, 1, true);
+  tubeOuterGeo.rotateX(Math.PI / 2);
+  const tubeInnerGeo = new THREE.CylinderGeometry(tubeInnerR, tubeInnerR, tubeLen, 16, 1, true);
+  tubeInnerGeo.rotateX(Math.PI / 2);
+  const rimGeo = new THREE.RingGeometry(tubeInnerR, tubeOuterR, 16);
+  const strapSegGeo = new THREE.BoxGeometry(pitch + 0.002, tubeOuterR * 2.12, 0.0052);
+
+  // Build 10 articulated links. When hangingOnWeapon is true, the belt drapes gently down & slightly
+  // forward/sideways under the mid-barrel in a chained hierarchy so movement ripples softly down the belt!
+  let parentNode: THREE.Object3D = group;
+
+  for (let i = 0; i < count; i++) {
+    const linkPivot = new THREE.Group();
+    if (hangingOnWeapon) {
+      if (i === 0) {
+        linkPivot.position.set(0, 0, 0);
+      } else {
+        // Gentle downward hanging drape along -Y with slight natural curve
+        linkPivot.position.set(i < 4 ? -0.0022 : 0.0012, -pitch * 0.94, 0);
+      }
+      linkPivot.userData.baseRotZ = i < 4 ? -0.06 : 0.05;
+      linkPivot.rotation.z = linkPivot.userData.baseRotZ;
+    } else {
+      // Showcase / floor pickup: sleek gently arched 10-tube belt matching the reference image
+      const xOff = (i - (count - 1) * 0.5) * pitch;
+      const archY = Math.cos(((i - (count - 1) * 0.5) / 5) * 0.55) * 0.008;
+      linkPivot.position.set(xOff, archY, 0);
+      linkPivot.rotation.z = -((i - (count - 1) * 0.5) / 5) * 0.14;
+    }
+
+    const outerMesh = new THREE.Mesh(tubeOuterGeo, mats.pvc);
+    outerMesh.castShadow = true;
+    linkPivot.add(outerMesh);
+
+    const innerMesh = new THREE.Mesh(tubeInnerGeo, mats.pvcInner);
+    linkPivot.add(innerMesh);
+
+    const rearRim = new THREE.Mesh(rimGeo, mats.pvc);
+    rearRim.position.z = tubeLen * 0.5;
+    linkPivot.add(rearRim);
+
+    const frontRim = new THREE.Mesh(rimGeo, mats.pvc);
+    frontRim.position.z = -tubeLen * 0.5;
+    frontRim.rotation.y = Math.PI;
+    linkPivot.add(frontRim);
+
+    // 2 black elastic tape straps binding adjacent tubes
+    for (const tz of [-0.0115, 0.0115]) {
+      const strap = new THREE.Mesh(strapSegGeo, mats.tape);
+      strap.position.set(0, 0, tz);
+      if (hangingOnWeapon) {
+        strap.rotation.z = Math.PI / 2;
+      }
+      linkPivot.add(strap);
+    }
+
+    // White paper cone dart peeking out of the front of each tube
+    if (i < visibleDarts) {
+      const dart = createPaperDartMesh(mats, 0.64);
+      dart.position.set(0, 0, -0.017);
+      linkPivot.add(dart);
+    }
+
+    if (hangingOnWeapon) {
+      parentNode.add(linkPivot);
+      parentNode = linkPivot;
+    } else {
+      group.add(linkPivot);
+    }
+    beltLinks.push(linkPivot);
+  }
+
+  group.userData.beltLinks = beltLinks;
+  return group;
+}
+
+/**
  * Optimized 3D Backpack/Bag pickup mesh (Lv.1 supermarket bag, Lv.2 sling bag, Lv.3 school backpack).
  */
 export function createBagPickupMesh(level: ActiveBagLevel = 1, scaleMultiplier = 1): THREE.Group {
@@ -1385,6 +1481,22 @@ export function createWeaponModel(
       strap.position.set(0, 0, tz);
       root.add(strap);
     }
+  } else if (spec.supportsAttachments && ammoHolder === 'belt') {
+    const belt = createBeltHolderMesh(mats, holderDarts ?? 10, true);
+    const xPos = spec.isDoubleBarrel ? -0.036 : -0.024;
+    belt.position.set(xPos, -0.006, -0.235);
+    root.add(belt);
+    root.userData.beltLinks = belt.userData.beltLinks;
+
+    // Two black tape mounting straps anchoring the top of the flexible belt to the mid-barrel
+    for (const tz of [-0.223, -0.247]) {
+      const strap = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.isDoubleBarrel ? 0.072 : 0.044, 0.024, 0.012),
+        mats.tape,
+      );
+      strap.position.set(-0.01, -0.002, tz);
+      root.add(strap);
+    }
   }
 
   // Optional rear-mounted Bocal (Mouthpiece) mod for stronger blow seal & less dart drop
@@ -1762,6 +1874,7 @@ export type PickupVisualKind =
   | 'weapon'
   | 'quiver'
   | 'drum'
+  | 'belt'
   | 'ammo'
   | 'mouthpiece'
   | 'bag'
@@ -1815,6 +1928,11 @@ export function createItemShowcaseMesh(
     drum.scale.setScalar(3.3);
     drum.rotation.set(0.32, 0.55, 0.22);
     holder.add(drum);
+  } else if (kind === 'belt') {
+    const belt = createBeltHolderMesh(mats, 10, false);
+    belt.scale.setScalar(2.6);
+    belt.rotation.set(0.35, 0.45, 0.14);
+    holder.add(belt);
   } else if (kind === 'mouthpiece' && opts?.mouthpieceLevel) {
     const bocal = createMouthpieceMesh(opts.mouthpieceLevel, false, mats);
     bocal.scale.setScalar(5.0);
@@ -1942,7 +2060,9 @@ export function createPickupDisplay(
           ? 0x10b981
           : kind === 'drum'
             ? 0xf59e0b
-            : kind === 'paper_strip'
+            : kind === 'belt'
+              ? 0xc084fc
+              : kind === 'paper_strip'
               ? 0xfde68a
               : kind === 'brown_capy'
                 ? 0x22c55e

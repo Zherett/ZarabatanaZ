@@ -9,8 +9,15 @@ export type WorkshopItemId =
   | 'enemy_spider'
   | 'enemy_five'
   | 'enemy_boss'
+  | 'enemy_spider_boss'
   | 'target_standard'
+  | 'target_standard_medium'
+  | 'target_standard_small'
   | 'target_balloon'
+  | 'target_balloon_1'
+  | 'target_balloon_2'
+  | 'target_balloon_3'
+  | 'target_balloon_vant'
   | 'target_can'
   | 'target_bottle'
   | 'target_drone'
@@ -21,6 +28,7 @@ export type WorkshopItemId =
   | 'item_ammo_crate'
   | 'item_quiver'
   | 'item_drum'
+  | 'item_belt'
   | 'item_bocal_1'
   | 'item_bocal_2'
   | 'item_bocal_3'
@@ -64,6 +72,13 @@ export interface RobotDifficultySpec {
   allowLooseAmmoDrops: boolean;
   extraEasyAmmo: boolean;
   doubleTankSpiderRule: boolean;
+  startWeaponLevel: WeaponLevel;
+  startMouthpieceLevel: MouthpieceLevel;
+  startReserveDarts: number;
+  startStrips: number;
+  startSheets: number;
+  startScissorsLevel: ScissorsLevel;
+  chestBeltChance: number;
 }
 
 export const ROBOT_DIFFICULTY_SPECS: Record<RobotDifficulty, RobotDifficultySpec> = {
@@ -86,6 +101,13 @@ export const ROBOT_DIFFICULTY_SPECS: Record<RobotDifficulty, RobotDifficultySpec
     allowLooseAmmoDrops: true,
     extraEasyAmmo: true,
     doubleTankSpiderRule: false,
+    startWeaponLevel: 1,
+    startMouthpieceLevel: 0,
+    startReserveDarts: 0,
+    startStrips: 0,
+    startSheets: 0,
+    startScissorsLevel: 0,
+    chestBeltChance: 0.05,
   },
   normal: {
     id: 'normal',
@@ -106,6 +128,13 @@ export const ROBOT_DIFFICULTY_SPECS: Record<RobotDifficulty, RobotDifficultySpec
     allowLooseAmmoDrops: true,
     extraEasyAmmo: false,
     doubleTankSpiderRule: false,
+    startWeaponLevel: 1,
+    startMouthpieceLevel: 0,
+    startReserveDarts: 0,
+    startStrips: 0,
+    startSheets: 0,
+    startScissorsLevel: 0,
+    chestBeltChance: 0.05,
   },
   advanced: {
     id: 'advanced',
@@ -126,6 +155,13 @@ export const ROBOT_DIFFICULTY_SPECS: Record<RobotDifficulty, RobotDifficultySpec
     allowLooseAmmoDrops: false,
     extraEasyAmmo: false,
     doubleTankSpiderRule: true,
+    startWeaponLevel: 1,
+    startMouthpieceLevel: 1,
+    startReserveDarts: 4, // 1 no cano + 4 reserva = 5 balas
+    startStrips: 4,
+    startSheets: 1,
+    startScissorsLevel: 1,
+    chestBeltChance: 0.01,
   },
   hard: {
     id: 'hard',
@@ -146,6 +182,13 @@ export const ROBOT_DIFFICULTY_SPECS: Record<RobotDifficulty, RobotDifficultySpec
     allowLooseAmmoDrops: false,
     extraEasyAmmo: false,
     doubleTankSpiderRule: true,
+    startWeaponLevel: 2,
+    startMouthpieceLevel: 1,
+    startReserveDarts: 5, // 1 no cano + 5 reserva = 6 balas
+    startStrips: 4,
+    startSheets: 1,
+    startScissorsLevel: 1,
+    chestBeltChance: 0.01,
   },
 };
 
@@ -489,15 +532,16 @@ export const MOUTHPIECE_SPECS: Record<MouthpieceLevel, MouthpieceSpec> = {
   },
 };
 
-export type AmmoHolderKind = 'none' | 'quiver' | 'drum';
+export type AmmoHolderKind = 'none' | 'quiver' | 'drum' | 'belt';
 
 export interface AmmoHolderSpec {
   kind: AmmoHolderKind;
   name: string;
   shortName: string;
-  capacity: number; // Individual extra darts held on THIS weapon (0, 3, or 6)
+  capacity: number; // Individual extra darts held on THIS weapon (0, 3, 6, or 10)
   reloadTimeMult: number; // < 1 = faster reload
   aimSpeedMult: number; // < 1 = slower ADS
+  moveSpeedMult: number; // < 1 = slower movement speed while holding this weapon
   description: string;
 }
 
@@ -509,6 +553,7 @@ export const AMMO_HOLDER_SPECS: Record<AmmoHolderKind, AmmoHolderSpec> = {
     capacity: 0,
     reloadTimeMult: 1.0,
     aimSpeedMult: 1.0,
+    moveSpeedMult: 1.0,
     description: 'Sem suporte lateral de dardos na arma.',
   },
   quiver: {
@@ -518,6 +563,7 @@ export const AMMO_HOLDER_SPECS: Record<AmmoHolderKind, AmmoHolderSpec> = {
     capacity: 3,
     reloadTimeMult: 0.8,
     aimSpeedMult: 1.0,
+    moveSpeedMult: 1.0,
     description: 'Suporte lateral p/ 3 dardos. +20% velocidade de recarga sem afetar a mira.',
   },
   drum: {
@@ -527,7 +573,19 @@ export const AMMO_HOLDER_SPECS: Record<AmmoHolderKind, AmmoHolderSpec> = {
     capacity: 6,
     reloadTimeMult: 0.95,
     aimSpeedMult: 0.75,
-    description: 'Tambor de 6 canos de PVC com fita. +6 dardos na arma, mas -25% velocidade de mira.',
+    moveSpeedMult: 1.0,
+    description: 'Tambor de 6 canos de PVC com fita. +6 dardos na arma, +5% recarga e -25% velocidade de mira.',
+  },
+  belt: {
+    kind: 'belt',
+    name: 'CINTURÃO DE BALAS (+10)',
+    shortName: 'CINTURÃO +10',
+    capacity: 10,
+    reloadTimeMult: 0.97,
+    aimSpeedMult: 0.70,
+    moveSpeedMult: 0.92,
+    description:
+      'Cinturão articulado de 10 canos com tiras elásticas. +10 dardos extras, +3% recarga, -30% mira e -8% movimento.',
   },
 };
 
@@ -743,7 +801,7 @@ export type ActiveSlotNumber = 1 | 2 | 3; // 1 = Karambit Melee, 2 = Primary Blo
 
 export type GamepadNavAction = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'menu';
 
-export type ReloadSource = 'bag' | 'quiver' | 'drum';
+export type ReloadSource = 'bag' | 'quiver' | 'drum' | 'belt';
 
 export type SprintMode = 'hold' | 'toggle';
 export type CrouchMode = 'toggle' | 'hold';

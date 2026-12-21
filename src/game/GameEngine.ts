@@ -129,6 +129,7 @@ import { preloadKarambitModel } from './karambitModel';
 import {
   createBagPickupMesh,
   createBalloonTargetMesh,
+  createBeltHolderMesh,
   createBoostPickupMesh,
   createCardboardKarambitModel,
   createCollectibleDartDrop,
@@ -680,7 +681,10 @@ export class GameEngine {
   private readonly playerMaxHealth = 100;
   private damageFlash = 0;
   // Lightweight first-person attachment equip animation (Quiver/Drum snap+sparks & Mouthpiece screw-on)
-  private attachAnimKind: 'none' | 'quiver' | 'drum' | 'mouthpiece' = 'none';
+  private attachAnimKind: 'none' | 'quiver' | 'drum' | 'belt' | 'mouthpiece' = 'none';
+  private beltSwayPhase = 0;
+  private beltSwayTilt = 0;
+  private prevBeltYaw = 0;
   private attachAnimTimer = 0;
   private attachAnimDuration = 1.28;
   private attachAnimSwapped = false;
@@ -1544,15 +1548,18 @@ export class GameEngine {
     this.lastCursorX = null;
     this.lastCursorY = null;
 
-    // Fresh 2-slot loadout: starts with Cano Básico loaded with 1 dart, Slot 2 empty, Sem Bolsa (Nv.0)
+    // Fresh 2-slot loadout: starts with difficulty-specific weapon/mouthpiece/ammo/crafting kit in Robot Invasion
+    const initWeaponLevel: WeaponLevel = mode === 'robot_invasion' ? diffSpec.startWeaponLevel : 1;
+    const initMouthpieceLevel: MouthpieceLevel =
+      mode === 'robot_invasion' ? diffSpec.startMouthpieceLevel : 0;
     this.weaponSlots = [
       {
         id: `wpn-${this.dynamicIdCounter++}`,
-        level: 1,
+        level: initWeaponLevel,
         loadedDarts: 1,
         ammoHolder: 'none',
         holderDarts: 0,
-        mouthpieceLevel: 0,
+        mouthpieceLevel: initMouthpieceLevel,
       },
       null,
     ];
@@ -1563,11 +1570,11 @@ export class GameEngine {
     this.clearInspectAnimation(false);
     this.clearAttachAnimation(false);
     this.bagLevel = 0;
-    this.scissorsLevel = 0;
-    this.craftingRig.setScissorsLevel(0);
-    this.reserveDarts = 0;
-    this.paperSheets = 0;
-    this.paperStrips = 0;
+    this.scissorsLevel = mode === 'robot_invasion' ? diffSpec.startScissorsLevel : 0;
+    this.craftingRig.setScissorsLevel(this.scissorsLevel);
+    this.reserveDarts = mode === 'robot_invasion' ? diffSpec.startReserveDarts : 0;
+    this.paperSheets = mode === 'robot_invasion' ? diffSpec.startSheets : 0;
+    this.paperStrips = mode === 'robot_invasion' ? diffSpec.startStrips : 0;
     this.activeCrate = null;
     this.craftingStage = 'idle';
     this.craftingTimer = 0;
@@ -2151,9 +2158,14 @@ export class GameEngine {
         return { raw: createCardboardRobotModel('five', this.textures).group, fitSize: 0.74, initRot: [0.04, 0.38, 0] };
       case 'enemy_boss':
         return { raw: createCardboardRobotModel('boss', this.textures).group, fitSize: 0.78, initRot: [0.04, 0.36, 0] };
+      case 'enemy_spider_boss':
+        return { raw: createCardboardRobotModel('spider_boss', this.textures).group, fitSize: 0.78, initRot: [0.06, 0.42, 0] };
 
       // ALVOS
-      case 'target_standard': {
+      case 'target_standard':
+      case 'target_standard_medium':
+      case 'target_standard_small': {
+        const sizeFit = id === 'target_standard' ? 0.66 : id === 'target_standard_medium' ? 0.50 : 0.36;
         const tg = new THREE.Group();
         const disc = new THREE.Mesh(
           new THREE.CylinderGeometry(0.36, 0.36, 0.04, 32),
@@ -2169,10 +2181,18 @@ export class GameEngine {
           this.weaponMats.cardboardEdge,
         );
         tg.add(disc, rim);
-        return { raw: tg, fitSize: 0.62, initRot: [0.05, 0.25, 0] };
+        return { raw: tg, fitSize: sizeFit, initRot: [0.05, 0.25, 0] };
       }
       case 'target_balloon':
         return { raw: createBalloonTargetMesh(this.textures.balloonFaceMaps[0], 0xdc2626).group, fitSize: 0.66, initRot: [0.04, 0.28, 0] };
+      case 'target_balloon_1':
+        return { raw: createBalloonTargetMesh(this.textures.balloonFaceMaps[1], 0xd97706).group, fitSize: 0.66, initRot: [0.04, 0.28, 0] };
+      case 'target_balloon_2':
+        return { raw: createBalloonTargetMesh(this.textures.balloonFaceMaps[2], 0x9333ea).group, fitSize: 0.66, initRot: [0.04, 0.28, 0] };
+      case 'target_balloon_3':
+        return { raw: createBalloonTargetMesh(this.textures.balloonFaceMaps[3], 0x2563eb).group, fitSize: 0.66, initRot: [0.04, 0.28, 0] };
+      case 'target_balloon_vant':
+        return { raw: createBalloonTargetMesh(this.textures.vantBalloonFaceMap, 0x16a34a).group, fitSize: 0.66, initRot: [0.04, 0.28, 0] };
       case 'target_can':
         return { raw: createCanModel({ scale: 1.0, castShadow: false, receiveShadow: false }).group, fitSize: 0.56, initRot: [0.06, 0.22, 0] };
       case 'target_bottle':
@@ -2195,6 +2215,8 @@ export class GameEngine {
         return { raw: createQuiverMesh(this.weaponMats, 3), fitSize: 0.56, initRot: [0.12, 0.48, 0] };
       case 'item_drum':
         return { raw: createDrumHolderMesh(this.weaponMats, 6), fitSize: 0.58, initRot: [0.16, 0.42, 0] };
+      case 'item_belt':
+        return { raw: createBeltHolderMesh(this.weaponMats, 10, false), fitSize: 0.64, initRot: [0.22, 0.38, 0.06] };
       case 'item_bocal_1':
         return { raw: createMouthpieceMesh(1, false, this.weaponMats), fitSize: 0.50, initRot: [0.22, Math.PI * 0.4, 0.06] };
       case 'item_bocal_2':
@@ -4853,6 +4875,22 @@ export class GameEngine {
     const chocChance = isRobotMode ? 0.05 * diffSpec.consumableChanceMult : 0.05;
     const capyChance = isRobotMode ? 0.04 * diffSpec.consumableChanceMult : 0.04;
 
+    // Invasão Robótica: Cinturão de Balas (+10) — 5% in Easy/Normal, 1% in Advanced/Hard
+    if (isRobotMode && Math.random() < diffSpec.chestBeltChance) {
+      if (
+        this.spawnDynamicPickup('belt', dropX, dropZ, {
+          label: AMMO_HOLDER_SPECS.belt.name,
+          popFromX: chest.x,
+          popFromY,
+          popFromZ: chest.z,
+        })
+      ) {
+        this.showToast('Baú aberto! Acessório: Cinturão de Balas (+10)!', 'gold');
+        this.emitHud();
+        return;
+      }
+    }
+
     if (this.hasHealthMechanic() && roll < chocChance) {
       // 5% base (+50% in Easy): POBRICKERS Chocolate bar!
       this.spawnConsumablePickup('pobrickers', dropX, dropZ, chest.x, chest.z, popFromY);
@@ -5024,7 +5062,7 @@ export class GameEngine {
           popFromZ: chest.z,
         });
         this.showToast('Baú aberto! Acessório: Porta-Dardos (+3)', 'gold');
-      } else if (attRoll < 0.70 && active.ammoHolder !== 'drum') {
+      } else if (attRoll < 0.65 && active.ammoHolder !== 'drum') {
         this.spawnDynamicPickup('drum', dropX, dropZ, {
           label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)',
           popFromX: chest.x,
@@ -5032,6 +5070,14 @@ export class GameEngine {
           popFromZ: chest.z,
         });
         this.showToast('Baú aberto! Acessório: Tambor Improvisado (+6)', 'gold');
+      } else if (!isRobotMode && attRoll < 0.78 && active.ammoHolder !== 'belt') {
+        this.spawnDynamicPickup('belt', dropX, dropZ, {
+          label: AMMO_HOLDER_SPECS.belt.name,
+          popFromX: chest.x,
+          popFromY,
+          popFromZ: chest.z,
+        });
+        this.showToast('Baú aberto! Acessório: Cinturão de Balas (+10)', 'gold');
       } else {
         const tiers: Exclude<MouthpieceLevel, 0>[] = isRobotMode
           ? this.robotsDefeated >= 5
@@ -5104,6 +5150,9 @@ export class GameEngine {
     }
     if (kind === 'drum') {
       return active.filter((p) => p.kind === 'drum').length < 2;
+    }
+    if (kind === 'belt') {
+      return active.filter((p) => p.kind === 'belt').length < 2;
     }
     if (kind === 'weapon') {
       const lvl = opts?.weaponLevel ?? 2;
@@ -5334,7 +5383,7 @@ export class GameEngine {
       }
       this.sound.playPickup('dart');
       this.showToast(`+${res.added} Dardos de Papel coletados`, 'default');
-    } else if (p.kind === 'quiver' || p.kind === 'drum') {
+    } else if (p.kind === 'quiver' || p.kind === 'drum' || p.kind === 'belt') {
       if (!WEAPON_SPECS[active.level].supportsAttachments) {
         this.showHint(
           `${WEAPON_SPECS[active.level].shortName} não suporta acessórios de munição! Troque de arma [2/3].`,
@@ -5342,7 +5391,7 @@ export class GameEngine {
         );
         return;
       }
-      const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
+      const targetHolder: AmmoHolderKind = p.kind;
       const targetSpec = AMMO_HOLDER_SPECS[targetHolder];
       if (active.ammoHolder === targetHolder) {
         this.showHint(
@@ -5355,13 +5404,14 @@ export class GameEngine {
       const oldHolder = active.ammoHolder;
       const oldDarts = active.holderDarts;
       const incomingDarts = p.holderDarts ?? targetSpec.capacity;
+      const holderRank: Record<AmmoHolderKind, number> = { none: 0, quiver: 1, drum: 2, belt: 3 };
 
       active.ammoHolder = targetHolder;
       active.holderDarts = Math.min(targetSpec.capacity, incomingDarts);
-      if (oldHolder === 'drum' && targetHolder === 'quiver') {
-        // Player explicitly downgraded Drum (6) -> Quiver (3): disable auto-equip of Drums on this weapon
+      if (holderRank[targetHolder] < holderRank[oldHolder]) {
+        // Player explicitly downgraded holder: disable auto-upgrade on this weapon
         active.blockAutoUpgradeAmmoHolder = true;
-      } else if (targetHolder === 'drum') {
+      } else if (holderRank[targetHolder] > holderRank[oldHolder]) {
         active.blockAutoUpgradeAmmoHolder = false;
       }
 
@@ -5369,7 +5419,7 @@ export class GameEngine {
         // Swap old ammo holder (and its stored darts!) back onto the floor so nothing is ever lost
         const oldSpec = AMMO_HOLDER_SPECS[oldHolder];
         this.worldDynamicGroup.remove(p.group);
-        p.kind = oldHolder === 'drum' ? 'drum' : 'quiver';
+        p.kind = oldHolder;
         p.holderDarts = oldDarts;
         p.label = `${oldSpec.name} (${oldDarts}/${oldSpec.capacity})`;
         p.noAutoLootUntil = this.elapsedSeconds + 3.5;
@@ -6301,11 +6351,14 @@ export class GameEngine {
         moveZ /= len;
 
         const crouchMult = this.isCrouching ? 0.58 : 1.0;
-        const walkSpeed = THREE.MathUtils.lerp(3.65, 2.3, this.aimProgress) * meleeSpeedMult * crouchMult;
+        const holderMoveMult =
+          this.activeSlot === 1 ? 1.0 : AMMO_HOLDER_SPECS[this.getActiveWeapon().ammoHolder].moveSpeedMult;
+        const walkSpeed =
+          THREE.MathUtils.lerp(3.65, 2.3, this.aimProgress) * meleeSpeedMult * holderMoveMult * crouchMult;
         if (this.isSprinting && this.isCrouching) {
           this.isCrouching = false;
         }
-        const currentSpeed = this.isSprinting ? 7.35 * meleeSpeedMult : walkSpeed;
+        const currentSpeed = this.isSprinting ? 7.35 * meleeSpeedMult * holderMoveMult : walkSpeed;
         const sinY = Math.sin(this.playerYaw);
         const cosY = Math.cos(this.playerYaw);
 
@@ -6707,7 +6760,7 @@ export class GameEngine {
           }
           _reloadHandPos.set(dartX + 0.022, dartY - 0.012, dartZ + 0.028);
           _reloadHandRot.set(0.28 + dartRotX * 0.25, -0.46, 0.38);
-        } else if (this.reloadSource === 'drum') {
+        } else if (this.reloadSource === 'drum' || this.reloadSource === 'belt') {
           // FAST pull from HORIZONTAL 6-dart drum on the left side (-X, z ≈ -0.235)!
           dartVisible = true;
           const drumX = spec.isDoubleBarrel ? -0.056 : -0.044;
@@ -6892,7 +6945,7 @@ export class GameEngine {
       this.attachAnimTimer += dt;
       const p = Math.min(1, this.attachAnimTimer / Math.max(0.1, this.attachAnimDuration));
 
-      if (this.attachAnimKind === 'quiver' || this.attachAnimKind === 'drum') {
+      if (this.attachAnimKind === 'quiver' || this.attachAnimKind === 'drum' || this.attachAnimKind === 'belt') {
         // Phase 1 (0.00..0.30): Left hand picks up the Quiver/Drum and holds it up to look at it
         // Phase 2 (0.30..0.64): Starts moving slowly toward barrel, then ACCELERATES (u^3) until snapping on!
         // Phase 3 (0.64..1.00): Snap sound + sparks + swap mesh -> brief quick-inspect tilt of the new attachment!
@@ -7747,6 +7800,33 @@ export class GameEngine {
 
     this.weaponPivot.position.set(px + swayX, py + swayY + kickY + swapMotion.dropY, pz + kickZ);
     this.weaponPivot.rotation.set(rx + kickRotX + swapMotion.tiltX, ry + swayX * 0.6, rz);
+
+    // Subtle articulated chain sway for the flexible 10-dart Cinturão de Balas (+10)
+    const beltLinks = this.currentWeaponGroup?.userData?.beltLinks as THREE.Group[] | undefined;
+    if (beltLinks && beltLinks.length > 0) {
+      let yawDelta = this.playerYaw - this.prevBeltYaw;
+      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+      this.prevBeltYaw = this.playerYaw;
+
+      const moveEnergy = Math.min(1, moveSpeedNorm);
+      this.beltSwayPhase += dt * (2.6 + moveEnergy * 6.2);
+      const targetTilt = THREE.MathUtils.clamp(-yawDelta * 2.4, -0.16, 0.16);
+      this.beltSwayTilt = THREE.MathUtils.damp(this.beltSwayTilt, targetTilt, 8.5, dt);
+
+      const amp = 0.012 + moveEnergy * 0.042;
+      for (let i = 0; i < beltLinks.length; i++) {
+        const link = beltLinks[i];
+        const baseZ = (link.userData.baseRotZ as number) ?? 0;
+        const lag = i * 0.36;
+        const depthFactor = 0.35 + (i / beltLinks.length) * 0.85;
+        link.rotation.z =
+          baseZ +
+          Math.sin(this.beltSwayPhase - lag) * amp * depthFactor +
+          this.beltSwayTilt * depthFactor * 0.45;
+        link.rotation.x = Math.cos(this.beltSwayPhase * 0.85 - lag) * amp * 0.55 * depthFactor;
+      }
+    }
   }
 
   /** Fast analytical rangefinder along camera forward ray for the Sniper optical scope */
@@ -9246,13 +9326,12 @@ export class GameEngine {
               : `[${keyLbl}] Trocar bocal da arma atual por ${p.label}`;
           promptTone = !supports ? 'worse' : isUpgrade ? 'better' : 'item';
         }
-      } else if (p.kind === 'quiver' || p.kind === 'drum') {
+      } else if (p.kind === 'quiver' || p.kind === 'drum' || p.kind === 'belt') {
         const supports = WEAPON_SPECS[active.level].supportsAttachments;
-        const targetHolder: AmmoHolderKind = p.kind === 'drum' ? 'drum' : 'quiver';
+        const targetHolder: AmmoHolderKind = p.kind;
         const alreadySame = active.ammoHolder === targetHolder;
-        const isHolderUpgrade =
-          active.ammoHolder === 'none' ||
-          (active.ammoHolder === 'quiver' && targetHolder === 'drum');
+        const holderRank: Record<AmmoHolderKind, number> = { none: 0, quiver: 1, drum: 2, belt: 3 };
+        const isHolderUpgrade = holderRank[targetHolder] > holderRank[active.ammoHolder];
         const canAutoLoot = !p.noAutoLootUntil || this.elapsedSeconds >= p.noAutoLootUntil;
         if (
           supports &&
@@ -9552,7 +9631,7 @@ export class GameEngine {
               ? `[${keyLbl}] Equipar na arma atual: ${p.label}`
               : `[${keyLbl}] Trocar bocal da arma atual por ${p.label}`;
           promptTone = !supports ? 'worse' : isUpgrade ? 'better' : 'item';
-        } else if (p.kind === 'quiver' || p.kind === 'drum') {
+        } else if (p.kind === 'quiver' || p.kind === 'drum' || p.kind === 'belt') {
           const supports = WEAPON_SPECS[active.level].supportsAttachments;
           prompt = !supports
             ? `${WEAPON_SPECS[active.level].shortName} não aceita suporte lateral`
@@ -10541,7 +10620,24 @@ export class GameEngine {
     const diffSpec = this.getRobotDiffSpec();
     const isSpider = this.isSpiderVariant(variant);
     const isBoss = this.isBossVariant(variant);
-    const spawn = overridePos ?? this.pickFarRobotSpawn(isSpider ? 10.5 : 6.0);
+    let spawn: { x: number; z: number };
+    if (overridePos) {
+      spawn = overridePos;
+    } else if (isBoss) {
+      // Bosses always spawn in the open center courtyard (col 8, row 8) so they never get stuck in rooms!
+      const center = cellToWorld(8, 8);
+      const offsetAngle = Math.atan2(center.z - this.playerPos.z, center.x - this.playerPos.x);
+      spawn = resolveMazeCollision(
+        center.x + Math.cos(offsetAngle) * 1.45,
+        center.z + Math.sin(offsetAngle) * 1.45,
+        0.72,
+        this.getCurrentGrid(),
+        0,
+        isSpider,
+      );
+    } else {
+      spawn = this.pickFarRobotSpawn(isSpider ? 10.5 : 6.0);
+    }
     const model = createCardboardRobotModel(variant, this.textures);
     const patrol = this.pickRandomRobotPatrolTarget(spawn.x, spawn.z);
     const waypoints = this.computeRobotWaypoints(
@@ -10792,7 +10888,7 @@ export class GameEngine {
       }
     }
 
-    // 0. Animate defeated robots tipping sideways & crushing like cardboard before vanishing
+    // 0. Animate defeated robots tipping cleanly onto their side (no crushing) before vanishing
     for (let i = this.dyingRobots.length - 1; i >= 0; i--) {
       const dr = this.dyingRobots[i];
       dr.age += dt;
@@ -10802,23 +10898,11 @@ export class GameEngine {
         this.dyingRobots.splice(i, 1);
         continue;
       }
-      const tipEnd = 0.42;
-      if (dr.age <= tipEnd) {
-        const t = dr.age / tipEnd;
-        const ease = t * t;
-        dr.group.rotation.set(0, dr.bodyYaw, dr.fallDir * (Math.PI * 0.48) * ease);
-        dr.group.position.y = Math.max(0.06, dr.baseY * (1 - ease));
-      } else {
-        const t = Math.min(1, (dr.age - tipEnd) / Math.max(0.05, dr.duration - tipEnd));
-        const ease = t * t;
-        dr.group.rotation.set(0, dr.bodyYaw, dr.fallDir * (Math.PI * 0.48));
-        dr.group.scale.set(
-          1 + 0.22 * ease,
-          Math.max(0.05, 1 - 0.95 * ease),
-          1 + 0.22 * ease,
-        );
-        dr.group.position.y = 0.06 * (1 - ease);
-      }
+      const tipDuration = 0.48;
+      const t = Math.min(1, dr.age / tipDuration);
+      const ease = t * t;
+      dr.group.rotation.set(0, dr.bodyYaw, dr.fallDir * (Math.PI * 0.48) * ease);
+      dr.group.position.y = Math.max(0.08, dr.baseY * (1 - ease));
     }
 
     // 1. Dynamic Spawn & Boss Countdown Logic (unified across Easy / Normal / Advanced / Hard)
@@ -11470,7 +11554,25 @@ export class GameEngine {
 
       // Curated drop table per defeated tank robot (cycles 1..9 cleanly)
       const dropOrder = ((this.tanksDefeated - 1) % 9) + 1;
-      const dropSummary = this.spawnFixedRobotDrops(dropOrder, r.x, r.z);
+      let dropSummary = this.spawnFixedRobotDrops(dropOrder, r.x, r.z);
+
+      // 10th tank robot defeated in Advanced & Hard: 50% chance to drop Cinturão de Balas (+10)!
+      if (
+        (this.robotDifficulty === 'advanced' || this.robotDifficulty === 'hard') &&
+        this.tanksDefeated === 10 &&
+        Math.random() < 0.5
+      ) {
+        const bSpot = resolveMazeCollision(r.x - 0.85, r.z + 0.65, 0.35, this.getCurrentGrid());
+        if (
+          this.spawnDynamicPickup('belt', bSpot.x, bSpot.z, {
+            label: AMMO_HOLDER_SPECS.belt.name,
+            popFromX: r.x,
+            popFromZ: r.z,
+          })
+        ) {
+          dropSummary = dropSummary ? `${dropSummary} · Cinturão +10` : 'Cinturão +10';
+        }
+      }
 
       // 1% base (+50% in Easy) bonus chance on any defeated tank robot to drop POBRICKERS or Brown Capy!
       if (Math.random() < 0.01 * diffSpec.consumableChanceMult) {
@@ -11593,6 +11695,14 @@ export class GameEngine {
         popFromZ: rz,
       });
     };
+    const dropBelt = (slot: number) => {
+      const s = spotAt(slot);
+      this.spawnDynamicPickup('belt', s.x, s.z, {
+        label: AMMO_HOLDER_SPECS.belt.name,
+        popFromX: rx,
+        popFromZ: rz,
+      });
+    };
     const dropWeapon = (slot: number, lvl: WeaponLevel) => {
       const s = spotAt(slot);
       this.spawnDynamicPickup('weapon', s.x, s.z, {
@@ -11651,8 +11761,8 @@ export class GameEngine {
       case 7:
         dropNormalAmmo(0, 2);
         dropHealth(1);
-        dropDrum(2);
-        return '+2 Balas · Buff Vida · Tambor +6';
+        dropBelt(2);
+        return '+2 Balas · Buff Vida · Cinturão +10';
       case 8:
         dropHealth(0);
         dropSheets(1, 5);
@@ -11760,7 +11870,7 @@ export class GameEngine {
 
   /** Starts an expressive, lightweight first-person equip animation without blocking player movement! */
   private startAttachmentAnimation(
-    kind: 'quiver' | 'drum' | 'mouthpiece',
+    kind: 'quiver' | 'drum' | 'belt' | 'mouthpiece',
     mouthpieceLevel?: Exclude<MouthpieceLevel, 0>,
     oldMouthpieceLevel: MouthpieceLevel = 0,
     hadOldAmmoHolder = false,
@@ -11936,12 +12046,16 @@ export class GameEngine {
 
       if (side === 'left') {
         const hSpec = AMMO_HOLDER_SPECS[holderKind];
-        accentHex = holderKind === 'drum' ? '#f59e0b' : '#10b981';
+        accentHex = holderKind === 'belt' ? '#c084fc' : holderKind === 'drum' ? '#f59e0b' : '#10b981';
         title = hSpec.shortName;
-        badge = holderKind === 'drum' ? 'TAMBOR +6' : 'SUPORTE +3';
+        badge = holderKind === 'belt' ? 'CINTURÃO +10' : holderKind === 'drum' ? 'TAMBOR +6' : 'SUPORTE +3';
         stat1 = `+${hSpec.capacity} DARDOS NA ARMA`;
         stat2 =
-          holderKind === 'drum' ? 'RECARGA +5%  ·  MIRA -25%' : 'RECARGA +20%  ·  MIRA 100%';
+          holderKind === 'belt'
+            ? 'RECARGA +3% · MIRA -30% · MOV -8%'
+            : holderKind === 'drum'
+              ? 'RECARGA +5%  ·  MIRA -25%'
+              : 'RECARGA +20%  ·  MIRA 100%';
       } else {
         const lvl = (mouthpieceLevel === 0 ? 1 : mouthpieceLevel) as 1 | 2 | 3;
         const mSpec = MOUTHPIECE_SPECS[lvl];
@@ -12237,7 +12351,7 @@ export class GameEngine {
       (this.weaponSlots[1]?.holderDarts ?? 0);
     const dropsAvailable = this.collectibleDrops.filter((d) => !d.collected).length;
     const ammoPacksAvailable = this.pickups.filter(
-      (p) => !p.collected && (p.kind === 'ammo' || p.kind === 'quiver' || p.kind === 'drum'),
+      (p) => !p.collected && (p.kind === 'ammo' || p.kind === 'quiver' || p.kind === 'drum' || p.kind === 'belt'),
     ).length;
     const unopenedChests = this.chests.filter((c) => !c.opened).length;
 
