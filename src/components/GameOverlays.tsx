@@ -204,7 +204,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.22.0 BETA
+          ZARABATANAZ · v0.22.2 BETA
         </span>
       </div>
     </div>
@@ -915,32 +915,16 @@ const InventoryModal: React.FC<{
                   </span>
                 );
               })}
-
-              <div className="ml-1.5 flex flex-col gap-1">
-                <span className="font-mono-num text-[9.5px] font-bold tracking-wider text-white/60">
-                  NÍVEL {hud.bagLevel} DE 3
-                </span>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3].map((step) => (
-                    <span
-                      key={step}
-                      className={`h-1 w-4 rounded-full ${
-                        hud.bagLevel >= step ? 'bg-amber-400' : 'bg-white/15'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
             </div>
           </div>
 
           {/* Right: 6 Compact Supply & Consumable Chips */}
           <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
             {/* Darts */}
-            <div className="px-2.5 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-2">
-              <PaperDartDiagonalIcon className="w-5 h-5 text-cyan-300 shrink-0" />
+            <div className="px-2 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-1.5 min-w-0">
+              <PaperDartDiagonalIcon className="w-4 h-4 text-cyan-300 shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
+                <div className="font-display text-[8.5px] font-bold tracking-[0.05em] text-white/55 truncate">
                   DARDOS
                 </div>
                 <div className="font-mono-num text-xs font-bold text-white">
@@ -951,10 +935,10 @@ const InventoryModal: React.FC<{
             </div>
 
             {/* Paper Sheets */}
-            <div className="px-2.5 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-2">
-              <PaperSheetIcon className="w-5 h-5 text-white shrink-0" />
+            <div className="px-2 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-1.5 min-w-0">
+              <PaperSheetIcon className="w-4 h-4 text-white shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
+                <div className="font-display text-[8.5px] font-bold tracking-[0.05em] text-white/55 truncate">
                   FOLHAS
                 </div>
                 <div className="font-mono-num text-xs font-bold text-white">
@@ -965,10 +949,10 @@ const InventoryModal: React.FC<{
             </div>
 
             {/* Paper Strips */}
-            <div className="px-2.5 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-2">
-              <PaperStripIcon className="w-5 h-5 text-amber-200 shrink-0" />
+            <div className="px-2 py-2 rounded-md bg-white/[0.04] border border-white/10 flex items-center gap-1.5 min-w-0">
+              <PaperStripIcon className="w-4 h-4 text-amber-200 shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
+                <div className="font-display text-[8.5px] font-bold tracking-[0.05em] text-white/55 truncate">
                   TIRAS
                 </div>
                 <div className="font-mono-num text-xs font-bold text-white">
@@ -980,15 +964,15 @@ const InventoryModal: React.FC<{
 
             {/* Scissors */}
             <div
-              className={`px-2.5 py-2 rounded-md border flex items-center gap-2 ${
+              className={`px-2 py-2 rounded-md border flex items-center gap-1.5 min-w-0 ${
                 scisTier ? `${scisTier.bgClass} ${scisTier.borderClass}` : 'bg-white/[0.04] border-white/10'
               }`}
             >
               <Scissors
-                className={`w-5 h-5 shrink-0 ${scisTier ? scisTier.textClass : 'text-white/35'}`}
+                className={`w-4 h-4 shrink-0 ${scisTier ? scisTier.textClass : 'text-white/35'}`}
               />
               <div className="min-w-0">
-                <div className="font-display text-[9px] font-bold tracking-wider text-white/55">
+                <div className="font-display text-[8.5px] font-bold tracking-[0.05em] text-white/55 truncate">
                   TESOURA
                 </div>
                 <div
@@ -1002,10 +986,10 @@ const InventoryModal: React.FC<{
             </div>
 
             {/* Energy Drink (Brown Capy) */}
-            <div className="px-2.5 py-2 rounded-md bg-cyan-500/10 border border-cyan-400/30 flex items-center gap-2">
-              <EnergyCanIcon className="w-5 h-5 text-cyan-300 shrink-0" />
+            <div className="px-2 py-2 rounded-md bg-cyan-500/10 border border-cyan-400/30 flex items-center gap-1.5 min-w-0">
+              <EnergyCanIcon className="w-4 h-4 text-cyan-300 shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-[9px] font-bold tracking-wider text-cyan-200/75">
+                <div className="font-display text-[8.5px] font-bold tracking-[0.04em] text-cyan-200/75 truncate">
                   ENERGÉTICO
                 </div>
                 <div className="font-mono-num text-xs font-bold text-white">
@@ -1016,10 +1000,10 @@ const InventoryModal: React.FC<{
             </div>
 
             {/* Chocolate (POBRICKERS) */}
-            <div className="px-2.5 py-2 rounded-md bg-amber-500/10 border border-amber-400/30 flex items-center gap-2">
-              <ChocolateBarIcon className="w-5 h-5 text-amber-300 shrink-0" />
+            <div className="px-2 py-2 rounded-md bg-amber-500/10 border border-amber-400/30 flex items-center gap-1.5 min-w-0">
+              <ChocolateBarIcon className="w-4 h-4 text-amber-300 shrink-0" />
               <div className="min-w-0">
-                <div className="font-display text-[9px] font-bold tracking-wider text-amber-200/75">
+                <div className="font-display text-[8.5px] font-bold tracking-[0.04em] text-amber-200/75 truncate">
                   CHOCOLATE
                 </div>
                 <div className="font-mono-num text-xs font-bold text-white">

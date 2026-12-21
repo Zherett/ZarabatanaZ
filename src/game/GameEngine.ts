@@ -1761,6 +1761,9 @@ export class GameEngine {
         metalness: 0.02,
         emissive: new THREE.Color(0x000000),
         emissiveIntensity: 0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
 
       const rimGeo = new THREE.CylinderGeometry(def.radius + 0.04, def.radius + 0.04, 0.08, 32);
@@ -1771,12 +1774,12 @@ export class GameEngine {
 
       const faceGeo = new THREE.CircleGeometry(def.radius, 32);
       const frontFace = new THREE.Mesh(faceGeo, discMat);
-      frontFace.position.z = 0.043;
+      frontFace.position.z = 0.048;
       group.add(frontFace);
 
       if (!def.wallMount) {
         const backFace = new THREE.Mesh(faceGeo, discMat);
-        backFace.position.z = -0.043;
+        backFace.position.z = -0.048;
         backFace.rotation.y = Math.PI;
         group.add(backFace);
 

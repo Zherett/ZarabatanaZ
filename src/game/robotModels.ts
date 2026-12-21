@@ -119,6 +119,9 @@ export function createCardboardRobotModel(
     metalness: 0.02,
     emissive: new THREE.Color(0x000000),
     emissiveIntensity: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   disposables.push(cardboardMat, cardboardDarkMat, tapeMat, blackTapeMat, tubeMat, targetMat);
 
@@ -521,6 +524,9 @@ function createCardboardSpiderModel(
     metalness: 0.02,
     emissive: new THREE.Color(0x000000),
     emissiveIntensity: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   disposables.push(cardboardMat, cardboardDarkMat, tapeMat, blackTapeMat, redGemMat, lensMat, targetMat);
 
