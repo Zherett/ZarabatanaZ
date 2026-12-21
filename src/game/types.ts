@@ -43,6 +43,112 @@ export type GameMode =
   | 'gallery_range'
   | 'robot_invasion';
 
+export type RobotDifficulty = 'easy' | 'normal' | 'advanced' | 'hard';
+
+export interface RobotDifficultySpec {
+  id: RobotDifficulty;
+  name: string;
+  badge: string;
+  enemiesBeforeBoss: number;
+  maxActiveRobots: number;
+  spawnDelayMult: number;
+  fixedRespawnSeconds: number | null;
+  bossCountdownSeconds: number;
+  robotHpBonus: number;
+  bossIsSpider: boolean;
+  bossHp: number;
+  soundDetectMult: number;
+  startConsumables: number;
+  healDropMaxHp: number;
+  consumableChanceMult: number;
+  allowLooseAmmoDrops: boolean;
+  extraEasyAmmo: boolean;
+  doubleTankSpiderRule: boolean;
+}
+
+export const ROBOT_DIFFICULTY_SPECS: Record<RobotDifficulty, RobotDifficultySpec> = {
+  easy: {
+    id: 'easy',
+    name: 'FÁCIL',
+    badge: '+BALAS · +50% CHOC/CAPY',
+    enemiesBeforeBoss: 10,
+    maxActiveRobots: 3,
+    spawnDelayMult: 1.0,
+    fixedRespawnSeconds: null,
+    bossCountdownSeconds: 60,
+    robotHpBonus: 0,
+    bossIsSpider: false,
+    bossHp: 10,
+    soundDetectMult: 1.0,
+    startConsumables: 1,
+    healDropMaxHp: 80,
+    consumableChanceMult: 1.5,
+    allowLooseAmmoDrops: true,
+    extraEasyAmmo: true,
+    doubleTankSpiderRule: false,
+  },
+  normal: {
+    id: 'normal',
+    name: 'NORMAL',
+    badge: 'PADRÃO',
+    enemiesBeforeBoss: 10,
+    maxActiveRobots: 3,
+    spawnDelayMult: 1.0,
+    fixedRespawnSeconds: null,
+    bossCountdownSeconds: 60,
+    robotHpBonus: 0,
+    bossIsSpider: false,
+    bossHp: 10,
+    soundDetectMult: 1.0,
+    startConsumables: 1,
+    healDropMaxHp: 80,
+    consumableChanceMult: 1.0,
+    allowLooseAmmoDrops: true,
+    extraEasyAmmo: false,
+    doubleTankSpiderRule: false,
+  },
+  advanced: {
+    id: 'advanced',
+    name: 'AVANÇADO',
+    badge: '15+CHEFE · ARANHA CHEFE · SOM 1.5×',
+    enemiesBeforeBoss: 15,
+    maxActiveRobots: 4,
+    spawnDelayMult: 0.5,
+    fixedRespawnSeconds: null,
+    bossCountdownSeconds: 20,
+    robotHpBonus: 1,
+    bossIsSpider: true,
+    bossHp: 15,
+    soundDetectMult: 1.5,
+    startConsumables: 0,
+    healDropMaxHp: 60,
+    consumableChanceMult: 1.0,
+    allowLooseAmmoDrops: false,
+    extraEasyAmmo: false,
+    doubleTankSpiderRule: true,
+  },
+  hard: {
+    id: 'hard',
+    name: 'DIFÍCIL',
+    badge: '20+CHEFE · 5s RESPAWN · 20 HP CHEFE',
+    enemiesBeforeBoss: 20,
+    maxActiveRobots: 5,
+    spawnDelayMult: 0.5,
+    fixedRespawnSeconds: 5,
+    bossCountdownSeconds: 10,
+    robotHpBonus: 2,
+    bossIsSpider: true,
+    bossHp: 20,
+    soundDetectMult: 1.5,
+    startConsumables: 0,
+    healDropMaxHp: 40,
+    consumableChanceMult: 1.0,
+    allowLooseAmmoDrops: false,
+    extraEasyAmmo: false,
+    doubleTankSpiderRule: true,
+  },
+};
+
 export type MultiplayerMode = 'coop' | 'arena';
 
 /** Feature gate for Multiplayer (Co-op & Arena) */

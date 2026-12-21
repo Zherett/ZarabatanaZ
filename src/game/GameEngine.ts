@@ -111,6 +111,9 @@ import {
   RadarSnapshot,
   ReloadSource,
   RemotePlayerState,
+  ROBOT_DIFFICULTY_SPECS,
+  RobotDifficulty,
+  RobotDifficultySpec,
   SCISSORS_SPECS,
   ScissorsLevel,
   TARGET_SIZE_SPECS,
@@ -552,17 +555,30 @@ export class GameEngine {
   private mazeDispose: () => void = () => {};
   private targets: FloatingTarget[] = [];
   private robots: ActiveRobot[] = [];
+  private dyingRobots: Array<{
+    group: THREE.Group;
+    dispose: () => void;
+    age: number;
+    duration: number;
+    fallDir: number;
+    baseY: number;
+    bodyYaw: number;
+  }> = [];
   private enemyDarts: EnemyDart[] = [];
+  private robotDifficulty: RobotDifficulty = 'normal';
   private robotsDefeated = 0;
+  private tanksDefeated = 0;
   private robotsSpawnedCommon = 0;
   private spidersSpawned = 0;
   private spidersDefeated = 0;
+  private bossDefeated = false;
+  private recentTankKillTimes: number[] = [];
   // Pity / progression counters for Invasão Robótica drops
   private balloonsWithoutMouthpiece2 = 0;
   private balloonsWithoutMouthpiece3 = 0;
   private hasDroppedMouthpiece3FromBalloon = false;
   private chestsWithoutAmmoCrate = 0;
-  private readonly robotsTotalGoal = 10;
+  private robotsTotalGoal = 11;
   private robotSpawnTimer = 60;
   private robotSpawnDuration = 60;
   private bossPhase: 'none' | 'countdown' | 'active' = 'none';
@@ -1409,6 +1425,11 @@ export class GameEngine {
     this.canTargets = [];
     this.robots.forEach((r) => r.model.dispose());
     this.robots = [];
+    this.dyingRobots.forEach((dr) => {
+      this.worldDynamicGroup.remove(dr.group);
+      dr.dispose();
+    });
+    this.dyingRobots = [];
     this.enemyDarts = [];
     this.mpVisualDarts = [];
     this.targets.forEach((t) => t.discMat.dispose());
@@ -1468,18 +1489,25 @@ export class GameEngine {
     this.slideProgress = 0;
     this.isCrouching = false;
     this.crouchProgress = 0;
+    const diffSpec = this.getRobotDiffSpec();
     this.playerHealth = this.playerMaxHealth;
     this.damageFlash = 0;
     this.robotsDefeated = 0;
+    this.tanksDefeated = 0;
     this.robotsSpawnedCommon = 0;
     this.spidersSpawned = 0;
     this.spidersDefeated = 0;
+    this.bossDefeated = false;
+    this.recentTankKillTimes = [];
+    this.robotsTotalGoal = diffSpec.enemiesBeforeBoss + 1;
     this.balloonsWithoutMouthpiece2 = 0;
     this.balloonsWithoutMouthpiece3 = 0;
     this.hasDroppedMouthpiece3FromBalloon = false;
     this.chestsWithoutAmmoCrate = 0;
-    this.robotSpawnDuration = 60;
-    this.robotSpawnTimer = 60;
+    const initSpawnDelay =
+      diffSpec.fixedRespawnSeconds ?? Math.max(5, Math.round(60 * diffSpec.spawnDelayMult));
+    this.robotSpawnDuration = initSpawnDelay;
+    this.robotSpawnTimer = initSpawnDelay;
     this.bossPhase = 'none';
     this.slideDustTimer = 0;
     this.slideBuffered = false;
@@ -1504,8 +1532,8 @@ export class GameEngine {
     this.boostOrder = [];
     this.pobrickersRegenAccum = 0;
     this.clearConsumeAnimation();
-    this.pobrickersCount = mode === 'robot_invasion' ? 1 : 0;
-    this.brownCapyCount = mode === 'robot_invasion' ? 1 : 0;
+    this.pobrickersCount = mode === 'robot_invasion' ? diffSpec.startConsumables : 0;
+    this.brownCapyCount = mode === 'robot_invasion' ? diffSpec.startConsumables : 0;
     this.quickFireTimer = 0;
     this.quickFireFired = false;
     this.reloadKeyDown = false;
@@ -1911,6 +1939,17 @@ export class GameEngine {
 
     const activeLevel = this.getActiveWeapon().level;
     pickupDefs.forEach((def) => {
+      if (
+        mode === 'robot_invasion' &&
+        !this.canSpawnFloorPickup(def.kind, {
+          weaponLevel: def.weaponLevel,
+          mouthpieceLevel: def.mouthpieceLevel,
+          scissorsLevel: def.scissorsLevel,
+          ammoAmount: def.ammoAmount,
+        })
+      ) {
+        return;
+      }
       const cellCoord =
         def.kind === 'weapon' && weaponCellCursor < shuffledWeaponCells.length
           ? shuffledWeaponCells[weaponCellCursor++]
@@ -2440,13 +2479,16 @@ export class GameEngine {
     this.atmosphere.setDebugOverride(preset);
   }
 
-  public startGame(mode?: GameMode) {
+  public startGame(mode?: GameMode, robotDifficulty?: RobotDifficulty) {
     this.sound.unlock();
     this.multiplayerMode = null;
     this.multiplayerRoomCode = null;
     this.multiplayerPlayerCount = 0;
     this.clearRemoteAvatars();
     const targetMode = mode ?? this.gameMode;
+    if (targetMode === 'robot_invasion' && robotDifficulty) {
+      this.robotDifficulty = robotDifficulty;
+    }
     this.beginMatchCountdown(targetMode);
   }
 
@@ -4755,10 +4797,11 @@ export class GameEngine {
     const dropZ = resolved.z;
 
     const isRobotMode = this.gameMode === 'robot_invasion';
+    const diffSpec = this.getRobotDiffSpec();
     const active = this.getActiveWeapon();
 
-    // Invasão Robótica: Ammo Crate (+10 darts) unlocked in chests after 3rd tank robot (5% chance, pity at 10th chest)
-    if (isRobotMode && this.robotsDefeated >= 3) {
+    // Invasão Robótica: Ammo Crate (+10 darts) unlocked in chests after 3rd tank robot (ONLY when loose/chest ammo drops are allowed!)
+    if (isRobotMode && diffSpec.allowLooseAmmoDrops && this.tanksDefeated >= 3) {
       const pityTriggered = this.chestsWithoutAmmoCrate >= 9;
       if (pityTriggered || Math.random() < 0.05) {
         this.chestsWithoutAmmoCrate = 0;
@@ -4770,14 +4813,17 @@ export class GameEngine {
       this.chestsWithoutAmmoCrate += 1;
     }
 
-    // Invasão Robótica: Scaling loose dart chance in chests (1% base + 1% per defeated tank robot -> +2 darts!)
-    if (isRobotMode) {
-      const chestDartChance = 0.01 * (1 + this.robotsDefeated);
+    // Invasão Robótica: Loose dart chance in chests (disabled in Advanced/Hard; boosted up to 3 darts in Easy!)
+    if (isRobotMode && diffSpec.allowLooseAmmoDrops) {
+      const chestDartChance = diffSpec.extraEasyAmmo
+        ? Math.min(0.32, 0.16 + 0.02 * this.robotsDefeated)
+        : 0.01 * (1 + this.robotsDefeated);
       if (Math.random() < chestDartChance) {
-        const res = this.addDartsToPlayer(2);
+        const dartAmt = diffSpec.extraEasyAmmo ? 1 + Math.floor(Math.random() * 3) : 2;
+        const res = this.addDartsToPlayer(dartAmt);
         if (res.added > 0) {
           this.spawnChestReveal(chest, 'ammo');
-          const leftover = 2 - res.added;
+          const leftover = dartAmt - res.added;
           if (leftover > 0) {
             this.spawnDynamicPickup('ammo', dropX, dropZ, {
               ammoAmount: leftover,
@@ -4790,13 +4836,13 @@ export class GameEngine {
           this.showToast(`Baú aberto! +${res.added} Dardos de Papel`, 'gold');
         } else {
           this.spawnDynamicPickup('ammo', dropX, dropZ, {
-            ammoAmount: 2,
-            label: 'DARDOS DO BAÚ (+2)',
+            ammoAmount: dartAmt,
+            label: `DARDOS DO BAÚ (+${dartAmt})`,
             popFromX: chest.x,
             popFromY,
             popFromZ: chest.z,
           });
-          this.showToast('Baú aberto! +2 Dardos deixados à frente (bolsa cheia)', 'gold');
+          this.showToast(`Baú aberto! +${dartAmt} Dardos deixados à frente (bolsa cheia)`, 'gold');
         }
         this.emitHud();
         return;
@@ -4804,13 +4850,15 @@ export class GameEngine {
     }
 
     const roll = Math.random();
+    const chocChance = isRobotMode ? 0.05 * diffSpec.consumableChanceMult : 0.05;
+    const capyChance = isRobotMode ? 0.04 * diffSpec.consumableChanceMult : 0.04;
 
-    if (this.hasHealthMechanic() && roll < 0.05) {
-      // 5% chance: POBRICKERS Chocolate bar!
+    if (this.hasHealthMechanic() && roll < chocChance) {
+      // 5% base (+50% in Easy): POBRICKERS Chocolate bar!
       this.spawnConsumablePickup('pobrickers', dropX, dropZ, chest.x, chest.z, popFromY);
       this.showToast('Baú aberto! POBRICKERS encontrado!', 'gold');
-    } else if (roll < 0.09) {
-      // 4% chance: Brown Capy Energy Drink!
+    } else if (roll < chocChance + capyChance) {
+      // 4% base (+50% in Easy): Brown Capy Energy Drink!
       this.spawnConsumablePickup('brown_capy', dropX, dropZ, chest.x, chest.z, popFromY);
       this.showToast('Baú aberto! Brown Capy encontrado!', 'cyan');
     } else if (isRobotMode && this.robotsDefeated >= 5 && Math.random() < 0.10) {
@@ -5007,6 +5055,77 @@ export class GameEngine {
     this.emitHud();
   }
 
+  private getRobotDiffSpec(): RobotDifficultySpec {
+    return ROBOT_DIFFICULTY_SPECS[this.robotDifficulty];
+  }
+
+  private isSpiderVariant(variant: RobotVariant): boolean {
+    return variant === 'spider' || variant === 'spider_boss';
+  }
+
+  private isBossVariant(variant: RobotVariant): boolean {
+    return variant === 'boss' || variant === 'spider_boss';
+  }
+
+  /** Healing items NEVER drop in Robot Invasion unless player HP is at or below the difficulty threshold (80 / 60 / 40). */
+  private canDropHealing(): boolean {
+    if (!this.hasHealthMechanic()) return false;
+    if (this.gameMode === 'robot_invasion') {
+      return this.playerHealth <= this.getRobotDiffSpec().healDropMaxHp;
+    }
+    return true;
+  }
+
+  /**
+   * Enforces per-type floor item caps in Robot Invasion without changing WHERE items drop.
+   * Only paper_sheet and paper_strip are unlimited on the floor.
+   */
+  private canSpawnFloorPickup(
+    kind: PickupVisualKind | 'health_pack',
+    opts?: {
+      weaponLevel?: WeaponLevel;
+      mouthpieceLevel?: Exclude<MouthpieceLevel, 0>;
+      scissorsLevel?: Exclude<ScissorsLevel, 0>;
+      ammoAmount?: number;
+    },
+  ): boolean {
+    if (this.gameMode !== 'robot_invasion') return true;
+    if (kind === 'paper_sheet' || kind === 'paper_strip') return true;
+
+    const active = this.pickups.filter((p) => !p.collected);
+    if (kind === 'mouthpiece') {
+      const lvl = opts?.mouthpieceLevel ?? 1;
+      const cap = lvl === 1 ? 5 : lvl === 2 ? 3 : 2;
+      const count = active.filter((p) => p.kind === 'mouthpiece' && (p.mouthpieceLevel ?? 1) === lvl).length;
+      return count < cap;
+    }
+    if (kind === 'quiver') {
+      return active.filter((p) => p.kind === 'quiver').length < 3;
+    }
+    if (kind === 'drum') {
+      return active.filter((p) => p.kind === 'drum').length < 2;
+    }
+    if (kind === 'weapon') {
+      const lvl = opts?.weaponLevel ?? 2;
+      const count = active.filter((p) => p.kind === 'weapon' && p.weaponLevel === lvl).length;
+      return count < 3;
+    }
+    if (kind === 'scissors') {
+      const lvl = opts?.scissorsLevel ?? 1;
+      const count = active.filter((p) => p.kind === 'scissors' && (p.scissorsLevel ?? 1) === lvl).length;
+      return count < 2;
+    }
+    if (kind === 'ammo') {
+      const isCrate = (opts?.ammoAmount ?? 0) >= 10;
+      const count = active.filter((p) =>
+        isCrate ? p.kind === 'ammo' && (p.ammoAmount ?? 0) >= 10 : p.kind === 'ammo' && (p.ammoAmount ?? 0) < 10,
+      ).length;
+      return count < (isCrate ? 3 : 5);
+    }
+    // Bags, consumables (pobrickers, brown_capy), health packs, and boosts: max 2 each on floor
+    return active.filter((p) => p.kind === kind).length < 2;
+  }
+
   private spawnDynamicPickup(
     kind: PickupVisualKind,
     x: number,
@@ -5028,9 +5147,13 @@ export class GameEngine {
       popFromY?: number;
       popFromZ?: number;
       noAutoLootUntil?: number;
+      bypassFloorCap?: boolean;
       label: string;
     },
-  ) {
+  ): boolean {
+    if (!opts.bypassFloorCap && !this.canSpawnFloorPickup(kind, opts)) {
+      return false;
+    }
     const activeLevel = this.getActiveWeapon().level;
     const bagNextTier = (opts.forcedBagLevel ?? Math.min(3, this.bagLevel + 1)) as 1 | 2 | 3;
     const mesh = createPickupDisplay(
@@ -5075,6 +5198,7 @@ export class GameEngine {
       group: mesh,
       collected: false,
     });
+    return true;
   }
 
   private collectFloorPaperSheet(sheet: ActivePaperSheet) {
@@ -8701,19 +8825,27 @@ export class GameEngine {
       this.sound.playVantRadarPulse();
 
       const grid = this.getCurrentGrid();
-      const vantDrops: string[] = ['+2 Dardos'];
-      const dartSpot = resolveMazeCollision(balloon.x + 0.65, balloon.z, 0.36, grid, 0);
-      this.spawnDynamicPickup('ammo', dartSpot.x, dartSpot.z, {
-        ammoAmount: 2,
-        label: 'DARDOS VANT (+2)',
-        popFromX: balloon.x,
-        popFromZ: balloon.z,
-      });
+      const vantDiffSpec = this.getRobotDiffSpec();
+      const vantDrops: string[] = [];
+      if (this.gameMode !== 'robot_invasion' || vantDiffSpec.allowLooseAmmoDrops) {
+        const dartSpot = resolveMazeCollision(balloon.x + 0.65, balloon.z, 0.36, grid, 0);
+        if (
+          this.spawnDynamicPickup('ammo', dartSpot.x, dartSpot.z, {
+            ammoAmount: 2,
+            label: 'DARDOS VANT (+2)',
+            popFromX: balloon.x,
+            popFromZ: balloon.z,
+          })
+        ) {
+          vantDrops.push('+2 Dardos');
+        }
+      }
 
-      if (this.hasHealthMechanic() && Math.random() < 0.10) {
+      if (this.canDropHealing() && Math.random() < 0.10) {
         const healSpot = resolveMazeCollision(balloon.x - 0.65, balloon.z + 0.35, 0.36, grid, 0);
-        this.spawnHealthPackPickup(healSpot.x, healSpot.z, balloon.x, balloon.z);
-        vantDrops.push('Buff Cura');
+        if (this.spawnHealthPackPickup(healSpot.x, healSpot.z, balloon.x, balloon.z)) {
+          vantDrops.push('Buff Cura');
+        }
       }
 
       if (this.gameMode === 'robot_invasion') {
@@ -8762,8 +8894,10 @@ export class GameEngine {
       return;
     }
 
-    // 0.4% chance on common balloons to drop POBRICKERS or Brown Capy!
-    if (Math.random() < 0.004) {
+    // 0.4% base (+50% in Easy) chance on common balloons to drop POBRICKERS or Brown Capy!
+    const balloonConsChance =
+      this.gameMode === 'robot_invasion' ? 0.004 * this.getRobotDiffSpec().consumableChanceMult : 0.004;
+    if (Math.random() < balloonConsChance) {
       const cKind: 'pobrickers' | 'brown_capy' =
         this.hasHealthMechanic() && Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
       const cAngle = Math.random() * Math.PI * 2;
@@ -8776,9 +8910,9 @@ export class GameEngine {
       this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, balloon.x, balloon.z);
     }
 
-    // Independent chance for popped balloons to drop Red Health Pack (10% in Invasão Robótica) or regular Boost (28%)
+    // Independent chance for popped balloons to drop Red Health Pack (10% in Invasão Robótica, ONLY if HP <= threshold) or regular Boost (28%)
     let boostDropName: string | null = null;
-    if (this.hasHealthMechanic() && Math.random() < 0.10) {
+    if (this.canDropHealing() && Math.random() < 0.10) {
       const bAngle = Math.random() * Math.PI * 2;
       const bSpot = resolveMazeCollision(
         balloon.x + Math.cos(bAngle) * 0.72,
@@ -8786,8 +8920,9 @@ export class GameEngine {
         0.38,
         this.getCurrentGrid(),
       );
-      this.spawnHealthPackPickup(bSpot.x, bSpot.z, balloon.x, balloon.z);
-      boostDropName = 'VIDA +20';
+      if (this.spawnHealthPackPickup(bSpot.x, bSpot.z, balloon.x, balloon.z)) {
+        boostDropName = 'VIDA +20';
+      }
     } else if (Math.random() < 0.28) {
       const bAngle = Math.random() * Math.PI * 2;
       const bSpot = resolveMazeCollision(
@@ -8861,10 +8996,17 @@ export class GameEngine {
       }
     }
 
-    // Invasão Robótica: 30% Strips (+2), 20% Page (+1), 2% Extra Dart (+1), 48% Accessories
+    // Invasão Robótica: 30% Strips (+2), 20% Page (+1), Extra Dart (0% in Advanced/Hard, 2% Normal, 20% Easy), rest Accessories
+    const bDiffSpec = this.getRobotDiffSpec();
     const stripCutoff = isRobotMode ? 0.30 : 0.28;
     const sheetCutoff = isRobotMode ? 0.50 : 0.52;
-    const balloonAmmoCutoff = isRobotMode ? 0.52 : 0.72;
+    const balloonAmmoCutoff = isRobotMode
+      ? bDiffSpec.allowLooseAmmoDrops
+        ? bDiffSpec.extraEasyAmmo
+          ? 0.70
+          : 0.52
+        : 0.50
+      : 0.72;
     if (!robotMouthpieceDropped && bonusRoll < stripCutoff) {
       this.spawnDynamicPickup('paper_strip', bonusSpot.x, bonusSpot.z, {
         stripAmount: 2,
@@ -10147,9 +10289,10 @@ export class GameEngine {
     }
   }
 
-  /** Exclusive Red Health Boost (+20 HP) pickup — ONLY spawns in modes with Health mechanic! */
-  private spawnHealthPackPickup(x: number, z: number, popFromX?: number, popFromZ?: number) {
-    if (!this.hasHealthMechanic()) return;
+  /** Exclusive Red Health Boost (+20 HP) pickup — ONLY spawns in modes with Health mechanic & below difficulty HP threshold! */
+  private spawnHealthPackPickup(x: number, z: number, popFromX?: number, popFromZ?: number): boolean {
+    if (!this.canDropHealing()) return false;
+    if (!this.canSpawnFloorPickup('health_pack')) return false;
     const mesh = createHealthBoostPickupMesh();
     const hasPop = popFromX !== undefined && popFromZ !== undefined;
     mesh.position.set(hasPop ? popFromX : x, 0, hasPop ? popFromZ : z);
@@ -10166,6 +10309,7 @@ export class GameEngine {
       group: mesh,
       collected: false,
     });
+    return true;
   }
 
   /** 10-Dart Open Cardboard Ammo Crate dropped by defeated robots or late-game chests */
@@ -10175,7 +10319,8 @@ export class GameEngine {
     popFromX?: number,
     popFromZ?: number,
     popFromY?: number,
-  ) {
+  ): boolean {
+    if (!this.canSpawnFloorPickup('ammo', { ammoAmount: 10 })) return false;
     const mesh = createRobotAmmoCrateMesh(this.textures);
     const hasPop = popFromX !== undefined && popFromZ !== undefined;
     mesh.position.set(hasPop ? popFromX : x, 0, hasPop ? popFromZ : z);
@@ -10194,6 +10339,7 @@ export class GameEngine {
       group: mesh,
       collected: false,
     });
+    return true;
   }
 
   /**
@@ -10387,9 +10533,15 @@ export class GameEngine {
     return rev.length > 0 ? rev : [cellToWorld(goal.c, goal.r)];
   }
 
-  private spawnCardboardRobot(variant: RobotVariant, spiderOrder?: number) {
-    const isSpider = variant === 'spider';
-    const spawn = this.pickFarRobotSpawn(isSpider ? 11.5 : 6.0);
+  private spawnCardboardRobot(
+    variant: RobotVariant,
+    spiderOrder?: number,
+    overridePos?: { x: number; z: number },
+  ) {
+    const diffSpec = this.getRobotDiffSpec();
+    const isSpider = this.isSpiderVariant(variant);
+    const isBoss = this.isBossVariant(variant);
+    const spawn = overridePos ?? this.pickFarRobotSpawn(isSpider ? 10.5 : 6.0);
     const model = createCardboardRobotModel(variant, this.textures);
     const patrol = this.pickRandomRobotPatrolTarget(spawn.x, spawn.z);
     const waypoints = this.computeRobotWaypoints(
@@ -10407,10 +10559,11 @@ export class GameEngine {
     model.group.rotation.y = initYaw;
     this.worldDynamicGroup.add(model.group);
 
-    const isBoss = variant === 'boss';
-    const isFive = variant === 'five' || isBoss;
-    const hitsMax = isBoss ? 10 : isFive ? 3 : 2;
-    const clipMax = isFive ? 5 : isSpider ? 2 : 1;
+    const isFive = variant === 'five' || variant === 'boss';
+    const hitsMax = isBoss
+      ? diffSpec.bossHp
+      : (isFive ? 3 : 2) + diffSpec.robotHpBonus;
+    const clipMax = variant === 'boss' ? 5 : variant === 'spider_boss' ? 3 : isFive ? 5 : isSpider ? 2 : 1;
 
     this.robots.push({
       id: this.dynamicIdCounter++,
@@ -10425,32 +10578,32 @@ export class GameEngine {
       spiderOrder,
       hitsRemaining: hitsMax,
       hitsMax,
-      moveSpeed: isBoss ? 2.45 : isSpider ? 2.35 : isFive ? 1.8 : 2.0,
-      visionRange: isBoss ? 15.0 : isSpider ? 11.0 : 10.0,
+      moveSpeed: isBoss ? 2.55 : isSpider ? 2.35 : isFive ? 1.8 : 2.0,
+      visionRange: isBoss ? 18.0 : 15.0,
       proximityRange: 5.0,
-      state: 'patrol',
-      awareness: 0,
-      investigateX: spawn.x,
-      investigateZ: spawn.z,
-      investigateTimer: 0,
-      speedBoostTimer: 0,
-      recentPlayerTimer: 0,
+      state: overridePos ? 'chase' : 'patrol',
+      awareness: overridePos ? 1.0 : 0,
+      investigateX: overridePos ? this.playerPos.x : spawn.x,
+      investigateZ: overridePos ? this.playerPos.z : spawn.z,
+      investigateTimer: overridePos ? 8.0 : 0,
+      speedBoostTimer: overridePos ? 3.0 : 0,
+      recentPlayerTimer: overridePos ? 8.0 : 0,
       spottedReactionTimer: isBoss ? 0.4 : isSpider ? 0.6 : 0.8,
       hadVisualLastFrame: false,
       waypoints,
-      repathTimer: 0.6,
+      repathTimer: overridePos ? 0 : 0.6,
       stuckTimer: 0,
       patrolTargetX: patrol.x,
       patrolTargetZ: patrol.z,
-      lastSeenX: spawn.x,
-      lastSeenZ: spawn.z,
+      lastSeenX: overridePos ? this.playerPos.x : spawn.x,
+      lastSeenZ: overridePos ? this.playerPos.z : spawn.z,
       lostSightTimer: 0,
       scanPhase: Math.random() * Math.PI * 2,
       shotsInClip: clipMax,
       clipMax,
       shotCooldown: 0.6,
       reloadTimer: 0,
-      reloadDuration: isBoss ? 2.6 : isFive ? 3.2 : 2.2,
+      reloadDuration: isBoss ? 2.4 : isFive ? 3.2 : 2.2,
       hitFlashTimer: 0,
       stepSoundTimer: 0.12 + Math.random() * 0.15,
     });
@@ -10458,9 +10611,16 @@ export class GameEngine {
     if (isBoss) {
       this.bossPhase = 'active';
       this.sound.playBossAlert();
-      this.showToast('ALERTA! ROBÔ CHEFE DE PAPELÃO ENTROU NA ARENA!', 'red');
+      this.showToast(
+        variant === 'spider_boss'
+          ? 'ALERTA! ARANHA CHEFE DE PAPELÃO ESCURO ENTROU NA ARENA!'
+          : 'ALERTA! ROBÔ CHEFE DE PAPELÃO ENTROU NA ARENA!',
+        'red',
+      );
+    } else if (overridePos && isSpider) {
+      this.showToast('EMBOSCADA! Uma Aranha Robótica saiu de dentro do tanque destruído!', 'red');
     } else if (isSpider) {
-      this.showToast(`Aranha Robótica #${spiderOrder ?? this.spidersSpawned} surgiu na arena!`, 'red');
+      this.showToast(`Aranha Robótica entrou na arena! (${this.robots.length} ativos)`, 'red');
     } else {
       const label = variant === 'five' ? 'Robô 5 Canos' : 'Robô 1 Cano';
       this.showToast(`${label} entrou na arena! (${this.robots.length} ativos)`, 'gold');
@@ -10489,7 +10649,7 @@ export class GameEngine {
   ): { x: number; z: number } {
     const rows = grid.length;
     const cols = grid[0].length;
-    const isSpider = ally.variant === 'spider';
+    const isSpider = this.isSpiderVariant(ally.variant);
     const px = this.playerPos.x;
     const pz = this.playerPos.z;
     const pCol = THREE.MathUtils.clamp(Math.floor(px / CELL_SIZE), 1, cols - 2);
@@ -10515,7 +10675,7 @@ export class GameEngine {
         const rr = pRow + dr;
         if (rr <= 0 || rr >= rows - 1 || cc <= 0 || cc >= cols - 1) continue;
         const cell = grid[rr][cc];
-        if (cell === 1 || (cell === 2 && !isSpider)) continue;
+        if (cell === 1 || cell === 4 || ((cell === 2 || cell === 3) && !isSpider)) continue;
         const distCells = Math.hypot(dc, dr);
         if (distCells < 1.5 || distCells > 3.5) continue;
 
@@ -10538,10 +10698,12 @@ export class GameEngine {
   }
 
   private emitNoise(x: number, z: number, radius: number, kind: 'player' | 'balloon' | 'near_miss') {
+    const effectiveRadius =
+      this.gameMode === 'robot_invasion' ? radius * this.getRobotDiffSpec().soundDetectMult : radius;
     // Visual acoustic wave ripple on radar minimap (always shown for player & balloon noises!)
     if (kind === 'player' || kind === 'balloon') {
-      const duration = kind === 'balloon' ? 0.95 : Math.min(0.85, 0.42 + radius * 0.038);
-      this.soundRipples.push({ x, z, maxRadius: radius, age: 0, duration, kind });
+      const duration = kind === 'balloon' ? 0.95 : Math.min(0.85, 0.42 + effectiveRadius * 0.038);
+      this.soundRipples.push({ x, z, maxRadius: effectiveRadius, age: 0, duration, kind });
       if (this.soundRipples.length > 14) {
         this.soundRipples.shift();
       }
@@ -10549,7 +10711,7 @@ export class GameEngine {
     if (this.robots.length === 0) return;
     for (const r of this.robots) {
       const dist = Math.hypot(x - r.x, z - r.z);
-      if (dist <= radius) {
+      if (dist <= effectiveRadius) {
         this.alertRobotToNoise(r, x, z, kind);
       }
     }
@@ -10630,54 +10792,82 @@ export class GameEngine {
       }
     }
 
-    // 1. Dynamic Spawn & Boss Countdown Logic
-    const commonRemainingToSpawn = Math.max(0, 9 - this.robotsSpawnedCommon);
-    const activeTankCount = this.robots.filter((r) => r.variant !== 'spider').length;
+    // 0. Animate defeated robots tipping sideways & crushing like cardboard before vanishing
+    for (let i = this.dyingRobots.length - 1; i >= 0; i--) {
+      const dr = this.dyingRobots[i];
+      dr.age += dt;
+      if (dr.age >= dr.duration) {
+        this.worldDynamicGroup.remove(dr.group);
+        dr.dispose();
+        this.dyingRobots.splice(i, 1);
+        continue;
+      }
+      const tipEnd = 0.42;
+      if (dr.age <= tipEnd) {
+        const t = dr.age / tipEnd;
+        const ease = t * t;
+        dr.group.rotation.set(0, dr.bodyYaw, dr.fallDir * (Math.PI * 0.48) * ease);
+        dr.group.position.y = Math.max(0.06, dr.baseY * (1 - ease));
+      } else {
+        const t = Math.min(1, (dr.age - tipEnd) / Math.max(0.05, dr.duration - tipEnd));
+        const ease = t * t;
+        dr.group.rotation.set(0, dr.bodyYaw, dr.fallDir * (Math.PI * 0.48));
+        dr.group.scale.set(
+          1 + 0.22 * ease,
+          Math.max(0.05, 1 - 0.95 * ease),
+          1 + 0.22 * ease,
+        );
+        dr.group.position.y = 0.06 * (1 - ease);
+      }
+    }
+
+    // 1. Dynamic Spawn & Boss Countdown Logic (unified across Easy / Normal / Advanced / Hard)
+    const diffSpec = this.getRobotDiffSpec();
+    const commonRemainingToSpawn = Math.max(0, diffSpec.enemiesBeforeBoss - this.robotsSpawnedCommon);
     if (this.bossPhase === 'none') {
-      if (commonRemainingToSpawn > 0 && activeTankCount < 3) {
+      if (commonRemainingToSpawn > 0 && this.robots.length < diffSpec.maxActiveRobots) {
         this.robotSpawnTimer -= dt;
         if (this.robotSpawnTimer <= 0) {
-          const variant: RobotVariant =
-            this.robotsSpawnedCommon === 0
-              ? 'single'
-              : Math.random() < 0.5
-                ? 'single'
-                : 'five';
           this.robotsSpawnedCommon += 1;
-          const robotNum = this.robotsSpawnedCommon;
-          this.spawnCardboardRobot(variant);
-
-          // Spawn the 5 Cardboard Spider Robots simultaneously (in a DIFFERENT spot!) with the 1st, 3rd, 5th, 8th, and 9th tank robots!
-          const spiderTriggerMap: Record<number, number> = { 1: 1, 3: 2, 5: 3, 8: 4, 9: 5 };
-          const spiderOrder = spiderTriggerMap[robotNum];
-          if (spiderOrder && this.spidersSpawned < spiderOrder) {
-            this.spidersSpawned = spiderOrder;
-            this.spawnCardboardRobot('spider', spiderOrder);
+          const waveNum = this.robotsSpawnedCommon;
+          // Mix Tank Robots and Spider Robots smoothly (every 3rd wave enemy starting at #2 is a Spider!)
+          const spawnSpider = waveNum % 3 === 2;
+          if (spawnSpider) {
+            this.spidersSpawned += 1;
+            this.spawnCardboardRobot('spider', this.spidersSpawned);
+          } else {
+            const variant: RobotVariant =
+              waveNum === 1 ? 'single' : Math.random() < 0.5 ? 'single' : 'five';
+            this.spawnCardboardRobot(variant);
           }
 
-          const newTankCount = this.robots.filter((r) => r.variant !== 'spider').length;
-          if (this.robotsSpawnedCommon < 9 && newTankCount < 3) {
-            const nextDelay = this.getDynamicRobotSpawnDelay(newTankCount);
+          if (this.robotsSpawnedCommon < diffSpec.enemiesBeforeBoss && this.robots.length < diffSpec.maxActiveRobots) {
+            const nextDelay =
+              diffSpec.fixedRespawnSeconds ??
+              Math.max(5, Math.round(this.getDynamicRobotSpawnDelay(this.robots.length) * diffSpec.spawnDelayMult));
             this.robotSpawnDuration = nextDelay;
             this.robotSpawnTimer = nextDelay;
           } else {
             this.robotSpawnTimer = 0;
           }
         }
-      } else if (this.robotsDefeated >= 9 && this.spidersDefeated >= 5 && this.robots.length === 0) {
-        // ALL 9 common robots AND all 5 spiders defeated (0 active enemies on arena!) -> start 1:00 Boss countdown!
+      } else if (this.robotsSpawnedCommon >= diffSpec.enemiesBeforeBoss && this.robots.length === 0) {
+        // ALL wave enemies (including any ambush spiders) defeated -> start Boss countdown!
         this.bossPhase = 'countdown';
-        this.robotSpawnDuration = 60;
-        this.robotSpawnTimer = 60;
+        this.robotSpawnDuration = diffSpec.bossCountdownSeconds;
+        this.robotSpawnTimer = diffSpec.bossCountdownSeconds;
         this.sound.playBossAlert();
-        this.showToast('Todos os robôs e aranhas derrotados! O CHEFE surgirá em 1:00 — prepare-se!', 'red');
+        this.showToast(
+          `Todos os inimigos derrotados! O CHEFE surgirá em ${diffSpec.bossCountdownSeconds}s — prepare-se!`,
+          'red',
+        );
         this.emitHud();
       }
     } else if (this.bossPhase === 'countdown') {
       this.robotSpawnTimer -= dt;
       if (this.robotSpawnTimer <= 0) {
         this.robotSpawnTimer = 0;
-        this.spawnCardboardRobot('boss');
+        this.spawnCardboardRobot(diffSpec.bossIsSpider ? 'spider_boss' : 'boss');
       }
     }
 
@@ -10729,7 +10919,11 @@ export class GameEngine {
       if (r.speedBoostTimer > 0) r.speedBoostTimer = Math.max(0, r.speedBoostTimer - dt);
       if (r.recentPlayerTimer > 0) r.recentPlayerTimer = Math.max(0, r.recentPlayerTimer - dt);
 
-      const reactionBase = r.variant === 'boss' ? 0.4 : r.variant === 'spider' ? 0.6 : 0.8;
+      const reactionBase = this.isBossVariant(r.variant)
+        ? 0.4
+        : this.isSpiderVariant(r.variant)
+          ? 0.6
+          : 0.8;
 
       if (canSeePlayer) {
         r.lastSeenX = this.playerPos.x;
@@ -10814,8 +11008,8 @@ export class GameEngine {
         }
       }
 
-      // Determine movement target via BFS waypoints (Spiders can climb over half-walls grid === 2!)
-      const isSpider = r.variant === 'spider';
+      // Determine movement target via BFS waypoints (Spiders & Spider Boss can climb over half-walls & interior windows!)
+      const isSpider = this.isSpiderVariant(r.variant);
       r.repathTimer = Math.max(0, r.repathTimer - dt);
       let shouldDrive = true;
 
@@ -10887,6 +11081,7 @@ export class GameEngine {
         r.x = resolved.x;
         r.z = resolved.z;
 
+        let pushedByOther = false;
         for (const other of this.robots) {
           if (other.id === r.id) continue;
           const odx = r.x - other.x;
@@ -10896,7 +11091,15 @@ export class GameEngine {
             const push = (1.45 - od) * 0.5;
             r.x += (odx / od) * push;
             r.z += (odz / od) * push;
+            pushedByOther = true;
           }
+        }
+        // Re-clamp against maze walls & crates after separation push so tanks never clip into thin walls!
+        if (pushedByOther) {
+          const reMaze = resolveMazeCollision(r.x, r.z, colRad, grid, isSpider ? HALF_WALL_TOP : 0, isSpider);
+          const reBox = resolvePlatformBoxesCollision(reMaze.x, reMaze.z, colRad, r.y, CRATE_ONLY_BOXES);
+          r.x = reBox.x;
+          r.z = reBox.z;
         }
 
         if (actualMoved < step * 0.25) {
@@ -11163,17 +11366,19 @@ export class GameEngine {
       }
     }
 
+    const isBoss = this.isBossVariant(r.variant);
+    const isSpider = this.isSpiderVariant(r.variant);
     this.hitMarker = 'bullseye';
     this.hitMarkerTimer = 0.22;
     this.bullseyes += 1;
-    this.spawnImpactBurst(hitPoint, true, r.variant === 'boss' ? 0xdc2626 : 0xf59e0b);
+    this.spawnImpactBurst(hitPoint, true, isBoss ? 0xdc2626 : 0xf59e0b);
 
     if (r.hitsRemaining > 0) {
       this.sound.playTargetHit(true);
-      // High-pitched angry robotic screech: normal robots on every lost life; Boss specifically at 5/10 HP!
+      // High-pitched angry robotic screech: normal robots on every lost life; Boss at half HP!
       const { dist: screechDist, pan: screechPan } = this.getSpatialAudioParams(r.x, r.z);
-      if (r.variant === 'boss') {
-        if (r.hitsRemaining === 5) {
+      if (isBoss) {
+        if (r.hitsRemaining === Math.ceil(r.hitsMax / 2)) {
           this.sound.playRobotAngryScreech(screechDist, screechPan, true);
         }
       } else {
@@ -11181,76 +11386,138 @@ export class GameEngine {
       }
       this.score += 120;
       const name =
-        r.variant === 'boss'
-          ? 'CHEFE'
-          : r.variant === 'spider'
-            ? 'Aranha Robótica'
-            : r.variant === 'five'
-              ? 'Robô 5 Canos'
-              : 'Robô 1 Cano';
+        r.variant === 'spider_boss'
+          ? 'ARANHA CHEFE'
+          : r.variant === 'boss'
+            ? 'CHEFE'
+            : r.variant === 'spider'
+              ? 'Aranha Robótica'
+              : r.variant === 'five'
+                ? 'Robô 5 Canos'
+                : 'Robô 1 Cano';
       this.showToast(`Alvo acertado em ${name}! (${r.hitsRemaining}/${r.hitsMax} restantes)`, 'gold');
       this.recordDartHit(dart, name, 120);
       this.emitHud();
       return;
     }
 
-    // Robot / Spider defeated!
-    const isBoss = r.variant === 'boss';
-    const isSpider = r.variant === 'spider';
+    // Robot / Spider / Boss defeated -> hand off mesh to tumble & cardboard-crush death animation!
+    const diffSpec = this.getRobotDiffSpec();
     this.sound.playRobotDestroy(isBoss);
     this.spawnImpactBurst(new THREE.Vector3(r.x, r.y + 0.9, r.z), true, isBoss ? 0x7f1d1d : 0xcfa574);
-    this.worldDynamicGroup.remove(r.model.group);
-    r.model.dispose();
+    this.dyingRobots.push({
+      group: r.model.group,
+      dispose: r.model.dispose,
+      age: 0,
+      duration: 0.88,
+      fallDir: Math.random() < 0.5 ? 1 : -1,
+      baseY: r.y,
+      bodyYaw: r.bodyYaw,
+    });
     const idx = this.robots.indexOf(r);
     if (idx !== -1) this.robots.splice(idx, 1);
 
     this.targetsDestroyedCount += 1;
-    if (isSpider) {
-      this.spidersDefeated += 1;
-      this.score += 350;
-      const order = r.spiderOrder ?? this.spidersDefeated;
-      const dropSummary = this.spawnFixedSpiderDrops(order, r.x, r.z);
-      // 0.5% bonus chance on spiders to drop POBRICKERS or Brown Capy!
-      if (Math.random() < 0.005) {
-        const cKind: 'pobrickers' | 'brown_capy' = Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
-        const cSpot = resolveMazeCollision(r.x + 0.7, r.z + 0.7, 0.35, this.getCurrentGrid(), 0);
-        this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
-      }
-      this.showToast(`Aranha #${order}/5 derrotada! Drops: ${dropSummary}`, 'gold');
-      this.recordDartHit(dart, 'Aranha Robótica', 350);
+    this.robotsDefeated += 1;
+
+    if (isBoss) {
+      this.bossDefeated = true;
+      this.score += 1500;
+      this.showToast(
+        r.variant === 'spider_boss'
+          ? 'ARANHA CHEFE DERROTADA! VITÓRIA!'
+          : 'ROBÔ CHEFE DERROTADO! VITÓRIA!',
+        'gold',
+      );
+      this.recordDartHit(dart, r.variant === 'spider_boss' ? 'Aranha Chefe' : 'Robô Chefe', 1500);
+      this.checkVictoryCondition();
       this.emitHud();
       return;
     }
 
-    const robotPts = isBoss ? 1500 : r.variant === 'five' ? 450 : 300;
-    this.robotsDefeated += 1;
-    this.score += robotPts;
-
-    // Fixed scripted drop table per defeated tank robot (1st through 9th)!
-    const dropSummary = isBoss ? '' : this.spawnFixedRobotDrops(this.robotsDefeated, r.x, r.z);
-
-    // 1% bonus chance on any defeated tank robot to drop POBRICKERS or Brown Capy!
-    if (!isBoss && Math.random() < 0.01) {
-      const cKind: 'pobrickers' | 'brown_capy' = Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
-      const cSpot = resolveMazeCollision(r.x + 0.85, r.z - 0.65, 0.35, this.getCurrentGrid());
-      this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
+    // Easy mode bonus: every defeated enemy drops 1–2 extra loose darts!
+    if (diffSpec.extraEasyAmmo) {
+      const easyDarts = 1 + Math.floor(Math.random() * 2);
+      const eSpot = resolveMazeCollision(r.x - 0.65, r.z + 0.55, 0.35, this.getCurrentGrid(), 0);
+      this.spawnDynamicPickup('ammo', eSpot.x, eSpot.z, {
+        ammoAmount: easyDarts,
+        label: `DARDOS (+${easyDarts})`,
+        popFromX: r.x,
+        popFromZ: r.z,
+      });
     }
 
-    // Recompute dynamic spawn timer if we dropped below 3 active common tank robots
-    const remainingActiveTanks = this.robots.filter((x) => x.variant !== 'spider').length;
-    if (!isBoss && this.robotsSpawnedCommon < 9 && remainingActiveTanks < 3 && this.robotSpawnTimer <= 0) {
-      const nextDelay = this.getDynamicRobotSpawnDelay(remainingActiveTanks);
-      this.robotSpawnDuration = nextDelay;
-      this.robotSpawnTimer = nextDelay;
+    if (isSpider) {
+      this.spidersDefeated += 1;
+      this.score += 350;
+      const dropOrder = ((this.spidersDefeated - 1) % 5) + 1;
+      const dropSummary = this.spawnFixedSpiderDrops(dropOrder, r.x, r.z);
+      // 0.5% base (+50% in Easy) bonus chance on spiders to drop POBRICKERS or Brown Capy!
+      if (Math.random() < 0.005 * diffSpec.consumableChanceMult) {
+        const cKind: 'pobrickers' | 'brown_capy' = Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
+        const cSpot = resolveMazeCollision(r.x + 0.7, r.z + 0.7, 0.35, this.getCurrentGrid(), 0);
+        this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
+      }
+      this.showToast(
+        `Aranha derrotada (${this.robotsDefeated}/${this.robotsTotalGoal})!${dropSummary ? ` Drops: ${dropSummary}` : ''}`,
+        'gold',
+      );
+      this.recordDartHit(dart, 'Aranha Robótica', 350);
+    } else {
+      const robotPts = r.variant === 'five' ? 450 : 300;
+      this.tanksDefeated += 1;
+      this.score += robotPts;
+
+      // Curated drop table per defeated tank robot (cycles 1..9 cleanly)
+      const dropOrder = ((this.tanksDefeated - 1) % 9) + 1;
+      const dropSummary = this.spawnFixedRobotDrops(dropOrder, r.x, r.z);
+
+      // 1% base (+50% in Easy) bonus chance on any defeated tank robot to drop POBRICKERS or Brown Capy!
+      if (Math.random() < 0.01 * diffSpec.consumableChanceMult) {
+        const cKind: 'pobrickers' | 'brown_capy' = Math.random() < 0.5 ? 'pobrickers' : 'brown_capy';
+        const cSpot = resolveMazeCollision(r.x + 0.85, r.z - 0.65, 0.35, this.getCurrentGrid());
+        this.spawnConsumablePickup(cKind, cSpot.x, cSpot.z, r.x, r.z);
+      }
+
+      // Special Advanced & Hard rule: defeating 2 Tank Robots within 20s spawns an ambush Spider from inside the 2nd tank!
+      if (diffSpec.doubleTankSpiderRule) {
+        const nowSec = this.elapsedSeconds;
+        this.recentTankKillTimes = this.recentTankKillTimes.filter((t) => nowSec - t <= 20.0);
+        this.recentTankKillTimes.push(nowSec);
+        if (this.recentTankKillTimes.length >= 2) {
+          this.recentTankKillTimes = [];
+          this.spidersSpawned += 1;
+          this.robotsTotalGoal += 1;
+          const ambushPos = resolveMazeCollision(r.x, r.z, 0.52, this.getCurrentGrid(), 0, true);
+          this.spawnCardboardRobot('spider', this.spidersSpawned, ambushPos);
+        }
+      }
+
+      this.showToast(
+        `Robô derrotado (${this.robotsDefeated}/${this.robotsTotalGoal})!${dropSummary ? ` Drops: ${dropSummary}` : ''}`,
+        'gold',
+      );
+      this.recordDartHit(dart, 'Robô', robotPts);
     }
 
-    this.showToast(
-      isBoss
-        ? 'ROBÔ CHEFE DERROTADO! VITÓRIA!'
-        : `Robô #${this.robotsDefeated}/10 derrotado! Drops: ${dropSummary}`,
-      'gold',
-    );
-    this.recordDartHit(dart, isBoss ? 'Robô Chefe' : 'Robô', robotPts);
+    // Recompute respawn timer when below max active enemies (Hard always triggers 5s respawn!)
+    if (this.robotsSpawnedCommon < diffSpec.enemiesBeforeBoss && this.robots.length < diffSpec.maxActiveRobots) {
+      if (diffSpec.fixedRespawnSeconds !== null) {
+        this.robotSpawnDuration = diffSpec.fixedRespawnSeconds;
+        this.robotSpawnTimer = Math.min(
+          this.robotSpawnTimer > 0 ? this.robotSpawnTimer : diffSpec.fixedRespawnSeconds,
+          diffSpec.fixedRespawnSeconds,
+        );
+      } else if (this.robotSpawnTimer <= 0) {
+        const nextDelay = Math.max(
+          5,
+          Math.round(this.getDynamicRobotSpawnDelay(this.robots.length) * diffSpec.spawnDelayMult),
+        );
+        this.robotSpawnDuration = nextDelay;
+        this.robotSpawnTimer = nextDelay;
+      }
+    }
+
     this.checkVictoryCondition();
     this.emitHud();
   }
@@ -11269,6 +11536,7 @@ export class GameEngine {
       this.spawnRobotAmmoBox15(s.x, s.z, rx, rz);
     };
     const dropNormalAmmo = (slot: number, amount = 4) => {
+      if (!this.getRobotDiffSpec().allowLooseAmmoDrops) return;
       const s = spotAt(slot);
       this.spawnDynamicPickup('ammo', s.x, s.z, {
         ammoAmount: amount,
@@ -11416,6 +11684,7 @@ export class GameEngine {
     };
 
     const dropDarts = (slot: number, amount: number) => {
+      if (!this.getRobotDiffSpec().allowLooseAmmoDrops) return;
       const s = spotAt(slot);
       this.spawnDynamicPickup('ammo', s.x, s.z, {
         ammoAmount: amount,
@@ -11909,7 +12178,7 @@ export class GameEngine {
 
   private checkVictoryCondition() {
     if (this.gameMode === 'robot_invasion') {
-      if (this.robotsDefeated >= this.robotsTotalGoal && this.phase === 'playing') {
+      if ((this.bossDefeated || this.robotsDefeated >= this.robotsTotalGoal) && this.phase === 'playing') {
         this.phase = 'victory';
         this.wasPointerLocked = false;
         if (document.pointerLockElement === this.renderer.domElement) {
@@ -12073,13 +12342,15 @@ export class GameEngine {
       robotsDefeated: this.robotsDefeated,
       robotsTotal: this.robotsTotalGoal,
       nextRobotSpawnProgress:
-        this.robotSpawnDuration > 0
-          ? THREE.MathUtils.clamp(1 - this.robotSpawnTimer / this.robotSpawnDuration, 0, 1)
-          : 0,
+        this.bossPhase === 'none' && this.robots.length >= this.getRobotDiffSpec().maxActiveRobots
+          ? 1
+          : this.robotSpawnDuration > 0
+            ? THREE.MathUtils.clamp(1 - this.robotSpawnTimer / this.robotSpawnDuration, 0, 1)
+            : 0,
       nextRobotSpawnSeconds: Math.max(0, this.robotSpawnTimer),
       bossPhase: this.bossPhase,
-      bossHitsRemaining: this.robots.find((r) => r.variant === 'boss')?.hitsRemaining ?? 0,
-      bossHitsMax: 10,
+      bossHitsRemaining: this.robots.find((r) => this.isBossVariant(r.variant))?.hitsRemaining ?? 0,
+      bossHitsMax: this.getRobotDiffSpec().bossHp,
       paperSheets: this.paperSheets,
       paperSheetsMax: this.getPaperSheetsMax(),
       paperStrips: this.paperStrips,
@@ -12211,7 +12482,7 @@ export class GameEngine {
     // VANT active (10s): reveal live enemy positions (robots in Invasão Robótica & opponents in Arena!)
     if (this.vantRevealTimer > 0) {
       for (const r of this.robots) {
-        blips.push({ x: r.x, z: r.z, type: r.variant === 'boss' ? 'boss' : 'enemy' });
+        blips.push({ x: r.x, z: r.z, type: this.isBossVariant(r.variant) ? 'boss' : 'enemy' });
       }
       if (this.multiplayerMode === 'arena') {
         for (const av of this.remoteAvatars.values()) {

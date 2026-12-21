@@ -9,7 +9,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { GameMode } from '../game/types';
+import { GameMode, ROBOT_DIFFICULTY_SPECS, RobotDifficulty } from '../game/types';
 import {
   DartTargetEmblem,
   KarambitSilhouette,
@@ -378,7 +378,7 @@ const MODE_BRIEFINGS: Record<GameMode, ModeBriefingConfig> = {
 interface ModeBriefingModalProps {
   mode: GameMode;
   onBack: () => void;
-  onStartMode: (mode: GameMode) => void;
+  onStartMode: (mode: GameMode, robotDifficulty?: RobotDifficulty) => void;
 }
 
 export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
@@ -388,14 +388,18 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
 }) => {
   const cfg = MODE_BRIEFINGS[mode];
   const [dontShowAgain, setDontShowAgain] = useState<boolean>(() => isModeBriefingSkipped(mode));
+  const [robotDifficulty, setRobotDifficulty] = useState<RobotDifficulty>('normal');
+  const isRobotMode = mode === 'robot_invasion';
+  const diffSpec = ROBOT_DIFFICULTY_SPECS[robotDifficulty];
 
   useEffect(() => {
     setDontShowAgain(isModeBriefingSkipped(mode));
+    if (mode === 'robot_invasion') setRobotDifficulty('normal');
   }, [mode]);
 
   const handleConfirm = () => {
-    setModeBriefingSkipped(mode, dontShowAgain);
-    onStartMode(mode);
+    if (!isRobotMode) setModeBriefingSkipped(mode, dontShowAgain);
+    onStartMode(mode, isRobotMode ? robotDifficulty : undefined);
   };
 
   useEffect(() => {
@@ -407,13 +411,13 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
       } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
         e.preventDefault();
         e.stopPropagation();
-        setModeBriefingSkipped(mode, dontShowAgain);
-        onStartMode(mode);
+        if (!isRobotMode) setModeBriefingSkipped(mode, dontShowAgain);
+        onStartMode(mode, isRobotMode ? robotDifficulty : undefined);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [mode, dontShowAgain, onBack, onStartMode]);
+  }, [mode, dontShowAgain, isRobotMode, robotDifficulty, onBack, onStartMode]);
 
   return (
     <div
@@ -466,7 +470,55 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
         </div>
 
         {/* Standardized 2-Column Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-12 gap-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 flex flex-col gap-4">
+          {isRobotMode && (
+            <div className="p-3 rounded-sm bg-black/40 border border-red-400/35">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="font-display text-[11px] font-extrabold tracking-[0.16em] text-red-300 uppercase">
+                  DIFICULDADE DA INVASÃO
+                </span>
+                <span className="font-mono-num text-[10px] font-bold text-amber-200/90">
+                  {diffSpec.badge}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(['easy', 'normal', 'advanced', 'hard'] as RobotDifficulty[]).map((id) => {
+                  const s = ROBOT_DIFFICULTY_SPECS[id];
+                  const active = robotDifficulty === id;
+                  const activeClass =
+                    id === 'easy'
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.28)]'
+                      : id === 'normal'
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
+                        : id === 'advanced'
+                          ? 'bg-orange-500/25 border-orange-400 text-orange-200 shadow-[0_0_12px_rgba(251,146,60,0.3)]'
+                          : 'bg-red-600/30 border-red-400 text-red-100 shadow-[0_0_14px_rgba(248,113,113,0.35)]';
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setRobotDifficulty(id)}
+                      className={`px-3 py-2 rounded-sm border text-center font-display text-xs font-extrabold tracking-[0.14em] transition-all cursor-pointer ${
+                        active
+                          ? activeClass
+                          : 'bg-white/[0.04] border-white/15 text-white/65 hover:text-white hover:border-white/35'
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-white/75 font-mono-num">
+                <span>Inimigos: {diffSpec.enemiesBeforeBoss} + Chefe</span>
+                <span>Máx. ativos: {diffSpec.maxActiveRobots}</span>
+                <span>Chefe: {diffSpec.bossIsSpider ? `Aranha Escura (${diffSpec.bossHp} HP)` : `Tanque (${diffSpec.bossHp} HP)`}</span>
+                <span>Cura: ≤{diffSpec.healDropMaxHp} HP</span>
+                <span>Som: {diffSpec.soundDetectMult}×</span>
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
           {/* Left Column: Rules & Loot */}
           <div className="md:col-span-7 flex flex-col justify-between gap-4">
             <section>
@@ -527,19 +579,26 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
               ))}
             </div>
           </div>
+          </div>
         </div>
 
         {/* Fixed Bottom Footer with "Não mostrar novamente", VOLTAR & INICIAR */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-white/12 bg-black/35">
-          <label className="flex items-center gap-2 text-[11.5px] text-white/70 hover:text-white/90 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => setDontShowAgain(e.target.checked)}
-              className="w-3.5 h-3.5 accent-amber-400 cursor-pointer"
-            />
-            <span>Não mostrar novamente neste modo</span>
-          </label>
+          {!isRobotMode ? (
+            <label className="flex items-center gap-2 text-[11.5px] text-white/70 hover:text-white/90 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={dontShowAgain}
+                onChange={(e) => setDontShowAgain(e.target.checked)}
+                className="w-3.5 h-3.5 accent-amber-400 cursor-pointer"
+              />
+              <span>Não mostrar novamente neste modo</span>
+            </label>
+          ) : (
+            <span className="text-[11px] text-white/50">
+              Escolha a dificuldade antes de iniciar a Invasão Robótica
+            </span>
+          )}
 
           <div className="flex items-center gap-3 ml-auto">
             <button

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createCardboardLootBoxMesh } from './shoeboxChest';
 import { ProceduralTextures } from './textures';
 
-export type RobotVariant = 'single' | 'five' | 'boss' | 'spider';
+export type RobotVariant = 'single' | 'five' | 'boss' | 'spider' | 'spider_boss';
 
 export interface RobotModelInstance {
   group: THREE.Group;
@@ -72,8 +72,8 @@ export function createCardboardRobotModel(
   variant: RobotVariant,
   textures: ProceduralTextures,
 ): RobotModelInstance {
-  if (variant === 'spider') {
-    return createCardboardSpiderModel(textures);
+  if (variant === 'spider' || variant === 'spider_boss') {
+    return createCardboardSpiderModel(textures, variant === 'spider_boss');
   }
   const isBoss = variant === 'boss';
   const isFive = variant === 'five' || isBoss;
@@ -470,40 +470,44 @@ export function createCardboardRobotModel(
  * - 6 articulated corrugated cardboard legs with circular knee discs & triangular feet (animated tripod gait!)
  * - Circular bullseye target mounted on a cardboard stem on TOP OF ITS BACK (weak point — 2 shots to defeat!)
  */
-function createCardboardSpiderModel(textures: ProceduralTextures): RobotModelInstance {
+function createCardboardSpiderModel(
+  textures: ProceduralTextures,
+  isSpiderBoss = false,
+): RobotModelInstance {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const legPivots: THREE.Group[] = [];
+  const bossScale = isSpiderBoss ? 1.44 : 1.0;
 
   const cardboardMat = new THREE.MeshStandardMaterial({
     map: textures.cardboardMap,
-    color: 0xcfa574,
+    color: isSpiderBoss ? 0x523927 : 0xcfa574,
     roughness: 0.88,
     metalness: 0.02,
   });
   const cardboardDarkMat = new THREE.MeshStandardMaterial({
     map: textures.cardboardEdgeMap,
-    color: 0xa1794e,
+    color: isSpiderBoss ? 0x362317 : 0xa1794e,
     roughness: 0.92,
     metalness: 0.02,
   });
   const tapeMat = new THREE.MeshStandardMaterial({
     map: textures.tapeMap,
-    color: 0xdfd0b0,
+    color: isSpiderBoss ? 0x57483a : 0xdfd0b0,
     roughness: 0.56,
     metalness: 0.04,
   });
   const blackTapeMat = new THREE.MeshStandardMaterial({
-    color: 0x1b1d21,
+    color: 0x14161a,
     roughness: 0.45,
-    metalness: 0.12,
+    metalness: 0.14,
   });
   const redGemMat = new THREE.MeshStandardMaterial({
-    color: 0xdc2626,
-    emissive: new THREE.Color(0x991b1b),
-    emissiveIntensity: 0.35,
-    roughness: 0.35,
-    metalness: 0.1,
+    color: isSpiderBoss ? 0xff1f1f : 0xdc2626,
+    emissive: new THREE.Color(isSpiderBoss ? 0xdc2626 : 0x991b1b),
+    emissiveIntensity: isSpiderBoss ? 0.95 : 0.35,
+    roughness: 0.3,
+    metalness: 0.12,
     flatShading: true,
   });
   const lensMat = new THREE.MeshStandardMaterial({
@@ -675,6 +679,10 @@ function createCardboardSpiderModel(textures: ProceduralTextures): RobotModelIns
   headPivot.add(spiderLed);
   disposables.push(spiderLedMat, spiderLedGeo);
 
+  if (isSpiderBoss) {
+    headPivot.scale.setScalar(bossScale);
+  }
+
   return {
     group,
     headPivot,
@@ -685,10 +693,10 @@ function createCardboardSpiderModel(textures: ProceduralTextures): RobotModelIns
     legPivots,
     muzzleLocalPos: new THREE.Vector3(0, 0.415, 1.12),
     targetLocalCenter: new THREE.Vector3(0, targetCenterY, -0.02),
-    targetRadius,
-    eyeHeight: 0.72,
-    bodyRadius: 0.56,
-    bodyHeight: 0.82,
+    targetRadius: targetRadius * bossScale,
+    eyeHeight: 0.72 * bossScale,
+    bodyRadius: 0.56 * bossScale,
+    bodyHeight: 0.82 * bossScale,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

@@ -14,6 +14,7 @@ import {
   GameSettings,
   MultiplayerMode,
   RadarSnapshot,
+  RobotDifficulty,
   WeaponLevel,
 } from './game/types';
 
@@ -335,8 +336,8 @@ export default function App() {
     [],
   );
 
-  const handleStart = useCallback((mode: GameMode) => {
-    engineRef.current?.startGame(mode);
+  const handleStart = useCallback((mode: GameMode, robotDifficulty?: RobotDifficulty) => {
+    engineRef.current?.startGame(mode, robotDifficulty);
   }, []);
 
   const handleResume = useCallback(() => {

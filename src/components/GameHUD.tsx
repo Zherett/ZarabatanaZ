@@ -420,7 +420,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               ? Math.max(0, Math.min(1, hud.bossHitsRemaining / Math.max(1, hud.bossHitsMax)))
               : isBossCountdown
                 ? Math.max(0, Math.min(1, hud.nextRobotSpawnProgress))
-                : hud.robotsActive >= 3 || hud.robotsDefeated + hud.robotsActive >= 9
+                : hud.robotsDefeated + hud.robotsActive >= Math.max(1, hud.robotsTotal - 1) ||
+                    hud.nextRobotSpawnProgress >= 1
                   ? 1
                   : Math.max(0, Math.min(1, hud.nextRobotSpawnProgress));
             const dashOffset = circ * (1 - ringPct);
@@ -428,7 +429,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               ? '#ef4444'
               : isBossCountdown
                 ? '#f97316'
-                : hud.robotsActive >= 3
+                : hud.nextRobotSpawnProgress >= 1
                   ? '#f59e0b'
                   : '#38bdf8';
 

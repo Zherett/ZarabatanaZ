@@ -44,6 +44,7 @@ import {
   MULTIPLAYER_ENABLED,
   MULTIPLAYER_MODE_SPECS,
   MultiplayerMode,
+  RobotDifficulty,
   SCISSORS_SPECS,
   TIER_AURA_SPECS,
   WEAPON_SPECS,
@@ -71,7 +72,7 @@ interface GameOverlaysProps {
   onJoinMpRoom: (code: string, nickname: string, serverUrl?: string) => void;
   onLeaveMpRoom: () => void;
   onStartMpMatch: () => void;
-  onStart: (mode: GameMode) => void;
+  onStart: (mode: GameMode, robotDifficulty?: RobotDifficulty) => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnToMenu: () => void;
@@ -197,7 +198,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.18.0 BETA
+          ZARABATANAZ · v0.19.0 BETA
         </span>
       </div>
     </div>
@@ -942,7 +943,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const launchOrShowBriefing = (mode: GameMode, origin: 'modes' | 'range') => {
     setHowToPlayOpen(false);
     setSettingsOpen(false);
-    if (isModeBriefingSkipped(mode)) {
+    if (mode !== 'robot_invasion' && isModeBriefingSkipped(mode)) {
       setRangeSelectOpen(false);
       setModeSelectOpen(false);
       setBriefingMode(null);
@@ -1442,12 +1443,12 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
             setModeSelectOpen(true);
           }
         }}
-        onStartMode={(targetMode) => {
+        onStartMode={(targetMode, robotDifficulty) => {
           onPlayMenuNavSound(true);
           setBriefingMode(null);
           setModeSelectOpen(false);
           setRangeSelectOpen(false);
-          onStart(targetMode);
+          onStart(targetMode, robotDifficulty);
         }}
       />
     );
