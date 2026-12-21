@@ -146,6 +146,7 @@ import {
   FirstPersonHands,
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
+  SHOEBOX_COLOR_ORDER,
   updateBagPickupVisual,
   updatePickupComparisonArrow,
   updatePickupTierAura,
@@ -1836,15 +1837,16 @@ export class GameEngine {
       });
     }
 
-    // 3. Spawn small wooden supply chests ("Baús")
+    // 3. Spawn articulated weathered cardboard loot boxes (4 color variations across the map)
     const chestDefs =
       mode === 'free_play' || mode === 'robot_invasion' ? CHEST_SPAWNS_FREE : CHEST_SPAWNS_TIME;
-    chestDefs.forEach((def) => {
+    chestDefs.forEach((def, idx) => {
       const cell = cellToWorld(def.col, def.row);
       const cx = cell.x + def.ox;
       const cy = def.y ?? 0;
       const cz = cell.z + def.oz;
-      const built = createLootChestMesh(this.textures.chestMap, this.weaponMats);
+      const boxVariant = SHOEBOX_COLOR_ORDER[idx % SHOEBOX_COLOR_ORDER.length];
+      const built = createLootChestMesh(this.textures.chestMap, this.weaponMats, boxVariant);
       built.group.position.set(cx, cy, cz);
       built.group.rotation.y = def.rotY;
       this.worldDynamicGroup.add(built.group);
