@@ -6,7 +6,6 @@ import {
   Play,
   ShieldAlert,
   Swords,
-  Volume2,
   X,
 } from 'lucide-react';
 import { GameMode, ROBOT_DIFFICULTY_SPECS, RobotDifficulty } from '../game/types';
@@ -57,7 +56,6 @@ interface ModeBriefingConfig {
   accentGlow: string;
   icon: React.ReactNode;
   rules: string[];
-  loot: string[];
   items: BriefingItemCard[];
 }
 
@@ -141,33 +139,27 @@ const MODE_BRIEFINGS: Record<GameMode, ModeBriefingConfig> = {
     icon: <Clock className="w-5 h-5 text-amber-300 shrink-0" />,
     rules: [
       'Destrua os 15 alvos no menor tempo possível.',
-      'Sem mesa de craft — gerencie sua munição em movimento.',
-      '30% de chance de recuperar dardos ao acertar alvos.',
-      'Alvos aparecem no minimapa para guiar sua rota.',
-    ],
-    loot: [
-      '6 baús únicos nos nichos (não reaparecem).',
-      'Armas, bocais, bolsas e dardos avulsos espalhados pelo chão.',
+      'Sem mesa de craft — gerencie sua munição pelo mapa.',
     ],
     items: [
       {
         name: 'Zarabatana + Tambor',
-        note: 'Armas Nv.1 a 7 no mapa',
-        renderVisual: () => <WeaponSilhouette level={3} ammoHolder="drum" className="w-16 h-6 text-amber-200" />,
+        note: 'Armas Nv.1 a 7',
+        renderVisual: () => <WeaponSilhouette level={3} ammoHolder="drum" className="w-14 h-5 text-amber-200" />,
       },
       {
         name: 'Dardos Avulsos',
-        note: '+3 dardos pelo chão',
-        renderVisual: () => <PaperDartDiagonalIcon className="w-7 h-7 text-white" />,
+        note: 'Munição no mapa',
+        renderVisual: () => <PaperDartDiagonalIcon className="w-6 h-6 text-white" />,
       },
       {
         name: 'Baú Único',
-        note: 'Armas, munição e upgrades',
+        note: 'Armas e upgrades',
         renderVisual: () => <ChestSvgIcon />,
       },
       {
         name: 'Bocal (Nv.1–3)',
-        note: 'Menos queda do dardo',
+        note: 'Mais alcance',
         renderVisual: () => <MouthpieceSvgIcon />,
       },
     ],
@@ -183,39 +175,34 @@ const MODE_BRIEFINGS: Record<GameMode, ModeBriefingConfig> = {
     accentGlow: 'shadow-[0_0_32px_rgba(16,185,129,0.26)]',
     icon: <Compass className="w-5 h-5 text-emerald-300 shrink-0" />,
     rules: [
-      'Exploração livre no Pátio de Tijolos com muros baixos escaláveis.',
-      'Alvos fixos, flutuantes, drones e balões reaparecem continuamente.',
-      'Ciclo dinâmico de iluminação: Manhã → Meio-dia → Pôr do Sol → Noite.',
-    ],
-    loot: [
-      'Baús com respawn (em nichos e sobre muretas) + armas e tesouras no chão.',
-      'Colete folhas de papel para fabricar novos dardos nas mesas.',
+      'Explore o pátio livremente com alvos, drones e balões infinitos.',
+      'Ciclo dinâmico de dia e noite sem limite de tempo.',
     ],
     items: [
       {
         name: 'Cano Quíntuplo',
-        note: 'Até Nv.7 + acessórios',
-        renderVisual: () => <WeaponSilhouette level={7} className="w-16 h-6 text-emerald-200" />,
+        note: 'Até Nv.7',
+        renderVisual: () => <WeaponSilhouette level={7} className="w-14 h-5 text-emerald-200" />,
       },
       {
         name: 'Folhas & Craft',
-        note: 'Crie dardos nas mesas [E]',
+        note: 'Crie dardos [E]',
         renderVisual: () => (
           <div className="flex items-center gap-1">
-            <PaperSheetIcon className="w-6 h-6 text-white" />
+            <PaperSheetIcon className="w-5 h-5 text-white" />
             <CraftTableSvgIcon />
           </div>
         ),
       },
       {
         name: 'Balão VANT',
-        note: 'Revela radar por 10s',
+        note: 'Radar por 10s',
         renderVisual: () => <VantBalloonSvgIcon />,
       },
       {
         name: 'Karambit [1]',
-        note: 'Corrida rápida e corte',
-        renderVisual: () => <KarambitSilhouette className="w-12 h-7 text-emerald-200" />,
+        note: 'Corrida rápida',
+        renderVisual: () => <KarambitSilhouette className="w-11 h-6 text-emerald-200" />,
       },
     ],
   },
@@ -230,39 +217,34 @@ const MODE_BRIEFINGS: Record<GameMode, ModeBriefingConfig> = {
     accentGlow: 'shadow-[0_0_32px_rgba(34,211,238,0.28)]',
     icon: <Crosshair className="w-5 h-5 text-cyan-300 shrink-0" />,
     rules: [
-      'Derrube todas as 25 latas empilhadas no menor tempo possível.',
-      'Alvos posicionados entre média e longa distância (até 120 m).',
-      'Compense a queda do dardo usando o telêmetro da luneta.',
-    ],
-    loot: [
-      'Sem loot espalhado — foco 100% em precisão e balística.',
-      'Munição ilimitada disponível direto na baia de disparo.',
+      'Derrube as 25 latas empilhadas (até 120 m) no menor tempo.',
+      'Munição ilimitada com luneta e telêmetro.',
     ],
     items: [
       {
-        name: 'Cano Sniper (70cm)',
-        note: 'Luneta com zoom e telêmetro',
-        renderVisual: () => <WeaponSilhouette level={6} className="w-16 h-6 text-cyan-200" />,
+        name: 'Cano Sniper',
+        note: 'Luneta e telêmetro',
+        renderVisual: () => <WeaponSilhouette level={6} className="w-14 h-5 text-cyan-200" />,
       },
       {
         name: 'Latas Alvo (×25)',
-        note: 'Empilhadas até 120m',
+        note: 'Até 120 m',
         renderVisual: () => (
           <img
             src={`${normalizedBase}assets/can-label.jpg`}
             alt="Lata alvo"
-            className="w-12 h-8 object-cover rounded-[2px] border border-cyan-300/45"
+            className="w-10 h-7 object-cover rounded-[2px] border border-cyan-300/45"
           />
         ),
       },
       {
-        name: 'Munição Ilimitada',
-        note: 'Recarga rápida na baia',
-        renderVisual: () => <PaperDartDiagonalIcon className="w-7 h-7 text-cyan-100" />,
+        name: 'Munição Infinita',
+        note: 'Na baia de tiro',
+        renderVisual: () => <PaperDartDiagonalIcon className="w-6 h-6 text-cyan-100" />,
       },
       {
-        name: 'Bocal de Precisão',
-        note: 'Trajetória mais reta',
+        name: 'Bocal Precisão',
+        note: 'Menos queda',
         renderVisual: () => <MouthpieceSvgIcon />,
       },
     ],
@@ -278,49 +260,44 @@ const MODE_BRIEFINGS: Record<GameMode, ModeBriefingConfig> = {
     accentGlow: 'shadow-[0_0_32px_rgba(251,191,36,0.26)]',
     icon: <Crosshair className="w-5 h-5 text-amber-300 shrink-0" />,
     rules: [
-      'Treine em 5 trilhos motorizados de 5 m a 30 m com alvos articulados.',
-      'Use o notebook na bancada para alternar entre Livre e Desafio 60s.',
-      'Munição ilimitada e troca livre de equipamento na parede.',
-    ],
-    loot: [
-      'Parede de Arsenal completa: teste qualquer arma, bocal e tambor.',
-      'Bancada de consumíveis e buffs temporários (1 min).',
+      'Treine em 5 trilhos móveis (5 m a 30 m) no modo Livre ou Desafio 60s.',
+      'Troque livremente de arma, acessórios e buffs na bancada.',
     ],
     items: [
       {
-        name: 'Arsenal Completo',
-        note: 'Todos os canos e acessórios',
-        renderVisual: () => <WeaponSilhouette level={5} ammoHolder="quiver" className="w-16 h-6 text-amber-200" />,
+        name: 'Arsenal Livre',
+        note: 'Todas as armas',
+        renderVisual: () => <WeaponSilhouette level={5} ammoHolder="quiver" className="w-14 h-5 text-amber-200" />,
       },
       {
         name: 'Alvos & Garrafas',
-        note: 'Alvos móveis, garrafas e capivaras',
+        note: 'Trilhos 5m–30m',
         renderVisual: () => (
           <div className="flex items-center gap-1.5">
             <img
               src={`${normalizedBase}assets/bottle-label.jpg`}
               alt="Garrafa alvo"
-              className="w-7 h-8 object-cover rounded-[2px] border border-amber-300/45"
+              className="w-6 h-7 object-cover rounded-[2px] border border-amber-300/45"
             />
-            <DartTargetEmblem className="w-11 h-6 text-amber-200" />
+            <DartTargetEmblem className="w-9 h-5 text-amber-200" />
           </div>
         ),
       },
       {
         name: 'Brown Capy [5]',
-        note: 'Buff de estamina na bancada',
+        note: 'Buff de estamina',
         renderVisual: () => (
           <img
             src={`${normalizedBase}assets/brown-capy-label.jpg`}
             alt="Energético Brown Capy"
-            className="w-12 h-8 object-cover rounded-[2px] border border-amber-300/45"
+            className="w-10 h-7 object-cover rounded-[2px] border border-amber-300/45"
           />
         ),
       },
       {
         name: 'Karambit [1]',
-        note: 'Teste de movimentação',
-        renderVisual: () => <KarambitSilhouette className="w-12 h-7 text-amber-200" />,
+        note: 'Movimentação',
+        renderVisual: () => <KarambitSilhouette className="w-11 h-6 text-amber-200" />,
       },
     ],
   },
@@ -335,40 +312,34 @@ const MODE_BRIEFINGS: Record<GameMode, ModeBriefingConfig> = {
     accentGlow: 'shadow-[0_0_32px_rgba(239,68,68,0.3)]',
     icon: <Swords className="w-5 h-5 text-red-300 shrink-0" />,
     rules: [
-      'Sobreviva com 100 HP e acerte o alvo no topo da cabeça dos robôs.',
-      'Derrote as ondas de tanks e aranhas para enfrentar o Chefe (10 vidas).',
-      'Furtividade: seu barulho gera ondas no radar — aliados a 10 m flanqueiam!',
-      'Agache [C] atrás de muretas e escute os passos/esteiras dos robôs.',
-    ],
-    loot: [
-      'Baús com respawn, folhas para craft e drops fixos dos robôs derrotados.',
-      'Consumíveis de cura [4] e estamina [5] dentro dos baús.',
+      'Sobreviva às ondas de tanques e aranhas acertando o alvo na cabeça.',
+      'Elimine todos os robôs da fase para enfrentar o Chefe final.',
     ],
     items: [
       {
         name: 'Alvo na Cabeça',
-        note: 'Ponto fraco de robôs e Chefe',
+        note: 'Ponto fraco',
         renderVisual: () => <RobotHeadSvgIcon />,
       },
       {
         name: 'POBRICKERS [4]',
-        note: 'Recupera vida (+HP)',
+        note: 'Recupera vida',
         renderVisual: () => <ChocolateSvgIcon />,
       },
       {
         name: 'Brown Capy [5]',
-        note: 'Recupera estamina rápida',
+        note: 'Estamina rápida',
         renderVisual: () => (
           <img
             src={`${normalizedBase}assets/brown-capy-label.jpg`}
             alt="Energético Brown Capy"
-            className="w-12 h-8 object-cover rounded-[2px] border border-red-300/45"
+            className="w-10 h-7 object-cover rounded-[2px] border border-red-300/45"
           />
         ),
       },
       {
         name: 'Balão VANT',
-        note: 'Revela robôs no radar (10s)',
+        note: 'Radar por 10s',
         renderVisual: () => <VantBalloonSvgIcon />,
       },
     ],
@@ -426,9 +397,9 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
       aria-modal="true"
       aria-label={`Briefing ${cfg.title}`}
     >
-      {/* Standardized fixed-size modal container identical across all 5 modes */}
+      {/* Compact zero-scroll modal container */}
       <div
-        className={`relative w-[min(780px,94vw)] h-[min(560px,88vh)] flex flex-col bg-[rgba(11,15,21,0.97)] border-2 ${cfg.accentBorder} ${cfg.accentGlow} rounded-sm overflow-hidden`}
+        className={`relative w-[min(680px,94vw)] max-h-[88vh] flex flex-col bg-[rgba(11,15,21,0.97)] border-2 ${cfg.accentBorder} ${cfg.accentGlow} rounded-sm overflow-hidden`}
       >
         {/* Decorative top corner tape */}
         <div
@@ -437,14 +408,14 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
         />
 
         {/* Fixed Header */}
-        <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-b border-white/12 bg-white/[0.025]">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/12 bg-white/[0.025]">
           <div className="flex items-center gap-3 min-w-0">
             <div className={`p-2 rounded-sm border ${cfg.accentBorder} ${cfg.accentBgSoft}`}>
               {cfg.icon}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className={`font-display text-xl font-extrabold tracking-[0.09em] ${cfg.accentText}`}>
+                <h2 className={`font-display text-lg font-extrabold tracking-[0.09em] ${cfg.accentText}`}>
                   {cfg.title}
                 </h2>
                 <span
@@ -469,8 +440,8 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
           </button>
         </div>
 
-        {/* Standardized 2-Column Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 flex flex-col gap-4">
+        {/* Clean Compact Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-3.5">
           {isRobotMode && (
             <div className="p-3 rounded-sm bg-black/40 border border-red-400/35">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -498,7 +469,7 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setRobotDifficulty(id)}
-                      className={`px-3 py-2 rounded-sm border text-center font-display text-xs font-extrabold tracking-[0.14em] transition-all cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-sm border text-center font-display text-xs font-extrabold tracking-[0.14em] transition-all cursor-pointer ${
                         active
                           ? activeClass
                           : 'bg-white/[0.04] border-white/15 text-white/65 hover:text-white hover:border-white/35'
@@ -509,81 +480,83 @@ export const ModeBriefingModal: React.FC<ModeBriefingModalProps> = ({
                   );
                 })}
               </div>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-white/75 font-mono-num">
-                <span>Inimigos: {diffSpec.enemiesBeforeBoss} + Chefe</span>
-                <span>Máx. ativos: {diffSpec.maxActiveRobots}</span>
-                <span>Chefe: {diffSpec.bossIsSpider ? `Aranha Escura (${diffSpec.bossHp} HP)` : `Tanque (${diffSpec.bossHp} HP)`}</span>
-                <span>Cura: ≤{diffSpec.healDropMaxHp} HP</span>
-                <span>Som: {diffSpec.soundDetectMult}×</span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                <div className="px-2.5 py-1.5 rounded-sm bg-white/[0.04] border border-white/10">
+                  <div className="text-[9px] font-display font-bold tracking-[0.14em] text-white/50 uppercase">
+                    INIMIGOS
+                  </div>
+                  <div className="font-mono-num text-xs font-bold text-white mt-0.5">
+                    {diffSpec.enemiesBeforeBoss} + Chefe
+                  </div>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-sm bg-white/[0.04] border border-white/10">
+                  <div className="text-[9px] font-display font-bold tracking-[0.14em] text-white/50 uppercase">
+                    EM CAMPO
+                  </div>
+                  <div className="font-mono-num text-xs font-bold text-white mt-0.5">
+                    Máx. {diffSpec.maxActiveRobots}
+                  </div>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-sm bg-white/[0.04] border border-white/10">
+                  <div className="text-[9px] font-display font-bold tracking-[0.14em] text-white/50 uppercase">
+                    CHEFE
+                  </div>
+                  <div className="font-mono-num text-xs font-bold text-red-200 mt-0.5 truncate">
+                    {diffSpec.bossIsSpider
+                      ? `Aranha Escura · ${diffSpec.bossHp} HP`
+                      : `Tanque · ${diffSpec.bossHp} HP`}
+                  </div>
+                </div>
               </div>
             </div>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-          {/* Left Column: Rules & Loot */}
-          <div className="md:col-span-7 flex flex-col justify-between gap-4">
-            <section>
-              <div className="flex items-center gap-2 mb-2.5">
-                <ShieldAlert className={`w-4 h-4 ${cfg.accentText}`} />
-                <h3 className="font-display text-xs font-extrabold tracking-[0.16em] text-white/90 uppercase">
-                  COMO FUNCIONA &amp; REGRAS
-                </h3>
-              </div>
-              <ul className="space-y-2">
-                {cfg.rules.map((rule, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5 text-[12.5px] leading-snug text-slate-200/92">
-                    <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${cfg.accentBgSoft} border ${cfg.accentBorder}`} />
-                    <span>{rule}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
 
-            <section className="p-3.5 rounded-sm bg-white/[0.035] border border-white/10">
-              <div className="flex items-center gap-2 mb-2">
-                <Volume2 className={`w-4 h-4 ${cfg.accentText}`} />
-                <h3 className="font-display text-xs font-extrabold tracking-[0.16em] text-white/90 uppercase">
-                  LOOT &amp; RECURSOS
-                </h3>
-              </div>
-              <ul className="space-y-1.5">
-                {cfg.loot.map((line, idx) => (
-                  <li key={idx} className="text-[12px] leading-snug text-slate-300/90">
-                    • {line}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
+          {/* Concise Objective (2 short lines) */}
+          <section>
+            <div className="flex items-center gap-2 mb-2">
+              <ShieldAlert className={`w-4 h-4 ${cfg.accentText}`} />
+              <h3 className="font-display text-[11px] font-extrabold tracking-[0.16em] text-white/85 uppercase">
+                OBJETIVO
+              </h3>
+            </div>
+            <ul className="space-y-1.5">
+              {cfg.rules.map((rule, idx) => (
+                <li key={idx} className="flex items-start gap-2.5 text-[12.5px] leading-snug text-slate-200/92">
+                  <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${cfg.accentBgSoft} border ${cfg.accentBorder}`} />
+                  <span>{rule}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-          {/* Right Column: Visual Key Items Grid */}
-          <div className="md:col-span-5 flex flex-col">
-            <h3 className="font-display text-xs font-extrabold tracking-[0.16em] text-white/90 uppercase mb-2.5">
-              ITENS QUE VOCÊ PODE USAR
+          {/* Compact 4-Card Visual Highlights Strip */}
+          <section>
+            <h3 className="font-display text-[11px] font-extrabold tracking-[0.16em] text-white/80 uppercase mb-2">
+              DESTAQUES DO MODO
             </h3>
-            <div className="grid grid-cols-2 gap-2.5 flex-1 content-start">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {cfg.items.map((item, idx) => (
                 <div
                   key={idx}
-                  className="flex flex-col items-center text-center p-3 rounded-sm bg-white/[0.04] border border-white/10"
+                  className="flex flex-col items-center text-center px-2 py-2.5 rounded-sm bg-white/[0.04] border border-white/10"
                 >
-                  <div className="h-11 flex items-center justify-center mb-1.5">
+                  <div className="h-9 flex items-center justify-center mb-1">
                     {item.renderVisual()}
                   </div>
-                  <div className="font-display text-[11px] font-bold tracking-wide text-white leading-tight">
+                  <div className="font-display text-[10.5px] font-bold tracking-wide text-white leading-tight">
                     {item.name}
                   </div>
-                  <div className="mt-0.5 text-[10px] leading-tight text-white/60">
+                  <div className="mt-0.5 text-[9.5px] leading-tight text-white/55">
                     {item.note}
                   </div>
                 </div>
               ))}
             </div>
-          </div>
-          </div>
+          </section>
         </div>
 
         {/* Fixed Bottom Footer with "Não mostrar novamente", VOLTAR & INICIAR */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-white/12 bg-black/35">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-white/12 bg-black/35">
           {!isRobotMode ? (
             <label className="flex items-center gap-2 text-[11.5px] text-white/70 hover:text-white/90 cursor-pointer select-none">
               <input
