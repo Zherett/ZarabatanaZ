@@ -49,6 +49,7 @@ import {
   CRATE_WORKBENCHES,
   CrateWorkbenchDef,
   DRONE_PATROL_CELLS,
+  findVaultCandidate,
   FREE_TARGET_SPAWNS,
   getGridForMode,
   getSupportGroundY,
@@ -627,6 +628,18 @@ export class GameEngine {
   private playerY = 0;
   private playerVy = 0;
   private isGrounded = true;
+  private isVaulting = false;
+  private vaultTimer = 0;
+  private vaultDuration = 0.44;
+  private vaultProgress = 0;
+  private vaultStartX = 0;
+  private vaultStartZ = 0;
+  private vaultStartY = 0;
+  private vaultEndX = 0;
+  private vaultEndZ = 0;
+  private vaultPeakY = 0.88;
+  private readonly vaultHandPos = new THREE.Vector3(-0.22, -0.14, -0.34);
+  private readonly vaultHandRot = new THREE.Euler(-0.78, 0.22, -1.12);
   private walkBobTime = 0;
   private lastStepSin = 0;
   private pointerLocked = false;
@@ -3456,7 +3469,8 @@ export class GameEngine {
       }
     } else if (e.code === 'Space') {
       e.preventDefault();
-      if (this.isGrounded) {
+      if (this.isGrounded && !this.isVaulting) {
+        if (this.tryStartVault()) return;
         const shiftHeld =
           this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.gpSprintHeld;
         const wantSprint =
@@ -5582,23 +5596,25 @@ export class GameEngine {
       if (justPressed('fire')) {
         this.tryFireBlowgun();
       }
-      if (justPressed('jump') && this.isGrounded) {
-        const wantSprint =
-          this.settings.sprintMode === 'toggle'
-            ? this.sprintToggledOn
-            : this.gpSprintHeld && !this.blockSprintUntilRelease;
-        this.jumpedWhileSprinting = this.isSprinting || this.isSliding || wantSprint;
-        this.slideBuffered = false;
-        this.airVelX = this.lastHorizVelX * 0.78;
-        this.airVelZ = this.lastHorizVelZ * 0.78;
-        if (this.isSliding) {
-          this.isSliding = false;
-          this.slideCooldown = 0.25;
+      if (justPressed('jump') && this.isGrounded && !this.isVaulting) {
+        if (!this.tryStartVault()) {
+          const wantSprint =
+            this.settings.sprintMode === 'toggle'
+              ? this.sprintToggledOn
+              : this.gpSprintHeld && !this.blockSprintUntilRelease;
+          this.jumpedWhileSprinting = this.isSprinting || this.isSliding || wantSprint;
+          this.slideBuffered = false;
+          this.airVelX = this.lastHorizVelX * 0.78;
+          this.airVelZ = this.lastHorizVelZ * 0.78;
+          if (this.isSliding) {
+            this.isSliding = false;
+            this.slideCooldown = 0.25;
+          }
+          this.playerVy = 8.05;
+          this.isGrounded = false;
+          this.sound.playJump();
+          this.emitNoise(this.playerPos.x, this.playerPos.z, 7.3, 'player');
         }
-        this.playerVy = 8.05;
-        this.isGrounded = false;
-        this.sound.playJump();
-        this.emitNoise(this.playerPos.x, this.playerPos.z, 7.3, 'player');
       }
       if (justPressed('slide')) {
         if (!this.isGrounded) {
@@ -5838,9 +5854,88 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Attempts to start a parkour vault over a low half-wall (mureta) or interior window opening
+   * when the player is directly facing it at close range. Emits +2m more noise than a normal jump (9.3m vs 7.3m).
+   */
+  private tryStartVault(): boolean {
+    if (!this.isGrounded || this.isVaulting) return false;
+    if (this.gameMode === 'can_range' || this.gameMode === 'gallery_range') return false;
+
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+    const cand = findVaultCandidate(
+      this.playerPos.x,
+      this.playerPos.z,
+      fwdX,
+      fwdZ,
+      this.getCurrentGrid(),
+    );
+    if (!cand) return false;
+
+    this.isVaulting = true;
+    this.vaultTimer = 0;
+    this.vaultProgress = 0;
+    this.vaultDuration = cand.kind === 'window' ? 0.46 : 0.42;
+    this.vaultStartX = this.playerPos.x;
+    this.vaultStartZ = this.playerPos.z;
+    this.vaultStartY = this.playerY;
+    this.vaultEndX = cand.endX;
+    this.vaultEndZ = cand.endZ;
+    this.vaultPeakY = cand.kind === 'window' ? 0.52 : 0.92;
+
+    this.isGrounded = false;
+    this.playerVy = 0;
+    this.slideBuffered = false;
+    if (this.isSliding) {
+      this.isSliding = false;
+      this.slideCooldown = 0.25;
+    }
+    if (this.isCrouching) {
+      this.isCrouching = false;
+    }
+    this.sound.playJump();
+    // Parkour vault sound detection reaches +2.0m further than a standard jump (7.3m + 2.0m = 9.3m)
+    this.emitNoise(this.playerPos.x, this.playerPos.z, 9.3, 'player');
+    return true;
+  }
+
   private updatePlayerMovement(dt: number): number {
     if (this.slideCooldown > 0) {
       this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    }
+
+    // Active parkour vault animation across a half-wall or window opening
+    if (this.isVaulting) {
+      this.vaultTimer += dt;
+      const u = Math.min(1, this.vaultTimer / Math.max(0.05, this.vaultDuration));
+      this.vaultProgress = u;
+      const ease = u * u * (3 - 2 * u);
+
+      this.playerPos.x = THREE.MathUtils.lerp(this.vaultStartX, this.vaultEndX, ease);
+      this.playerPos.z = THREE.MathUtils.lerp(this.vaultStartZ, this.vaultEndZ, ease);
+      const arc = Math.sin(u * Math.PI);
+      this.playerY = THREE.MathUtils.lerp(this.vaultStartY, 0, ease) + arc * this.vaultPeakY;
+
+      const vaultRoll = arc * 0.135; // Tilt camera slightly right as left palm plants on wall/sill
+      const vaultPitchKick = -Math.sin(u * Math.PI * 2) * 0.045;
+      this.camera.position.set(this.playerPos.x, this.eyeHeight + this.playerY, this.playerPos.z);
+      this.camera.rotation.set(
+        THREE.MathUtils.clamp(this.playerPitch + vaultPitchKick, -Math.PI / 2.25, Math.PI / 2.25),
+        this.playerYaw,
+        vaultRoll,
+        'YXZ',
+      );
+
+      if (u >= 1) {
+        this.isVaulting = false;
+        this.vaultProgress = 0;
+        this.playerY = 0;
+        this.playerVy = 0;
+        this.isGrounded = true;
+        this.hands.resetToRestPose();
+      }
+      return 0.65;
     }
 
     let moveZ = 0;
@@ -7018,6 +7113,18 @@ export class GameEngine {
       rx -= 0.16 * sp;
       ry += (spec.hasScope ? 0.24 : 0.36) * sp;
       rz -= (spec.hasScope ? 0.28 : 0.44) * sp;
+    }
+
+    // Parkour vault: right hand keeps holding weapon tilted to the right while left palm ('open_flat') plants on the wall/window sill!
+    if (this.isVaulting && reloadEase < 0.01 && holderRefillEase < 0.01) {
+      const vp = Math.sin(this.vaultProgress * Math.PI);
+      px += 0.095 * vp;
+      py -= 0.072 * vp;
+      pz += 0.036 * vp;
+      rx -= 0.15 * vp;
+      ry += 0.24 * vp;
+      rz -= 0.32 * vp;
+      this.hands.applyLeftHandTarget(vp, this.vaultHandPos, this.vaultHandRot, 'open_flat');
     }
 
     if (reloadEase > 0.001) {

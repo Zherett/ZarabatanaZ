@@ -200,19 +200,19 @@ export const MAZE_GRID: number[][] = [
 export const FREE_MAZE_GRID: number[][] = [
   [1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1],
   [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
-  [1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
   [3, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 3],
   [1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1],
-  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
   [3, 0, 2, 1, 0, 1, 3, 2, 0, 2, 3, 1, 0, 1, 2, 0, 3],
   [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
   [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
   [3, 0, 2, 1, 0, 1, 3, 2, 0, 2, 3, 1, 0, 1, 2, 0, 3],
-  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
   [1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1],
   [3, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 3],
-  [1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
   [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
   [1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1],
 ];
@@ -427,7 +427,7 @@ export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
   { id: 'wpn-7', col: 5, row: 11, kind: 'weapon', weaponLevel: 7, label: 'CANO QUÍNTUPLO (5 CANOS)' },
   { id: 'quiver-1', col: 4, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
   { id: 'drum-1', col: 9, row: 5, kind: 'drum', label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)' },
-  { id: 'quiver-2', col: 13, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
+  { id: 'quiver-2', col: 12, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
   { id: 'bag-1', col: 6, row: 8, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bag-2', col: 12, row: 9, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bag-3', col: 4, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
@@ -516,7 +516,7 @@ export const PAPER_SHEET_SPAWNS: PaperSheetSpawnDef[] = [
   { id: 'paper-6', col: 15, row: 3, ox: -0.4, oz: 0.45, rotY: 0.3 },
   { id: 'paper-7', col: 4, row: 11, ox: 0.52, oz: -0.45, rotY: 2.6 },
   { id: 'paper-8', col: 8, row: 13, ox: -0.35, oz: 0.55, rotY: 1.1 },
-  { id: 'paper-9', col: 13, row: 11, ox: -0.55, oz: -0.45, rotY: 0.85 },
+  { id: 'paper-9', col: 12, row: 11, ox: -0.55, oz: -0.45, rotY: 0.85 },
 ];
 
 export interface MazeBuildResult {
@@ -930,8 +930,10 @@ export function buildMazeGeometry(
         const isHoriz = bw >= bd;
         const span = isHoriz ? bw : bd;
         const thick = isHoriz ? bd : bw;
-        const pierLen = Math.max(0.24, (span - WINDOW_OPENING_WIDTH) * 0.5);
-        const pierOffset = (WINDOW_OPENING_WIDTH + pierLen) * 0.5;
+        // Clamp effective window opening so flanking brick piers NEVER protrude past the wall span!
+        const effOpenW = Math.min(WINDOW_OPENING_WIDTH, Math.max(0.9, span - 0.52));
+        const pierLen = Math.max(0.2, (span - effOpenW) * 0.5);
+        const pierOffset = (effOpenW + pierLen) * 0.5;
 
         // Lower sill brick course (world-space UVs align seamlessly with adjacent full walls!)
         const lowY = WINDOW_SILL_TOP * 0.5;
@@ -971,8 +973,8 @@ export function buildMazeGeometry(
         pierB.receiveShadow = true;
 
         // Natural floor-cement windowsill ("parapeito") & lintel ("verga")
-        const sillLen = Math.min(span, WINDOW_OPENING_WIDTH + 0.22);
-        const lintelLen = Math.min(span, WINDOW_OPENING_WIDTH + 0.38);
+        const sillLen = Math.min(span, effOpenW + 0.22);
+        const lintelLen = Math.min(span, effOpenW + 0.38);
         const sillY = WINDOW_SILL_TOP + 0.035;
         const sillGeo = createWorldUVBox(
           bx,
@@ -1055,7 +1057,8 @@ export function buildMazeGeometry(
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cell = grid[r][c];
-        if (cell !== 1 && cell !== 2) continue;
+        // Exposed rebar & concrete pillars ONLY on tall full walls (never on low half-walls!)
+        if (cell !== 1) continue;
         const hasW = hasWallAt(c - 1, r);
         const hasE = hasWallAt(c + 1, r);
         const hasN = hasWallAt(c, r - 1);
@@ -1063,29 +1066,17 @@ export function buildMazeGeometry(
         const nCount = (hasW ? 1 : 0) + (hasE ? 1 : 0) + (hasN ? 1 : 0) + (hasS ? 1 : 0);
         const isJunction = (hasW || hasE) && (hasN || hasS);
         const isEnd = nCount <= 1;
-
-        if (cell === 1) {
-          const isPeriodic = (c + r) % 2 === 0;
-          if (isJunction || isEnd || isPeriodic) {
-            const { x, z } = cellToWorld(c, r);
-            const hJitter = ((c * 19 + r * 37) % 5) * 0.08;
-            // Pillar rises cleanly to WALL_HEIGHT so it meets the flush horizontal top ring beam with zero overlap!
-            pillarSpots.push({
-              x,
-              z,
-              height: WALL_HEIGHT,
-              rebarBaseY: WALL_HEIGHT + BEAM_HEIGHT,
-              rebarH: 0.65 + hJitter,
-            });
-          }
-        } else if (cell === 2 && (isJunction || isEnd)) {
+        const isPeriodic = (c + r) % 2 === 0;
+        if (isJunction || isEnd || isPeriodic) {
           const { x, z } = cellToWorld(c, r);
+          const hJitter = ((c * 19 + r * 37) % 5) * 0.08;
+          // Pillar rises cleanly to WALL_HEIGHT so it meets the flush horizontal top ring beam with zero overlap!
           pillarSpots.push({
             x,
             z,
-            height: HALF_WALL_HEIGHT + 0.04,
-            rebarBaseY: HALF_WALL_HEIGHT + 0.04,
-            rebarH: 0.32,
+            height: WALL_HEIGHT,
+            rebarBaseY: WALL_HEIGHT + BEAM_HEIGHT,
+            rebarH: 0.65 + hJitter,
           });
         }
       }
@@ -1393,6 +1384,272 @@ export function buildMazeGeometry(
     });
   }
 
+  // 5. Outer Perimeter Boundary Wall along the outer edge of the sidewalk (taller than house + pillars + rebar + colored glass shards!)
+  {
+    const OUTER_WALL_HEIGHT = WALL_HEIGHT + 0.85; // ~5.05m (slightly taller than the 4.2m house)
+    const OUTER_THICK = 0.38;
+    const OUTER_PILLAR = 0.44;
+    const padOut = 1.85;
+    const minX = -padOut;
+    const maxX = worldW + padOut;
+    const minZ = -padOut;
+    const maxZ = worldD + padOut;
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const midX = (minX + maxX) * 0.5;
+    const midZ = (minZ + maxZ) * 0.5;
+
+    const outerSegments: Array<{ bx: number; bz: number; bw: number; bd: number; isHoriz: boolean }> = [
+      { bx: midX, bz: minZ, bw: spanX + OUTER_THICK, bd: OUTER_THICK, isHoriz: true },
+      { bx: midX, bz: maxZ, bw: spanX + OUTER_THICK, bd: OUTER_THICK, isHoriz: true },
+      { bx: minX, bz: midZ, bw: OUTER_THICK, bd: spanZ - OUTER_THICK, isHoriz: false },
+      { bx: maxX, bz: midZ, bw: OUTER_THICK, bd: spanZ - OUTER_THICK, isHoriz: false },
+    ];
+
+    for (const seg of outerSegments) {
+      // Main brick perimeter wall
+      const wGeo = createWorldUVBox(
+        seg.bx,
+        OUTER_WALL_HEIGHT * 0.5,
+        seg.bz,
+        seg.bw,
+        OUTER_WALL_HEIGHT,
+        seg.bd,
+        CELL_SIZE,
+        WALL_HEIGHT,
+        true,
+      );
+      const wMesh = new THREE.Mesh(wGeo, wallMat);
+      wMesh.position.set(seg.bx, OUTER_WALL_HEIGHT * 0.5, seg.bz);
+      wMesh.castShadow = true;
+      wMesh.receiveShadow = true;
+
+      // Flush top concrete ring beam
+      const beamY = OUTER_WALL_HEIGHT + BEAM_HEIGHT * 0.5;
+      const beamGeo = createWorldUVBox(
+        seg.bx,
+        beamY,
+        seg.bz,
+        seg.isHoriz ? seg.bw + 0.06 : OUTER_PILLAR,
+        BEAM_HEIGHT,
+        seg.isHoriz ? OUTER_PILLAR : seg.bd + 0.06,
+        CONCRETE_TILE_M,
+        CONCRETE_TILE_M,
+        false,
+      );
+      const beamMesh = new THREE.Mesh(beamGeo, pillarMat);
+      beamMesh.position.set(seg.bx, beamY, seg.bz);
+      beamMesh.castShadow = true;
+      beamMesh.receiveShadow = true;
+
+      // Floor-cement base rodapé
+      const plinthGeo = createWorldUVBox(
+        seg.bx,
+        0.12,
+        seg.bz,
+        seg.isHoriz ? seg.bw + 0.04 : OUTER_THICK + 0.04,
+        0.24,
+        seg.isHoriz ? OUTER_THICK + 0.04 : seg.bd + 0.04,
+        CONCRETE_TILE_M,
+        CONCRETE_TILE_M,
+        false,
+      );
+      const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
+      plinthMesh.position.set(seg.bx, 0.12, seg.bz);
+      plinthMesh.receiveShadow = true;
+
+      // Rough mortar bed on top of outer wall holding the broken glass shards
+      const mortarY = OUTER_WALL_HEIGHT + BEAM_HEIGHT + 0.03;
+      const mortarGeo = createWorldUVBox(
+        seg.bx,
+        mortarY,
+        seg.bz,
+        seg.isHoriz ? seg.bw : 0.24,
+        0.065,
+        seg.isHoriz ? 0.24 : seg.bd,
+        CONCRETE_TILE_M,
+        CONCRETE_TILE_M,
+        false,
+      );
+      const mortarMesh = new THREE.Mesh(mortarGeo, plinthMat);
+      mortarMesh.position.set(seg.bx, mortarY, seg.bz);
+
+      group.add(wMesh, beamMesh, plinthMesh, mortarMesh);
+      wallMeshes.push(wMesh);
+    }
+
+    // Spaced vertical concrete pillars + exposed rebar along the outer perimeter wall
+    const outerPillars: Array<{ x: number; z: number; rebarH: number }> = [];
+    const pillarStep = CELL_SIZE * 2; // Every 7.6m
+    for (let x = minX; x <= maxX + 0.01; x += pillarStep) {
+      const cx = Math.min(maxX, x);
+      outerPillars.push({ x: cx, z: minZ, rebarH: 0.72 + (Math.round(cx) % 3) * 0.09 });
+      outerPillars.push({ x: cx, z: maxZ, rebarH: 0.74 + (Math.round(cx + 1) % 3) * 0.09 });
+    }
+    for (let z = minZ + pillarStep; z < maxZ - 0.5; z += pillarStep) {
+      outerPillars.push({ x: minX, z, rebarH: 0.72 + (Math.round(z) % 3) * 0.09 });
+      outerPillars.push({ x: maxX, z, rebarH: 0.75 + (Math.round(z + 2) % 3) * 0.09 });
+    }
+
+    if (outerPillars.length > 0) {
+      const pGeo = new THREE.BoxGeometry(OUTER_PILLAR, OUTER_WALL_HEIGHT, OUTER_PILLAR);
+      const pInst = new THREE.InstancedMesh(pGeo, pillarMat, outerPillars.length);
+      pInst.castShadow = true;
+      pInst.receiveShadow = true;
+
+      const rods: Array<{ x: number; y: number; z: number; h: number }> = [];
+      const stirrups: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+      const rOff = 0.095;
+      const baseTop = OUTER_WALL_HEIGHT + BEAM_HEIGHT;
+
+      outerPillars.forEach((p, idx) => {
+        dummy.position.set(p.x, OUTER_WALL_HEIGHT * 0.5, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        pInst.setMatrixAt(idx, dummy.matrix);
+
+        for (const sx of [-rOff, rOff]) {
+          for (const sz of [-rOff, rOff]) {
+            rods.push({ x: p.x + sx, y: baseTop + p.rebarH * 0.5 - 0.03, z: p.z + sz, h: p.rebarH });
+          }
+        }
+        for (const ry of [0.18, 0.44]) {
+          if (ry >= p.rebarH - 0.06) continue;
+          const sy = baseTop + ry;
+          stirrups.push(
+            { x: p.x, y: sy, z: p.z - rOff, rotY: 0 },
+            { x: p.x, y: sy, z: p.z + rOff, rotY: 0 },
+            { x: p.x - rOff, y: sy, z: p.z, rotY: Math.PI / 2 },
+            { x: p.x + rOff, y: sy, z: p.z, rotY: Math.PI / 2 },
+          );
+        }
+      });
+      pInst.instanceMatrix.needsUpdate = true;
+      pInst.computeBoundingSphere();
+      group.add(pInst);
+      disposables.push(pGeo);
+
+      const rodGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 6);
+      const rodInst = new THREE.InstancedMesh(rodGeo, rebarMat, rods.length);
+      rods.forEach((r, i) => {
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, r.h, 1);
+        dummy.updateMatrix();
+        rodInst.setMatrixAt(i, dummy.matrix);
+      });
+      rodInst.instanceMatrix.needsUpdate = true;
+      rodInst.computeBoundingSphere();
+      group.add(rodInst);
+      disposables.push(rodGeo);
+
+      const stGeo = new THREE.BoxGeometry(rOff * 2 + 0.02, 0.012, 0.012);
+      const stInst = new THREE.InstancedMesh(stGeo, rebarMat, stirrups.length);
+      stirrups.forEach((s, i) => {
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, s.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        stInst.setMatrixAt(i, dummy.matrix);
+      });
+      stInst.instanceMatrix.needsUpdate = true;
+      stInst.computeBoundingSphere();
+      group.add(stInst);
+      disposables.push(stGeo);
+    }
+
+    // Colored broken bottle glass shards ("cacos de vidro") embedded along the entire top of the outer perimeter wall!
+    {
+      const shardGeo = new THREE.ConeGeometry(0.075, 0.22, 3, 1);
+      shardGeo.scale(1.0, 1.0, 0.22); // Flatten into a sharp jagged glass shard
+      const shardMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.12,
+        metalness: 0.18,
+        transparent: true,
+        opacity: 0.86,
+        side: THREE.DoubleSide,
+      });
+
+      const glassPalette = [
+        0x2e8b38, // Bottle green
+        0x4caf50, // Bright emerald glass
+        0xb85c14, // Beer amber/brown
+        0xd98a1c, // Golden amber
+        0xcfe8e0, // Clear pale sea-glass
+        0x1f6e3a, // Deep green
+        0x8a4110, // Dark brown bottle
+      ];
+
+      let gSeed = 918273;
+      const gRand = () => {
+        gSeed = (gSeed * 16807) % 2147483647;
+        return (gSeed - 1) / 2147483646;
+      };
+
+      const shards: Array<{
+        x: number;
+        y: number;
+        z: number;
+        rx: number;
+        ry: number;
+        rz: number;
+        sx: number;
+        sy: number;
+        col: number;
+      }> = [];
+      const shardBaseY = OUTER_WALL_HEIGHT + BEAM_HEIGHT + 0.10;
+      const step = 0.42;
+
+      const addRun = (x0: number, z0: number, x1: number, z1: number) => {
+        const dist = Math.hypot(x1 - x0, z1 - z0);
+        const count = Math.floor(dist / step);
+        const ux = (x1 - x0) / dist;
+        const uz = (z1 - z0) / dist;
+        const nx = -uz;
+        const nz = ux;
+        for (let i = 1; i < count; i++) {
+          const t = (i + (gRand() - 0.5) * 0.65) * step;
+          const lat = (gRand() - 0.5) * 0.16;
+          shards.push({
+            x: x0 + ux * t + nx * lat,
+            y: shardBaseY + (gRand() - 0.35) * 0.035,
+            z: z0 + uz * t + nz * lat,
+            rx: (gRand() - 0.5) * 0.55,
+            ry: gRand() * Math.PI * 2,
+            rz: (gRand() - 0.5) * 0.55,
+            sx: 0.72 + gRand() * 0.85,
+            sy: 0.75 + gRand() * 0.95,
+            col: glassPalette[Math.floor(gRand() * glassPalette.length)],
+          });
+        }
+      };
+
+      addRun(minX, minZ, maxX, minZ);
+      addRun(minX, maxZ, maxX, maxZ);
+      addRun(minX, minZ, minX, maxZ);
+      addRun(maxX, minZ, maxX, maxZ);
+
+      const shardInst = new THREE.InstancedMesh(shardGeo, shardMat, shards.length);
+      const tint = new THREE.Color();
+      shards.forEach((s, i) => {
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(s.rx, s.ry, s.rz);
+        dummy.scale.set(s.sx, s.sy, 1);
+        dummy.updateMatrix();
+        shardInst.setMatrixAt(i, dummy.matrix);
+        tint.setHex(s.col);
+        shardInst.setColorAt(i, tint);
+      });
+      shardInst.instanceMatrix.needsUpdate = true;
+      if (shardInst.instanceColor) shardInst.instanceColor.needsUpdate = true;
+      shardInst.computeBoundingSphere();
+      group.add(shardInst);
+      disposables.push(shardGeo, shardMat);
+    }
+  }
+
   // Sky dome is now managed globally by AtmosphereController (physical Sky + clouds + night starfield & 3D moon)
 
   return {
@@ -1645,4 +1902,104 @@ export function isPointInsideWall(
     return false;
   }
   return false;
+}
+
+export interface VaultCandidate {
+  kind: 'half_wall' | 'window';
+  endX: number;
+  endZ: number;
+  obstacleTopY: number;
+}
+
+/**
+ * Checks whether the player at (px, pz) looking along (forwardX, forwardZ) is directly facing
+ * a vaultable interior half-wall (cell === 2) or window opening (cell === 3) within short range.
+ * Returns the clean landing coordinates on the opposite side, or null if vaulting is not valid.
+ */
+export function findVaultCandidate(
+  px: number,
+  pz: number,
+  forwardX: number,
+  forwardZ: number,
+  grid: number[][],
+): VaultCandidate | null {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const pc = Math.floor(px / CELL_SIZE);
+  const pr = Math.floor(pz / CELL_SIZE);
+
+  let best: (VaultCandidate & { dist: number }) | null = null;
+
+  for (let r = Math.max(1, pr - 1); r <= Math.min(rows - 2, pr + 1); r++) {
+    for (let c = Math.max(1, pc - 1); c <= Math.min(cols - 2, pc + 1); c++) {
+      const cell = grid[r][c];
+      if (cell !== 2 && cell !== 3) continue;
+
+      const boxes =
+        cell === 2 ? getHalfWallBoxes(c, r, grid) : getWallBoxes(c, r, grid, WALL_THICKNESS);
+      const cellCenter = cellToWorld(c, r);
+
+      for (const b of boxes) {
+        const bw = b.maxX - b.minX;
+        const bd = b.maxZ - b.minZ;
+        const isHoriz = bw >= bd;
+        const wallCx = (b.minX + b.maxX) * 0.5;
+        const wallCz = (b.minZ + b.maxZ) * 0.5;
+
+        // Lateral alignment check along the wall
+        const latOffset = isHoriz ? Math.abs(px - wallCx) : Math.abs(pz - wallCz);
+        const maxLat =
+          cell === 3
+            ? Math.min(WINDOW_OPENING_WIDTH * 0.46, (isHoriz ? bw : bd) * 0.44)
+            : (isHoriz ? bw : bd) * 0.5;
+        if (latOffset > maxLat) continue;
+
+        // Perpendicular distance from player to the wall face
+        const halfThick = (isHoriz ? bd : bw) * 0.5;
+        const signedPerp = isHoriz ? pz - wallCz : px - wallCx;
+        const distToFace = Math.abs(signedPerp) - halfThick;
+        if (distToFace < -0.15 || distToFace > 1.38) continue;
+
+        // Normal pointing FROM player INTO the wall
+        const sideSign = signedPerp >= 0 ? -1 : 1;
+        const toWallX = isHoriz ? 0 : sideSign;
+        const toWallZ = isHoriz ? sideSign : 0;
+
+        // Player MUST be facing the wall/window ("de frente")
+        const facingDot = forwardX * toWallX + forwardZ * toWallZ;
+        if (facingDot < 0.62) continue;
+
+        // Compute clean landing spot on the opposite side of the wall/window
+        const clearDist = halfThick + 0.72;
+        const endX = isHoriz
+          ? cell === 3
+            ? THREE.MathUtils.clamp(px, cellCenter.x - 0.55, cellCenter.x + 0.55)
+            : px
+          : wallCx + toWallX * clearDist;
+        const endZ = isHoriz
+          ? wallCz + toWallZ * clearDist
+          : cell === 3
+            ? THREE.MathUtils.clamp(pz, cellCenter.z - 0.55, cellCenter.z + 0.55)
+            : pz;
+
+        // Ensure landing spot is inside the arena and not embedded in a solid wall
+        const lc = Math.floor(endX / CELL_SIZE);
+        const lr = Math.floor(endZ / CELL_SIZE);
+        if (lr <= 0 || lr >= rows - 1 || lc <= 0 || lc >= cols - 1) continue;
+        if (grid[lr][lc] !== 0) continue;
+
+        if (!best || distToFace < best.dist) {
+          best = {
+            kind: cell === 3 ? 'window' : 'half_wall',
+            endX,
+            endZ,
+            obstacleTopY: cell === 3 ? WINDOW_SILL_TOP + 0.08 : HALF_WALL_TOP,
+            dist: distToFace,
+          };
+        }
+      }
+    }
+  }
+
+  return best ? { kind: best.kind, endX: best.endX, endZ: best.endZ, obstacleTopY: best.obstacleTopY } : null;
 }
