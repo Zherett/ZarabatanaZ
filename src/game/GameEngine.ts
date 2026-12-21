@@ -7475,14 +7475,28 @@ export class GameEngine {
           ry = THREE.MathUtils.lerp(ry, 0.44, poseBlend);
           rz = THREE.MathUtils.lerp(rz, -0.18, poseBlend);
 
+          const isBelt = active.ammoHolder === 'belt';
           const detachEnd = 0.35;
-          const inspectEnd = detachEnd + 2.3; // 2,3 segundos exatos inspecionando o tambor/porta-dardos
+          const inspectEnd = detachEnd + 2.3; // 2,3 segundos exatos inspecionando o tambor/porta-dardos/cinturão
           const mountX = spec.isDoubleBarrel ? -0.058 : -0.048;
-          const mountY = -0.008;
-          const mountZ = -0.19;
-          const holdX = -0.185;
-          const holdY = -0.02;
-          const holdZ = -0.175;
+          const mountY = isBelt ? -0.006 : -0.008;
+          const mountZ = isBelt ? -0.235 : -0.19;
+          const holdX = isBelt ? -0.175 : -0.185;
+          const holdY = isBelt ? 0.038 : -0.02;
+          const holdZ = isBelt ? -0.2 : -0.175;
+
+          const animateInspectBeltLinks = (wavePhase: number, ampZ: number, ampX: number, dragZ: number) => {
+            const links = this.inspectPropMesh?.userData?.beltLinks as THREE.Group[] | undefined;
+            if (!links || links.length === 0) return;
+            for (let i = 0; i < links.length; i++) {
+              const link = links[i];
+              const baseZ = (link.userData.baseRotZ as number) ?? 0;
+              const lag = i * 0.42;
+              const depth = 0.28 + (i / links.length) * 0.92;
+              link.rotation.z = baseZ + Math.sin(wavePhase - lag) * ampZ * depth + dragZ * depth;
+              link.rotation.x = Math.cos(wavePhase * 0.85 - lag) * ampX * depth;
+            }
+          };
 
           if (st < detachEnd) {
             const u = st / detachEnd;
@@ -7491,11 +7505,12 @@ export class GameEngine {
               this.inspectHideAmmoHolder = true;
               this.rebuildEquippedWeaponMesh();
               this.sound.playAimShift();
-              const prop =
-                active.ammoHolder === 'drum'
+              const prop = isBelt
+                ? createBeltHolderMesh(this.weaponMats, active.holderDarts, true)
+                : active.ammoHolder === 'drum'
                   ? createDrumHolderMesh(this.weaponMats, active.holderDarts)
                   : createQuiverMesh(this.weaponMats, active.holderDarts);
-              prop.scale.setScalar(1.22);
+              prop.scale.setScalar(isBelt ? 1.08 : 1.22);
               prop.traverse((o) => {
                 if (o instanceof THREE.Mesh) o.castShadow = false;
               });
@@ -7510,37 +7525,72 @@ export class GameEngine {
             if (this.inspectPropMesh) {
               this.inspectPropMesh.visible = true;
               this.inspectPropMesh.position.set(lx, ly, lz);
-              this.inspectPropMesh.rotation.set(0.18 * pullEase, -0.35 * pullEase, 0.14 * pullEase);
+              if (isBelt) {
+                this.inspectPropMesh.rotation.set(0.12 * pullEase, -0.42 * pullEase, 0.08 * pullEase);
+                // Trailing inertia as the belt is pulled off the barrel
+                const pullVel = Math.sin(pullU * Math.PI);
+                animateInspectBeltLinks(pullU * Math.PI * 1.4, 0.035, 0.02, pullVel * 0.14);
+              } else {
+                this.inspectPropMesh.rotation.set(0.18 * pullEase, -0.35 * pullEase, 0.14 * pullEase);
+              }
             }
             const reach = Math.min(1, u / 0.34);
-            _reloadHandPos.set(lx - 0.018, ly - 0.02, lz + 0.024);
+            _reloadHandPos.set(lx - 0.018, ly - (isBelt ? 0.008 : 0.02), lz + 0.024);
             _reloadHandRot.set(0.24, 0.42, 0.62);
             this.hands.applyLeftHandTarget(reach, _reloadHandPos, _reloadHandRot);
             if (this.inspectHoloGroup) this.inspectHoloGroup.visible = false;
           } else if (st < inspectEnd) {
             const u = (st - detachEnd) / 2.3;
-            // Gira lentamente para um lado e para o outro durante 2,3 segundos
-            const turn = Math.sin(u * Math.PI * 2);
-            const bob = Math.sin(u * Math.PI * 2) * 0.005;
-            const lx = holdX;
-            const ly = holdY + bob;
-            const lz = holdZ;
-            if (this.inspectPropMesh) {
-              this.inspectPropMesh.visible = true;
-              this.inspectPropMesh.position.set(lx, ly, lz);
-              this.inspectPropMesh.rotation.set(
-                0.18 + Math.sin(u * Math.PI) * 0.12,
-                -0.35 + turn * 0.72,
-                0.14 + turn * 0.14,
+            if (isBelt) {
+              // Balança o cinturão suavemente de um lado para o outro com onda articulada nos elos
+              const env = Math.sin(u * Math.PI);
+              const shakePhase = u * Math.PI * 4.0;
+              const shake = Math.sin(shakePhase) * env;
+              const bob = Math.sin(u * Math.PI * 4.0) * 0.006 * env;
+              const lx = holdX + shake * 0.018;
+              const ly = holdY + bob;
+              const lz = holdZ + Math.sin(u * Math.PI) * 0.012;
+              if (this.inspectPropMesh) {
+                this.inspectPropMesh.visible = true;
+                this.inspectPropMesh.position.set(lx, ly, lz);
+                this.inspectPropMesh.rotation.set(
+                  0.12 + Math.sin(u * Math.PI) * 0.08,
+                  -0.42 + shake * 0.28,
+                  0.08 + shake * 0.24,
+                );
+                animateInspectBeltLinks(shakePhase, 0.15 * env + 0.02, 0.06 * env + 0.01, -shake * 0.08);
+              }
+              _reloadHandPos.set(lx - 0.018, ly - 0.008, lz + 0.024);
+              _reloadHandRot.set(
+                0.24 + Math.sin(u * Math.PI) * 0.05,
+                0.42 + shake * 0.18,
+                0.62 + shake * 0.22,
               );
+              this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
+            } else {
+              // Gira lentamente para um lado e para o outro durante 2,3 segundos
+              const turn = Math.sin(u * Math.PI * 2);
+              const bob = Math.sin(u * Math.PI * 2) * 0.005;
+              const lx = holdX;
+              const ly = holdY + bob;
+              const lz = holdZ;
+              if (this.inspectPropMesh) {
+                this.inspectPropMesh.visible = true;
+                this.inspectPropMesh.position.set(lx, ly, lz);
+                this.inspectPropMesh.rotation.set(
+                  0.18 + Math.sin(u * Math.PI) * 0.12,
+                  -0.35 + turn * 0.72,
+                  0.14 + turn * 0.14,
+                );
+              }
+              _reloadHandPos.set(lx - 0.018, ly - 0.02, lz + 0.024);
+              _reloadHandRot.set(
+                0.24 + Math.sin(u * Math.PI) * 0.06,
+                0.42 + turn * 0.24,
+                0.62 + turn * 0.16,
+              );
+              this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
             }
-            _reloadHandPos.set(lx - 0.018, ly - 0.02, lz + 0.024);
-            _reloadHandRot.set(
-              0.24 + Math.sin(u * Math.PI) * 0.06,
-              0.42 + turn * 0.24,
-              0.62 + turn * 0.16,
-            );
-            this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
 
             const holoFadeIn = Math.min(1, (st - detachEnd) / 0.22);
             const holoFadeOut = Math.min(1, (inspectEnd - st) / 0.22);
@@ -7558,13 +7608,23 @@ export class GameEngine {
               if (this.inspectPropMesh) {
                 this.inspectPropMesh.visible = true;
                 this.inspectPropMesh.position.set(lx, ly, lz);
-                this.inspectPropMesh.rotation.set(
-                  THREE.MathUtils.lerp(0.18, 0, accel),
-                  THREE.MathUtils.lerp(-0.35, 0, accel),
-                  THREE.MathUtils.lerp(0.14, 0, accel),
-                );
+                if (isBelt) {
+                  this.inspectPropMesh.rotation.set(
+                    THREE.MathUtils.lerp(0.12, 0, accel),
+                    THREE.MathUtils.lerp(-0.42, 0, accel),
+                    THREE.MathUtils.lerp(0.08, 0, accel),
+                  );
+                  const retVel = Math.sin(retU * Math.PI);
+                  animateInspectBeltLinks(retU * Math.PI * 1.2, 0.03 * (1 - accel), 0.015 * (1 - accel), -retVel * 0.12);
+                } else {
+                  this.inspectPropMesh.rotation.set(
+                    THREE.MathUtils.lerp(0.18, 0, accel),
+                    THREE.MathUtils.lerp(-0.35, 0, accel),
+                    THREE.MathUtils.lerp(0.14, 0, accel),
+                  );
+                }
               }
-              _reloadHandPos.set(lx - 0.016, ly - 0.018, lz + 0.022);
+              _reloadHandPos.set(lx - 0.016, ly - (isBelt ? 0.008 : 0.018), lz + 0.022);
               _reloadHandRot.set(0.22, 0.36, 0.62);
               this.hands.applyLeftHandTarget(1, _reloadHandPos, _reloadHandRot);
             } else {
@@ -7581,7 +7641,7 @@ export class GameEngine {
               }
               const backU = (u - 0.62) / 0.38;
               const easeBack = 1 - backU * backU * (3 - 2 * backU);
-              _reloadHandPos.set(mountX - 0.016, mountY - 0.015, mountZ + 0.02);
+              _reloadHandPos.set(mountX - 0.016, mountY - (isBelt ? 0.008 : 0.015), mountZ + 0.02);
               _reloadHandRot.set(0.18, 0.28, 0.55);
               this.hands.applyLeftHandTarget(easeBack, _reloadHandPos, _reloadHandRot);
             }
