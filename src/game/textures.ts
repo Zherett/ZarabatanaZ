@@ -1512,7 +1512,7 @@ function generateConcreteWallTextures(maxAniso: number): {
   };
 }
 
-/** Raw poured concrete texture for construction pillars, ring beams, and window lintels/sills */
+/** Smooth raw poured concrete texture for structural pillars & top ring beams (no ceramic-like seams, minimal pinholes) */
 function generateConcretePillarTextures(maxAniso: number): {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
@@ -1522,83 +1522,56 @@ function generateConcretePillarTextures(maxAniso: number): {
   const [bc, bctx] = createCanvas(size, size);
   const rand = seededRand(61423);
 
-  // Warm raw poured cement base (matching reference Brazilian construction pillars)
-  ctx.fillStyle = '#b9b7b0';
+  // Clean uniform poured cement base matching raw reinforced concrete
+  ctx.fillStyle = '#bab8b2';
   ctx.fillRect(0, 0, size, size);
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, size, size);
 
-  // Subtle vertical wood-formwork ("caixaria") board seams and grain streaks
-  const boards = 4;
-  const bw = size / boards;
-  for (let b = 0; b < boards; b++) {
-    const bx = b * bw;
-    const toneShift = Math.floor((rand() - 0.5) * 16);
-    ctx.fillStyle = `rgb(${184 + toneShift}, ${182 + toneShift}, ${175 + toneShift})`;
-    ctx.fillRect(bx, 0, bw, size);
-
-    // Subtle vertical wood-grain imprints in concrete
-    for (let s = 0; s < 26; s++) {
-      const sx = bx + rand() * bw;
-      const alpha = 0.04 + rand() * 0.06;
-      ctx.fillStyle = rand() > 0.5 ? `rgba(85,82,76,${alpha})` : `rgba(232,230,224,${alpha})`;
-      ctx.fillRect(sx, 0, 1 + rand() * 3, size);
-      bctx.fillStyle = rand() > 0.5 ? 'rgba(110,110,110,0.22)' : 'rgba(155,155,155,0.22)';
-      bctx.fillRect(sx, 0, 1 + rand() * 2, size);
-    }
-
-    // Formwork seam line
-    ctx.fillStyle = 'rgba(72, 70, 65, 0.34)';
-    ctx.fillRect(bx, 0, 2, size);
-    bctx.fillStyle = '#484848';
-    bctx.fillRect(bx, 0, 2, size);
-  }
-
-  // Soft cloudy cement moisture / curing mottling
-  for (let i = 0; i < 42; i++) {
+  // Very soft, seamless cloudy curing mottling (continuous in both X and Y so vertical & horizontal beams flow together!)
+  for (let i = 0; i < 64; i++) {
     const px = rand() * size;
     const py = rand() * size;
-    const pr = 22 + rand() * 58;
-    const dark = rand() > 0.45;
-    const g = ctx.createRadialGradient(px, py, 2, px, py, pr);
-    g.addColorStop(0, dark ? 'rgba(92,90,84,0.16)' : 'rgba(235,233,228,0.15)');
-    g.addColorStop(1, 'rgba(180,178,172,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.fill();
+    const pr = 28 + rand() * 72;
+    const dark = rand() > 0.48;
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const cx = px + ox;
+        const cy = py + oy;
+        if (cx + pr < 0 || cx - pr > size || cy + pr < 0 || cy - pr > size) continue;
+        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, pr);
+        g.addColorStop(0, dark ? 'rgba(104,102,96,0.12)' : 'rgba(232,230,224,0.11)');
+        g.addColorStop(1, 'rgba(184,182,176,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
-  // Fine sand aggregate & air-pocket pinholes
-  for (let i = 0; i < 2600; i++) {
+  // Fine mineral sand grain & only very subtle, sparse micro-pores (no distracting dark dots)
+  for (let i = 0; i < 2400; i++) {
     const nx = rand() * size;
     const ny = rand() * size;
-    const isHole = rand() < 0.08;
-    if (isHole) {
-      const r = 1.2 + rand() * 2.2;
-      ctx.fillStyle = 'rgba(60, 58, 54, 0.38)';
+    const isPore = rand() < 0.012;
+    if (isPore) {
+      const r = 0.8 + rand() * 1.1;
+      ctx.fillStyle = 'rgba(82, 80, 76, 0.22)';
       ctx.beginPath();
       ctx.arc(nx, ny, r, 0, Math.PI * 2);
       ctx.fill();
-      bctx.fillStyle = '#363636';
+      bctx.fillStyle = '#585858';
       bctx.beginPath();
       bctx.arc(nx, ny, r, 0, Math.PI * 2);
       bctx.fill();
     } else {
-      const a = 0.06 + rand() * 0.09;
-      ctx.fillStyle = rand() > 0.5 ? `rgba(40,38,35,${a})` : `rgba(245,244,240,${a})`;
+      const a = 0.045 + rand() * 0.055;
+      ctx.fillStyle = rand() > 0.5 ? `rgba(52,50,46,${a})` : `rgba(242,240,236,${a})`;
       ctx.fillRect(nx, ny, 2, 2);
+      bctx.fillStyle = rand() > 0.5 ? 'rgba(108,108,108,0.18)' : 'rgba(148,148,148,0.18)';
+      bctx.fillRect(nx, ny, 2, 2);
     }
-  }
-
-  // Horizontal mortar splash hints near bottom & top edges
-  for (let i = 0; i < 16; i++) {
-    const mx = rand() * size;
-    const my = rand() * size;
-    ctx.fillStyle = 'rgba(165, 112, 82, 0.09)';
-    ctx.beginPath();
-    ctx.arc(mx, my, 8 + rand() * 18, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   return {

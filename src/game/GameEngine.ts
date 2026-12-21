@@ -9357,7 +9357,7 @@ export class GameEngine {
       this.craftHoloGroup = grp;
     }
 
-    const useGamepad = this.gamepadConnected;
+    const useGamepad = this.settings.inputDisplayMode === 'gamepad';
     const gpBtn = this.settings.gamepadBindings.interact;
     const gpStyle = this.settings.gamepadIconStyle;
     const holoCacheKey = useGamepad ? `gp:${gpStyle}:${gpBtn}` : `kb:${keyLbl}`;

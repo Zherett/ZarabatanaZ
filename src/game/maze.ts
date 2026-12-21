@@ -46,7 +46,7 @@ export function loadBarTableTemplate(): Promise<THREE.Object3D | null> {
 export const CELL_SIZE = 3.8;
 export const WALL_HEIGHT = 4.2;
 export const WALL_THICKNESS = 0.36; // Realistic double-brick + mortar wall thickness (~36cm)
-export const PILLAR_SIZE = 0.44; // Concrete structural column cross-section
+export const PILLAR_SIZE = 0.42; // Concrete structural column & flush top ring beam width
 export const WINDOW_SILL_TOP = 1.12; // Brick sill + concrete windowsill height
 export const WINDOW_LINTEL_BOTTOM = 2.48; // Bottom of concrete window lintel (open 1.36m tall aperture)
 export const WINDOW_OPENING_WIDTH = 1.82; // Open window width along the wall cell
@@ -191,30 +191,30 @@ export const MAZE_GRID: number[][] = [
 ];
 
 /**
- * 17x17 House-Under-Construction Floorplan ("MODO LIVRE — CASA EM CONSTRUÇÃO"):
- * 0 = Clean poured concrete floor (rooms, corridors & wide open central courtyard — no vegetation)
- * 1 = Slim full-height red-clay brick wall (0.36m thick, 4.2m tall) with concrete pillars, beams & rebar
- * 2 = Slim half-height construction wall (1.48m tall — jumpable & shootable over)
+ * 17x17 Dense Construction Apartments Floorplan ("MODO LIVRE — APARTAMENTOS EM OBRA"):
+ * 0 = Clean poured concrete floor (small side-by-side apartments, ring corridors & open central courtyard)
+ * 1 = Slim full-height red-clay brick wall (0.36m thick, 4.2m tall) with flush concrete pillars, ring beams & rebar
+ * 2 = Slim half-height construction wall (1.48m tall — cover & vaultable, free of chests)
  * 3 = Slim full-height brick wall with open window (1.12m..2.48m — darts pass right through!)
  */
 export const FREE_MAZE_GRID: number[][] = [
-  [1, 1, 1, 3, 1, 1, 1, 1, 3, 1, 1, 1, 1, 3, 1, 1, 1],
-  [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  [1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1],
+  [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
+  [1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  [3, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 3],
+  [1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1],
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-  [3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3],
-  [1, 1, 0, 1, 1, 1, 3, 1, 0, 1, 3, 1, 1, 1, 0, 1, 1],
-  [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
-  [1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1],
+  [3, 0, 2, 1, 0, 1, 3, 2, 0, 2, 3, 1, 0, 1, 2, 0, 3],
+  [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-  [3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3],
+  [1, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 1],
+  [3, 0, 2, 1, 0, 1, 3, 2, 0, 2, 3, 1, 0, 1, 2, 0, 3],
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-  [1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1],
-  [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
-  [1, 1, 0, 1, 1, 1, 3, 1, 0, 1, 3, 1, 1, 1, 0, 1, 1],
-  [3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3],
-  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-  [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
-  [1, 1, 1, 3, 1, 1, 1, 1, 3, 1, 1, 1, 1, 3, 1, 1, 1],
+  [1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1, 3, 1, 1, 0, 1, 1],
+  [3, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 3],
+  [1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+  [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
+  [1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1],
 ];
 
 export function getGridForMode(mode: GameMode): number[][] {
@@ -279,7 +279,7 @@ export const PLAYER_SPAWN_POINTS: ReadonlyArray<{ col: number; row: number; yaw:
   { col: 14, row: 1, yaw: Math.PI / 2 }, // Northeast lane -> facing West (-X)
   { col: 1, row: 15, yaw: -Math.PI / 2 }, // Southwest corner -> facing East (+X)
   { col: 15, row: 15, yaw: Math.PI / 2 }, // Southeast corner -> facing West (-X)
-  { col: 7, row: 15, yaw: 0 }, // South-center corridor -> facing North (-Z)
+  { col: 8, row: 15, yaw: 0 }, // South-center corridor -> facing North (-Z)
 ];
 
 /** 15 Floating targets for Modo Tempo */
@@ -303,65 +303,65 @@ export const TARGET_SPAWNS: TargetSpawnDef[] = [
 
 /** Mix of floating targets AND wall-mounted bullseye targets for Modo Livre (hidden from minimap, respawn over time!) */
 export const FREE_TARGET_SPAWNS: TargetSpawnDef[] = [
-  // Floating targets across courtyard & rooms
+  // Floating targets across courtyard, corridors & apartments
   { col: 6, row: 1, height: 1.85, radius: 0.62, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  { col: 8, row: 7, height: 2.4, radius: 0.64, moveAxis: 'x', moveAmp: 1.4, moveSpeed: 1.35 },
-  { col: 8, row: 9, height: 1.7, radius: 0.58, moveAxis: 'z', moveAmp: 1.0, moveSpeed: 1.15 },
-  { col: 13, row: 1, height: 2.05, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  { col: 15, row: 5, height: 1.95, radius: 0.58, moveAxis: 'z', moveAmp: 0.9, moveSpeed: 1.3 },
-  { col: 3, row: 7, height: 1.8, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
-  { col: 13, row: 7, height: 2.2, radius: 0.6, moveAxis: 'x', moveAmp: 0.9, moveSpeed: 1.25 },
+  { col: 8, row: 7, height: 2.35, radius: 0.64, moveAxis: 'x', moveAmp: 1.4, moveSpeed: 1.35 },
+  { col: 8, row: 9, height: 1.75, radius: 0.58, moveAxis: 'z', moveAmp: 0.9, moveSpeed: 1.15 },
+  { col: 12, row: 1, height: 2.05, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  { col: 15, row: 5, height: 1.95, radius: 0.58, moveAxis: 'z', moveAmp: 0.8, moveSpeed: 1.3 },
+  { col: 4, row: 7, height: 1.8, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
+  { col: 12, row: 7, height: 2.15, radius: 0.6, moveAxis: 'x', moveAmp: 0.7, moveSpeed: 1.25 },
   { col: 5, row: 11, height: 1.85, radius: 0.58, moveAxis: 'x', moveAmp: 1.25, moveSpeed: 1.4 },
   { col: 11, row: 11, height: 2.1, radius: 0.58, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
   { col: 8, row: 15, height: 1.9, radius: 0.6, moveAxis: 'none', moveAmp: 0, moveSpeed: 0 },
   // Wall-mounted bullseye targets affixed directly to solid red-clay brick walls (never on window cells)
-  { col: 2, row: 1, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'north' },
+  { col: 1, row: 1, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'north' },
   { col: 1, row: 5, height: 2.0, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
-  { col: 6, row: 3, height: 2.25, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
+  { col: 4, row: 3, height: 2.2, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
   { col: 15, row: 2, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
   { col: 1, row: 11, height: 2.1, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'west' },
   { col: 15, row: 11, height: 2.15, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'east' },
-  { col: 6, row: 15, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
-  { col: 12, row: 15, height: 2.2, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
+  { col: 5, row: 15, height: 2.05, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
+  { col: 11, row: 15, height: 2.2, radius: 0.56, moveAxis: 'none', moveAmp: 0, moveSpeed: 0, wallMount: 'south' },
 ];
 
 /** Open corridor patrol waypoints for the 4 roaming goofy-face balloons in Modo Livre */
 export const BALLOON_ROAM_CELLS: { col: number; row: number }[] = [
-  { col: 4, row: 1 },
-  { col: 8, row: 1 },
-  { col: 13, row: 1 },
-  { col: 14, row: 4 },
-  { col: 15, row: 7 },
-  { col: 11, row: 7 },
-  { col: 8, row: 7 },
-  { col: 4, row: 7 },
-  { col: 1, row: 7 },
-  { col: 1, row: 11 },
-  { col: 5, row: 11 },
-  { col: 11, row: 11 },
-  { col: 15, row: 11 },
-  { col: 13, row: 15 },
-  { col: 8, row: 15 },
-  { col: 3, row: 15 },
+  { col: 4, row: 2 },
+  { col: 8, row: 2 },
+  { col: 12, row: 2 },
+  { col: 14, row: 5 },
+  { col: 12, row: 5 },
+  { col: 12, row: 8 },
+  { col: 8, row: 8 },
+  { col: 4, row: 8 },
+  { col: 4, row: 5 },
+  { col: 2, row: 5 },
+  { col: 4, row: 11 },
+  { col: 8, row: 11 },
+  { col: 12, row: 11 },
+  { col: 14, row: 11 },
+  { col: 8, row: 14 },
+  { col: 4, row: 14 },
 ];
 
-/** 24 valid open room/courtyard cells (away from player spawn 1,1) for randomized floor weapon spawns each match! */
+/** 24 valid open apartment/cortyard cells (away from player spawn 1,1) for randomized floor weapon spawns each match! */
 export const RANDOM_WEAPON_SPAWN_CELLS: { col: number; row: number }[] = [
-  { col: 3, row: 1 },
+  { col: 4, row: 1 },
   { col: 6, row: 1 },
-  { col: 7, row: 1 },
-  { col: 9, row: 1 },
-  { col: 13, row: 1 },
-  { col: 3, row: 3 },
+  { col: 8, row: 1 },
+  { col: 10, row: 1 },
+  { col: 12, row: 1 },
+  { col: 4, row: 3 },
   { col: 10, row: 3 },
-  { col: 13, row: 3 },
+  { col: 12, row: 3 },
   { col: 1, row: 5 },
   { col: 5, row: 5 },
   { col: 11, row: 5 },
   { col: 15, row: 5 },
-  { col: 3, row: 7 },
+  { col: 4, row: 7 },
   { col: 8, row: 7 },
-  { col: 13, row: 7 },
+  { col: 12, row: 7 },
   { col: 8, row: 8 },
   { col: 1, row: 9 },
   { col: 15, row: 9 },
@@ -370,7 +370,7 @@ export const RANDOM_WEAPON_SPAWN_CELLS: { col: number; row: number }[] = [
   { col: 1, row: 13 },
   { col: 15, row: 13 },
   { col: 6, row: 15 },
-  { col: 13, row: 15 },
+  { col: 12, row: 15 },
 ];
 
 /** High-altitude aerial patrol waypoints for flying drones (above low walls and across main lanes) */
@@ -419,26 +419,26 @@ export const PICKUP_SPAWNS_TIME: PickupSpawnDef[] = [
 
 /** Floor pickups for Modo Livre (scarce ammo since crafting is enabled!) */
 export const PICKUP_SPAWNS_FREE: PickupSpawnDef[] = [
-  { id: 'wpn-2', col: 3, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
-  { id: 'wpn-3', col: 7, row: 1, kind: 'weapon', weaponLevel: 3, label: 'CANO COM DOIS CABOS (50 CM)' },
+  { id: 'wpn-2', col: 4, row: 3, kind: 'weapon', weaponLevel: 2, label: 'CANO COM UM CABO (50 CM)' },
+  { id: 'wpn-3', col: 6, row: 1, kind: 'weapon', weaponLevel: 3, label: 'CANO COM DOIS CABOS (50 CM)' },
   { id: 'wpn-4', col: 8, row: 8, kind: 'weapon', weaponLevel: 4, label: 'CANO COM CABO E MIRA (50 CM)' },
   { id: 'wpn-5', col: 1, row: 13, kind: 'weapon', weaponLevel: 5, label: 'CANO DUPLO LADO A LADO (50 CM)' },
-  { id: 'wpn-6', col: 13, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
+  { id: 'wpn-6', col: 12, row: 3, kind: 'weapon', weaponLevel: 6, label: 'CANO SNIPER (70 CM + LUNETA)' },
   { id: 'wpn-7', col: 5, row: 11, kind: 'weapon', weaponLevel: 7, label: 'CANO QUÍNTUPLO (5 CANOS)' },
-  { id: 'quiver-1', col: 3, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
+  { id: 'quiver-1', col: 4, row: 7, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
   { id: 'drum-1', col: 9, row: 5, kind: 'drum', label: 'TAMBOR IMPROVISADO (+6 · MIRA PESADA)' },
   { id: 'quiver-2', col: 13, row: 11, kind: 'quiver', label: 'PORTA-DARDOS (+3 · RECARGA RÁPIDA)' },
-  { id: 'bag-1', col: 5, row: 7, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
-  { id: 'bag-2', col: 13, row: 9, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
-  { id: 'bag-3', col: 3, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-1', col: 6, row: 8, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-2', col: 12, row: 9, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
+  { id: 'bag-3', col: 4, row: 13, kind: 'bag', label: 'BOLSA DE SUPRIMENTOS (MELHORIA)' },
   { id: 'bocal-1', col: 1, row: 5, kind: 'mouthpiece', mouthpieceLevel: 1, label: 'BOCAL SIMPLES (NV.1 · -17% QUEDA)' },
   { id: 'bocal-2', col: 11, row: 5, kind: 'mouthpiece', mouthpieceLevel: 2, label: 'BOCAL REFORÇADO (NV.2 · -32% QUEDA)' },
   { id: 'bocal-3', col: 15, row: 13, kind: 'mouthpiece', mouthpieceLevel: 3, label: 'BOCAL ALTA PRESSÃO (NV.3 · -44% QUEDA)' },
   { id: 'ammo-1', col: 1, row: 7, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
   { id: 'ammo-2', col: 8, row: 15, kind: 'ammo', ammoAmount: 2, label: 'DARDOS AVULSOS (+2)' },
   { id: 'scissors-1', col: 2, row: 7, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
-  { id: 'scissors-2', col: 9, row: 3, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
-  { id: 'scissors-3', col: 7, row: 13, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
+  { id: 'scissors-2', col: 10, row: 3, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
+  { id: 'scissors-3', col: 6, row: 13, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
   { id: 'scissors-4', col: 14, row: 7, kind: 'scissors', scissorsLevel: 1, label: 'TESOURA BÁSICA (NV.1)' },
   { id: 'scissors-5', col: 15, row: 3, kind: 'scissors', scissorsLevel: 2, label: 'TESOURA PRETA (NV.2)' },
 ];
@@ -453,12 +453,12 @@ export const CHEST_SPAWNS_TIME: ChestSpawnDef[] = [
   { id: 'chest-t6', col: 11, row: 15, ox: 0.0, oz: 1.15, y: 0, rotY: Math.PI },
 ];
 
-/** Respawning loot chests for Modo Livre & Invasão Robótica: 2 perched on courtyard half-walls + 2 inside corner rooms */
+/** Respawning cardboard loot boxes for Modo Livre & Invasão Robótica — ALL placed on the floor inside apartments (none on half-walls!) */
 export const CHEST_SPAWNS_FREE: ChestSpawnDef[] = [
-  { id: 'chest-f1', col: 4, row: 8, ox: 0.0, oz: 0.0, y: HALF_WALL_TOP, rotY: Math.PI / 2 },
-  { id: 'chest-f2', col: 12, row: 8, ox: 0.0, oz: 0.0, y: HALF_WALL_TOP, rotY: -Math.PI / 2 },
-  { id: 'chest-f3', col: 1, row: 2, ox: -1.15, oz: 0.0, y: 0, rotY: Math.PI / 2 },
-  { id: 'chest-f4', col: 13, row: 15, ox: 0.0, oz: 1.15, y: 0, rotY: Math.PI },
+  { id: 'chest-f1', col: 4, row: 1, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
+  { id: 'chest-f2', col: 12, row: 1, ox: 0.0, oz: -1.15, y: 0, rotY: 0 },
+  { id: 'chest-f3', col: 1, row: 8, ox: -1.15, oz: 0.0, y: 0, rotY: Math.PI / 2 },
+  { id: 'chest-f4', col: 14, row: 15, ox: 0.0, oz: 1.15, y: 0, rotY: Math.PI },
 ];
 
 export interface CrateWorkbenchDef {
@@ -474,12 +474,12 @@ export interface CrateWorkbenchDef {
 }
 
 const RAW_CRATE_SPOTS = [
-  { id: 'crate-1', c: 3, r: 1, ox: 0.45, oz: -0.95, s: 1.06, ry: 0.12 },
-  { id: 'crate-2', c: 6, r: 7, ox: -0.8, oz: -0.8, s: 1.10, ry: 0.35 },
-  { id: 'crate-3', c: 10, r: 7, ox: 0.8, oz: -0.8, s: 1.08, ry: 0.7 },
-  { id: 'crate-4', c: 8, r: 2, ox: 0.0, oz: -0.55, s: 1.06, ry: 0.06 },
-  { id: 'crate-5', c: 13, r: 14, ox: 0.55, oz: 0.55, s: 1.08, ry: 1.4 },
-  { id: 'crate-6', c: 2, r: 13, ox: -0.45, oz: 0.55, s: 1.06, ry: 0.45 },
+  { id: 'crate-1', c: 2, r: 1, ox: 0.25, oz: -0.9, s: 1.06, ry: 0.12 },
+  { id: 'crate-2', c: 6, r: 7, ox: -0.45, oz: -0.45, s: 1.10, ry: 0.35 },
+  { id: 'crate-3', c: 10, r: 9, ox: 0.45, oz: 0.45, s: 1.08, ry: 0.7 },
+  { id: 'crate-4', c: 8, r: 5, ox: 0.0, oz: -0.45, s: 1.06, ry: 0.06 },
+  { id: 'crate-5', c: 12, r: 15, ox: 0.35, oz: 0.75, s: 1.08, ry: 1.4 },
+  { id: 'crate-6', c: 1, r: 13, ox: -0.45, oz: 0.35, s: 1.06, ry: 0.45 },
 ];
 
 export const CRATE_WORKBENCHES: CrateWorkbenchDef[] = RAW_CRATE_SPOTS.map((sp) => {
@@ -508,15 +508,15 @@ export interface PaperSheetSpawnDef {
 
 /** Loose white paper sheets scattered on the floor in Modo Livre — NEVER shown on radar */
 export const PAPER_SHEET_SPAWNS: PaperSheetSpawnDef[] = [
-  { id: 'paper-1', col: 2, row: 1, ox: 0.35, oz: 0.72, rotY: 0.42 },
-  { id: 'paper-2', col: 1, row: 3, ox: -0.65, oz: 0.25, rotY: 1.25 },
-  { id: 'paper-3', col: 5, row: 5, ox: 0.75, oz: -0.55, rotY: 2.1 },
-  { id: 'paper-4', col: 7, row: 7, ox: -0.82, oz: 0.65, rotY: 0.78 },
-  { id: 'paper-5', col: 10, row: 3, ox: 0.4, oz: -0.7, rotY: 1.9 },
-  { id: 'paper-6', col: 15, row: 3, ox: -0.5, oz: 0.55, rotY: 0.3 },
-  { id: 'paper-7', col: 3, row: 11, ox: 0.62, oz: -0.45, rotY: 2.6 },
-  { id: 'paper-8', col: 9, row: 13, ox: -0.45, oz: 0.65, rotY: 1.1 },
-  { id: 'paper-9', col: 13, row: 11, ox: -0.7, oz: -0.52, rotY: 0.85 },
+  { id: 'paper-1', col: 2, row: 2, ox: 0.35, oz: 0.55, rotY: 0.42 },
+  { id: 'paper-2', col: 1, row: 3, ox: -0.45, oz: 0.25, rotY: 1.25 },
+  { id: 'paper-3', col: 5, row: 5, ox: 0.55, oz: -0.45, rotY: 2.1 },
+  { id: 'paper-4', col: 7, row: 7, ox: -0.62, oz: 0.55, rotY: 0.78 },
+  { id: 'paper-5', col: 10, row: 3, ox: 0.4, oz: -0.55, rotY: 1.9 },
+  { id: 'paper-6', col: 15, row: 3, ox: -0.4, oz: 0.45, rotY: 0.3 },
+  { id: 'paper-7', col: 4, row: 11, ox: 0.52, oz: -0.45, rotY: 2.6 },
+  { id: 'paper-8', col: 8, row: 13, ox: -0.35, oz: 0.55, rotY: 1.1 },
+  { id: 'paper-9', col: 13, row: 11, ox: -0.55, oz: -0.45, rotY: 0.85 },
 ];
 
 export interface MazeBuildResult {
@@ -708,29 +708,45 @@ export function buildMazeGeometry(
 
   const pickWallVariantIdx = (c: number, r: number): number => cellVariantMap.get(`${c},${r}`) ?? 0;
 
+  // Cloned floor concrete texture (repeat 1x1) for world-space UV baldrame/rodapé & window sills
+  let cementMap: THREE.CanvasTexture | undefined;
+  let cementNormal: THREE.CanvasTexture | undefined;
+  if (useConcretePbr) {
+    cementMap = textures.concreteFloorMap.clone();
+    cementMap.repeat.set(1, 1);
+    cementMap.needsUpdate = true;
+    disposables.push(cementMap);
+    if (textures.concreteFloorNormal) {
+      cementNormal = textures.concreteFloorNormal.clone();
+      cementNormal.repeat.set(1, 1);
+      cementNormal.needsUpdate = true;
+      disposables.push(cementNormal);
+    }
+  }
+
+  // Structural concrete for BOTH vertical pillars and horizontal top ring beams (unified seamless flow!)
   const pillarMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e4de,
+    color: 0xe2e0da,
     map: textures.concretePillarMap,
     bumpMap: textures.concretePillarBump,
-    bumpScale: 0.045,
+    bumpScale: 0.025,
     roughness: 0.91,
     metalness: 0.02,
   });
-  const capMat = new THREE.MeshStandardMaterial({
-    color: 0xdcdad3,
-    map: textures.concretePillarMap,
-    bumpMap: textures.concretePillarBump,
-    bumpScale: 0.04,
+  // Natural floor-matching cement for window sills (parapeitos), lintels, half-wall caps, and wall plinths (rodapé)
+  const sillMat = new THREE.MeshStandardMaterial({
+    color: 0xd8d6d0,
+    map: cementMap ?? textures.concreteFloorMap,
+    ...(cementNormal ? { normalMap: cementNormal, normalScale: new THREE.Vector2(0.42, 0.42) } : {}),
     roughness: 0.9,
-    metalness: 0.02,
+    metalness: 0.01,
   });
   const plinthMat = new THREE.MeshStandardMaterial({
-    color: 0xb8b5ae,
-    map: textures.concretePillarMap,
-    bumpMap: textures.concretePillarBump,
-    bumpScale: 0.05,
-    roughness: 0.93,
-    metalness: 0.02,
+    color: 0xc2c0ba,
+    map: cementMap ?? textures.concreteFloorMap,
+    ...(cementNormal ? { normalMap: cementNormal, normalScale: new THREE.Vector2(0.45, 0.45) } : {}),
+    roughness: 0.92,
+    metalness: 0.01,
   });
   const rebarMat = new THREE.MeshStandardMaterial({
     color: 0x735c4e,
@@ -740,67 +756,51 @@ export function buildMazeGeometry(
     roughness: 0.72,
     metalness: 0.56,
   });
-  disposables.push(wallMat, pillarMat, capMat, plinthMat, rebarMat);
+  disposables.push(wallMat, pillarMat, sillMat, plinthMat, rebarMat);
 
   const wallMeshes: THREE.Object3D[] = [floor];
   const dummy = new THREE.Object3D();
 
-  /** Scales BoxGeometry UVs proportionally to world-space meters so thin caps/plinths & alcove bricks never stretch */
-  const scaleBoxUVs = (
-    geo: THREE.BoxGeometry,
+  /** Creates a BoxGeometry with world-space UVs so adjacent brick walls, window pieces & beams align seamlessly! */
+  const createWorldUVBox = (
+    bx: number,
+    by: number,
+    bz: number,
     bw: number,
     bh: number,
     bd: number,
     refW = CELL_SIZE,
     refH = WALL_HEIGHT,
-  ) => {
+    withTangents = false,
+  ): THREE.BoxGeometry => {
+    const geo = new THREE.BoxGeometry(bw, bh, bd);
+    const pos = geo.attributes.position;
     const uv = geo.attributes.uv;
-    const vScale = bh / refH;
-    const uX = bw / refW;
-    const uZ = bd / refW;
     // BoxGeometry face order: +X (0..3), -X (4..7), +Y (8..11), -Y (12..15), +Z (16..19), -Z (20..23)
-    for (let i = 0; i < uv.count; i++) {
+    for (let i = 0; i < pos.count; i++) {
       const face = Math.floor(i / 4);
-      const u = uv.getX(i);
-      const v = uv.getY(i);
+      const wx = bx + pos.getX(i);
+      const wy = by + pos.getY(i);
+      const wz = bz + pos.getZ(i);
       if (face === 0 || face === 1) {
-        uv.setXY(i, u * uZ, v * vScale);
+        uv.setXY(i, wz / refW, wy / refH);
       } else if (face === 4 || face === 5) {
-        uv.setXY(i, u * uX, v * vScale);
+        uv.setXY(i, wx / refW, wy / refH);
       } else {
-        uv.setXY(i, u * uX, v * uZ);
+        uv.setXY(i, wx / refW, wz / refW);
       }
     }
     uv.needsUpdate = true;
+    if (withTangents) geo.computeTangents();
+    disposables.push(geo);
+    return geo;
   };
 
-  const CONCRETE_TILE_M = 2.4;
+  const CONCRETE_TILE_M = 3.2;
+  const BEAM_HEIGHT = 0.24;
+  const BEAM_EXTRA = PILLAR_SIZE - WALL_THICKNESS; // Exact flush match between horizontal top ring beam and vertical pillars!
 
-  // Shared geometry cache keyed by dimension string so thin wall segments reuse GPU buffers cleanly
-  const cachedWallGeos = new Map<string, THREE.BoxGeometry>();
-  const cachedBeamGeos = new Map<string, THREE.BoxGeometry>();
-  const getBoxGeo = (
-    cache: Map<string, THREE.BoxGeometry>,
-    bw: number,
-    bh: number,
-    bd: number,
-    refW: number,
-    refH: number,
-    withTangents: boolean,
-  ): THREE.BoxGeometry => {
-    const key = `${bw.toFixed(3)}x${bh.toFixed(3)}x${bd.toFixed(3)}`;
-    let g = cache.get(key);
-    if (!g) {
-      g = new THREE.BoxGeometry(bw, bh, bd);
-      scaleBoxUVs(g, bw, bh, bd, refW, refH);
-      if (withTangents) g.computeTangents();
-      cache.set(key, g);
-      disposables.push(g);
-    }
-    return g;
-  };
-
-  // Tall thin brick walls (cell === 1, 0.36m thick, 4.2m tall) + concrete ring beams (vigas) & baldrame
+  // Tall thin brick walls (cell === 1, 0.36m thick, 4.2m tall) + flush top ring beams & floor-cement rodapé
   if (tallCoords.length > 0) {
     const overlayBuckets: Array<Array<{ x: number; z: number; rotY: number; span: number }>> =
       wallMats.map(() => []);
@@ -809,39 +809,61 @@ export function buildMazeGeometry(
       const boxes = getWallBoxes(c, r, grid, WALL_THICKNESS);
       const variantIdx = pickWallVariantIdx(c, r);
 
-      for (const b of boxes) {
+      boxes.forEach((b, segIdx) => {
         const bw = b.maxX - b.minX;
         const bd = b.maxZ - b.minZ;
         const bx = (b.minX + b.maxX) * 0.5;
         const bz = (b.minZ + b.maxZ) * 0.5;
+        // Micro-offset on second perpendicular segment at L/T junctions prevents any internal corner z-fighting
+        const zFightFix = segIdx > 0 ? 0.002 : 0;
 
-        const wGeo = getBoxGeo(cachedWallGeos, bw, WALL_HEIGHT, bd, CELL_SIZE, WALL_HEIGHT, true);
+        const wGeo = createWorldUVBox(
+          bx,
+          WALL_HEIGHT * 0.5,
+          bz,
+          bw - zFightFix,
+          WALL_HEIGHT,
+          bd - zFightFix,
+          CELL_SIZE,
+          WALL_HEIGHT,
+          true,
+        );
         const wMesh = new THREE.Mesh(wGeo, wallMat);
         wMesh.position.set(bx, WALL_HEIGHT * 0.5, bz);
         wMesh.castShadow = true;
         wMesh.receiveShadow = true;
 
-        // Top concrete ring beam ("viga superior / cinta")
-        const beamGeo = getBoxGeo(
-          cachedBeamGeos,
-          bw + 0.04,
-          0.26,
-          bd + 0.04,
+        // Horizontal top ring beam ("viga superior") flush with vertical pillars (width = PILLAR_SIZE)
+        const isHoriz = bw >= bd;
+        const beamW = isHoriz ? bw + (segIdx === 0 ? 0 : -0.002) : PILLAR_SIZE - zFightFix;
+        const beamD = isHoriz ? PILLAR_SIZE - zFightFix : bd + (segIdx === 0 ? 0 : -0.002);
+        const beamY = WALL_HEIGHT + BEAM_HEIGHT * 0.5;
+        const beamGeo = createWorldUVBox(
+          bx,
+          beamY,
+          bz,
+          beamW,
+          BEAM_HEIGHT,
+          beamD,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
         );
-        const beamMesh = new THREE.Mesh(beamGeo, capMat);
-        beamMesh.position.set(bx, WALL_HEIGHT + 0.09, bz);
+        const beamMesh = new THREE.Mesh(beamGeo, pillarMat);
+        beamMesh.position.set(bx, beamY, bz);
         beamMesh.castShadow = true;
         beamMesh.receiveShadow = true;
 
-        // Concrete foundation baldrame at base
-        const plinthGeo = getBoxGeo(
-          cachedBeamGeos,
-          bw + 0.05,
+        // Natural floor-cement base plinth ("rodapé / baldrame")
+        const plinthW = isHoriz ? bw : WALL_THICKNESS + 0.04 - zFightFix;
+        const plinthD = isHoriz ? WALL_THICKNESS + 0.04 - zFightFix : bd;
+        const plinthGeo = createWorldUVBox(
+          bx,
+          0.11,
+          bz,
+          plinthW,
           0.22,
-          bd + 0.05,
+          plinthD,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
@@ -855,7 +877,6 @@ export function buildMazeGeometry(
 
         // Optional weathered brick overlay on one open side of straight full-span segments
         if (variantIdx > 0 && boxes.length === 1) {
-          const isHoriz = bw >= bd;
           const span = isHoriz ? bw : bd;
           if (span >= CELL_SIZE * 0.85) {
             const sideSign = (c * 31 + r * 17) % 2 === 0 ? 1 : -1;
@@ -865,7 +886,7 @@ export function buildMazeGeometry(
             overlayBuckets[variantIdx].push({ x: ox, z: oz, rotY, span });
           }
         }
-      }
+      });
     }
 
     // Add weathered overlays as InstancedMeshes per variant
@@ -894,7 +915,7 @@ export function buildMazeGeometry(
     }
   }
 
-  // Window walls (cell === 3): slim masonry wall with open window aperture, concrete windowsill (peitoril) & lintel (verga)
+  // Window walls (cell === 3): world-space UV brick masonry + floor-cement windowsill (parapeito) & lintel (verga)
   if (windowCoords.length > 0) {
     const openH = WINDOW_LINTEL_BOTTOM - WINDOW_SILL_TOP;
     const upperH = WALL_HEIGHT - WINDOW_LINTEL_BOTTOM;
@@ -912,90 +933,105 @@ export function buildMazeGeometry(
         const pierLen = Math.max(0.24, (span - WINDOW_OPENING_WIDTH) * 0.5);
         const pierOffset = (WINDOW_OPENING_WIDTH + pierLen) * 0.5;
 
-        // Lower sill brick course
-        const lowGeo = getBoxGeo(cachedWallGeos, bw, WINDOW_SILL_TOP, bd, CELL_SIZE, WALL_HEIGHT, true);
+        // Lower sill brick course (world-space UVs align seamlessly with adjacent full walls!)
+        const lowY = WINDOW_SILL_TOP * 0.5;
+        const lowGeo = createWorldUVBox(bx, lowY, bz, bw, WINDOW_SILL_TOP, bd, CELL_SIZE, WALL_HEIGHT, true);
         const lowMesh = new THREE.Mesh(lowGeo, wallMat);
-        lowMesh.position.set(bx, WINDOW_SILL_TOP * 0.5, bz);
+        lowMesh.position.set(bx, lowY, bz);
         lowMesh.castShadow = true;
         lowMesh.receiveShadow = true;
 
-        // Upper header brick course
-        const topGeo = getBoxGeo(cachedWallGeos, bw, upperH, bd, CELL_SIZE, WALL_HEIGHT, true);
+        // Upper header brick course (world-space UVs!)
+        const topY = WINDOW_LINTEL_BOTTOM + upperH * 0.5;
+        const topGeo = createWorldUVBox(bx, topY, bz, bw, upperH, bd, CELL_SIZE, WALL_HEIGHT, true);
         const topMesh = new THREE.Mesh(topGeo, wallMat);
-        topMesh.position.set(bx, WINDOW_LINTEL_BOTTOM + upperH * 0.5, bz);
+        topMesh.position.set(bx, topY, bz);
         topMesh.castShadow = true;
         topMesh.receiveShadow = true;
 
-        // Left & right flanking brick piers around window opening
+        // Left & right flanking brick piers around window opening (world-space UVs!)
         const pierW = isHoriz ? pierLen : thick;
         const pierD = isHoriz ? thick : pierLen;
-        const pierGeo = getBoxGeo(cachedWallGeos, pierW, openH, pierD, CELL_SIZE, WALL_HEIGHT, true);
-        const pierA = new THREE.Mesh(pierGeo, wallMat);
-        const pierB = new THREE.Mesh(pierGeo, wallMat);
         const midY = WINDOW_SILL_TOP + openH * 0.5;
-        if (isHoriz) {
-          pierA.position.set(bx - pierOffset, midY, bz);
-          pierB.position.set(bx + pierOffset, midY, bz);
-        } else {
-          pierA.position.set(bx, midY, bz - pierOffset);
-          pierB.position.set(bx, midY, bz + pierOffset);
-        }
+        const ax = isHoriz ? bx - pierOffset : bx;
+        const az = isHoriz ? bz : bz - pierOffset;
+        const bx2 = isHoriz ? bx + pierOffset : bx;
+        const bz2 = isHoriz ? bz : bz + pierOffset;
+
+        const pierAGeo = createWorldUVBox(ax, midY, az, pierW, openH, pierD, CELL_SIZE, WALL_HEIGHT, true);
+        const pierA = new THREE.Mesh(pierAGeo, wallMat);
+        pierA.position.set(ax, midY, az);
         pierA.castShadow = true;
         pierA.receiveShadow = true;
+
+        const pierBGeo = createWorldUVBox(bx2, midY, bz2, pierW, openH, pierD, CELL_SIZE, WALL_HEIGHT, true);
+        const pierB = new THREE.Mesh(pierBGeo, wallMat);
+        pierB.position.set(bx2, midY, bz2);
         pierB.castShadow = true;
         pierB.receiveShadow = true;
 
-        // Concrete windowsill ("peitoril") & lintel ("verga")
-        const sillLen = Math.min(span, WINDOW_OPENING_WIDTH + 0.28);
-        const lintelLen = Math.min(span, WINDOW_OPENING_WIDTH + 0.46);
-        const sillGeo = getBoxGeo(
-          cachedBeamGeos,
-          isHoriz ? sillLen : thick + 0.08,
-          0.09,
-          isHoriz ? thick + 0.08 : sillLen,
+        // Natural floor-cement windowsill ("parapeito") & lintel ("verga")
+        const sillLen = Math.min(span, WINDOW_OPENING_WIDTH + 0.22);
+        const lintelLen = Math.min(span, WINDOW_OPENING_WIDTH + 0.38);
+        const sillY = WINDOW_SILL_TOP + 0.035;
+        const sillGeo = createWorldUVBox(
+          bx,
+          sillY,
+          bz,
+          isHoriz ? sillLen : thick + 0.06,
+          0.08,
+          isHoriz ? thick + 0.06 : sillLen,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
         );
-        const sillMesh = new THREE.Mesh(sillGeo, capMat);
-        sillMesh.position.set(bx, WINDOW_SILL_TOP + 0.03, bz);
+        const sillMesh = new THREE.Mesh(sillGeo, sillMat);
+        sillMesh.position.set(bx, sillY, bz);
         sillMesh.castShadow = true;
         sillMesh.receiveShadow = true;
 
-        const lintelGeo = getBoxGeo(
-          cachedBeamGeos,
-          isHoriz ? lintelLen : thick + 0.06,
-          0.16,
-          isHoriz ? thick + 0.06 : lintelLen,
+        const lintelY = WINDOW_LINTEL_BOTTOM + 0.06;
+        const lintelGeo = createWorldUVBox(
+          bx,
+          lintelY,
+          bz,
+          isHoriz ? lintelLen : thick + 0.04,
+          0.14,
+          isHoriz ? thick + 0.04 : lintelLen,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
         );
-        const lintelMesh = new THREE.Mesh(lintelGeo, capMat);
-        lintelMesh.position.set(bx, WINDOW_LINTEL_BOTTOM + 0.06, bz);
+        const lintelMesh = new THREE.Mesh(lintelGeo, sillMat);
+        lintelMesh.position.set(bx, lintelY, bz);
         lintelMesh.castShadow = true;
         lintelMesh.receiveShadow = true;
 
-        // Continuous top ring beam & base baldrame
-        const beamGeo = getBoxGeo(
-          cachedBeamGeos,
-          bw + 0.04,
-          0.26,
-          bd + 0.04,
+        // Flush top ring beam (matches pillarMat & PILLAR_SIZE!) + natural floor-cement rodapé
+        const beamY = WALL_HEIGHT + BEAM_HEIGHT * 0.5;
+        const beamGeo = createWorldUVBox(
+          bx,
+          beamY,
+          bz,
+          isHoriz ? bw : PILLAR_SIZE,
+          BEAM_HEIGHT,
+          isHoriz ? PILLAR_SIZE : bd,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
         );
-        const beamMesh = new THREE.Mesh(beamGeo, capMat);
-        beamMesh.position.set(bx, WALL_HEIGHT + 0.09, bz);
+        const beamMesh = new THREE.Mesh(beamGeo, pillarMat);
+        beamMesh.position.set(bx, beamY, bz);
         beamMesh.castShadow = true;
         beamMesh.receiveShadow = true;
 
-        const plinthGeo = getBoxGeo(
-          cachedBeamGeos,
-          bw + 0.05,
+        const plinthGeo = createWorldUVBox(
+          bx,
+          0.11,
+          bz,
+          isHoriz ? bw : WALL_THICKNESS + 0.04,
           0.22,
-          bd + 0.05,
+          isHoriz ? WALL_THICKNESS + 0.04 : bd,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
@@ -1010,9 +1046,9 @@ export function buildMazeGeometry(
     }
   }
 
-  // Vertical concrete construction pillars ("pilares de cimento") + exposed rebar cages ("vergalhões e estribos")
+  // Vertical concrete construction pillars ("pilares") terminating flush into the horizontal top ring beam + exposed rebar
   {
-    const pillarSpots: Array<{ x: number; z: number; height: number; rebarH: number }> = [];
+    const pillarSpots: Array<{ x: number; z: number; height: number; rebarBaseY: number; rebarH: number }> = [];
     const hasWallAt = (cc: number, rr: number) =>
       rr >= 0 && rr < rows && cc >= 0 && cc < cols && isWallCell(grid[rr][cc]);
 
@@ -1032,40 +1068,65 @@ export function buildMazeGeometry(
           const isPeriodic = (c + r) % 2 === 0;
           if (isJunction || isEnd || isPeriodic) {
             const { x, z } = cellToWorld(c, r);
-            const hJitter = ((c * 19 + r * 37) % 5) * 0.09;
+            const hJitter = ((c * 19 + r * 37) % 5) * 0.08;
+            // Pillar rises cleanly to WALL_HEIGHT so it meets the flush horizontal top ring beam with zero overlap!
             pillarSpots.push({
               x,
               z,
-              height: WALL_HEIGHT + 0.22,
-              rebarH: 0.68 + hJitter,
+              height: WALL_HEIGHT,
+              rebarBaseY: WALL_HEIGHT + BEAM_HEIGHT,
+              rebarH: 0.65 + hJitter,
             });
           }
         } else if (cell === 2 && (isJunction || isEnd)) {
-          // Short concrete stub pillar on half-wall ends/corners with short exposed starter rebar
           const { x, z } = cellToWorld(c, r);
           pillarSpots.push({
             x,
             z,
-            height: HALF_WALL_HEIGHT + 0.08,
-            rebarH: 0.34,
+            height: HALF_WALL_HEIGHT + 0.04,
+            rebarBaseY: HALF_WALL_HEIGHT + 0.04,
+            rebarH: 0.32,
           });
         }
       }
     }
 
     if (pillarSpots.length > 0) {
-      // 1 InstancedMesh for all concrete pillars
+      // 1 InstancedMesh for all vertical concrete pillars (matches PILLAR_SIZE & pillarMat of horizontal ring beams!)
       const pillarGeo = new THREE.BoxGeometry(PILLAR_SIZE, 1, PILLAR_SIZE);
-      scaleBoxUVs(pillarGeo, PILLAR_SIZE, WALL_HEIGHT, PILLAR_SIZE, CONCRETE_TILE_M, CONCRETE_TILE_M);
+      const pPos = pillarGeo.attributes.position;
+      const pUv = pillarGeo.attributes.uv;
+      for (let i = 0; i < pPos.count; i++) {
+        const face = Math.floor(i / 4);
+        const px = pPos.getX(i);
+        const py = pPos.getY(i) + 0.5;
+        const pz = pPos.getZ(i);
+        if (face === 0 || face === 1) pUv.setXY(i, (pz + PILLAR_SIZE * 0.5) / CONCRETE_TILE_M, (py * WALL_HEIGHT) / CONCRETE_TILE_M);
+        else if (face === 4 || face === 5) pUv.setXY(i, (px + PILLAR_SIZE * 0.5) / CONCRETE_TILE_M, (py * WALL_HEIGHT) / CONCRETE_TILE_M);
+        else pUv.setXY(i, (px + PILLAR_SIZE * 0.5) / CONCRETE_TILE_M, (pz + PILLAR_SIZE * 0.5) / CONCRETE_TILE_M);
+      }
+      pUv.needsUpdate = true;
       const pillarInst = new THREE.InstancedMesh(pillarGeo, pillarMat, pillarSpots.length);
       pillarInst.castShadow = true;
       pillarInst.receiveShadow = true;
 
-      // 4 vertical rebar rods per pillar + horizontal stirrup bars ("estribos")
+      // Also add corner cap nodes at top of junctions so ring beams always close cleanly over pillar tops
+      const nodeGeo = new THREE.BoxGeometry(PILLAR_SIZE + 0.002, BEAM_HEIGHT + 0.002, PILLAR_SIZE + 0.002);
+      const tallPillars = pillarSpots.filter((p) => p.height >= WALL_HEIGHT - 0.1);
+      const nodeInst =
+        tallPillars.length > 0
+          ? new THREE.InstancedMesh(nodeGeo, pillarMat, tallPillars.length)
+          : null;
+      if (nodeInst) {
+        nodeInst.castShadow = true;
+        nodeInst.receiveShadow = true;
+      }
+
       const verticalRods: Array<{ x: number; y: number; z: number; h: number }> = [];
       const stirrupBars: Array<{ x: number; y: number; z: number; rotY: number }> = [];
-      const rodOff = 0.095;
+      const rodOff = 0.09;
 
+      let nodeIdx = 0;
       pillarSpots.forEach((p, idx) => {
         dummy.position.set(p.x, p.height * 0.5, p.z);
         dummy.rotation.set(0, 0, 0);
@@ -1073,21 +1134,29 @@ export function buildMazeGeometry(
         dummy.updateMatrix();
         pillarInst.setMatrixAt(idx, dummy.matrix);
 
+        if (nodeInst && p.height >= WALL_HEIGHT - 0.1) {
+          dummy.position.set(p.x, WALL_HEIGHT + BEAM_HEIGHT * 0.5, p.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          nodeInst.setMatrixAt(nodeIdx++, dummy.matrix);
+        }
+
         for (const sx of [-rodOff, rodOff]) {
           for (const sz of [-rodOff, rodOff]) {
             verticalRods.push({
               x: p.x + sx,
-              y: p.height + p.rebarH * 0.5 - 0.04,
+              y: p.rebarBaseY + p.rebarH * 0.5 - 0.03,
               z: p.z + sz,
               h: p.rebarH,
             });
           }
         }
 
-        const rings = p.rebarH > 0.5 ? [0.18, 0.44, 0.66] : [0.16];
+        const rings = p.rebarH > 0.5 ? [0.18, 0.42, 0.64] : [0.15];
         for (const ry of rings) {
           if (ry >= p.rebarH - 0.06) continue;
-          const sy = p.height + ry;
+          const sy = p.rebarBaseY + ry;
           stirrupBars.push(
             { x: p.x, y: sy, z: p.z - rodOff, rotY: 0 },
             { x: p.x, y: sy, z: p.z + rodOff, rotY: 0 },
@@ -1102,6 +1171,15 @@ export function buildMazeGeometry(
       group.add(pillarInst);
       wallMeshes.push(pillarInst);
       disposables.push(pillarGeo);
+
+      if (nodeInst) {
+        nodeInst.instanceMatrix.needsUpdate = true;
+        nodeInst.computeBoundingSphere();
+        group.add(nodeInst);
+        disposables.push(nodeGeo);
+      } else {
+        nodeGeo.dispose();
+      }
 
       if (verticalRods.length > 0) {
         const rodGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 6);
@@ -1138,80 +1216,56 @@ export function buildMazeGeometry(
     }
   }
 
-  // Half-height slim red clay brick walls (0.46m thick, 1.54m top — fits supply chests snugly!)
+  // Half-height slim red clay brick walls (0.46m thick, 1.54m top — world-space UVs + floor-cement cap & rodapé!)
   if (halfCoords.length > 0) {
-    const cachedHalfGeos = new Map<string, THREE.BoxGeometry>();
-    const cachedCapGeos = new Map<string, THREE.BoxGeometry>();
-
     for (const { c, r } of halfCoords) {
       const boxes = getHalfWallBoxes(c, r, grid);
-      for (const b of boxes) {
+      boxes.forEach((b, segIdx) => {
         const bw = b.maxX - b.minX;
         const bd = b.maxZ - b.minZ;
         const bx = (b.minX + b.maxX) * 0.5;
         const bz = (b.minZ + b.maxZ) * 0.5;
-        const key = `${bw.toFixed(3)}x${bd.toFixed(3)}`;
+        const zFightFix = segIdx > 0 ? 0.002 : 0;
 
-        let wGeo = cachedHalfGeos.get(key);
-        if (!wGeo) {
-          wGeo = new THREE.BoxGeometry(bw, HALF_WALL_HEIGHT, bd);
-          scaleBoxUVs(wGeo, bw, HALF_WALL_HEIGHT, bd);
-          wGeo.computeTangents();
-          cachedHalfGeos.set(key, wGeo);
-          disposables.push(wGeo);
-        }
-        let cGeo = cachedCapGeos.get(key);
-        if (!cGeo) {
-          cGeo = new THREE.BoxGeometry(bw + 0.1, 0.12, bd + 0.1);
-          scaleBoxUVs(cGeo, bw + 0.1, 0.12, bd + 0.1, CONCRETE_TILE_M, CONCRETE_TILE_M);
-          cachedCapGeos.set(key, cGeo);
-          disposables.push(cGeo);
-        }
-
+        const wGeo = createWorldUVBox(
+          bx,
+          HALF_WALL_HEIGHT * 0.5,
+          bz,
+          bw - zFightFix,
+          HALF_WALL_HEIGHT,
+          bd - zFightFix,
+          CELL_SIZE,
+          WALL_HEIGHT,
+          true,
+        );
         const wMesh = new THREE.Mesh(wGeo, wallMat);
         wMesh.position.set(bx, HALF_WALL_HEIGHT * 0.5, bz);
         wMesh.castShadow = true;
         wMesh.receiveShadow = true;
 
-        const variantIdx = pickWallVariantIdx(c, r);
-        if (variantIdx > 0) {
-          const isHoriz = bw >= bd;
-          const spanLen = isHoriz ? bw : bd;
-          const planeGeo = new THREE.PlaneGeometry(spanLen, HALF_WALL_HEIGHT);
-          const pUv = planeGeo.attributes.uv;
-          const uScale = spanLen / CELL_SIZE;
-          const vScale = HALF_WALL_HEIGHT / WALL_HEIGHT;
-          for (let i = 0; i < pUv.count; i++) {
-            pUv.setXY(i, pUv.getX(i) * uScale, pUv.getY(i) * vScale);
-          }
-          pUv.needsUpdate = true;
-          planeGeo.computeTangents();
-          disposables.push(planeGeo);
-
-          const sideSign = (c + r) % 2 === 0 ? 1 : -1;
-          const ov = new THREE.Mesh(planeGeo, wallMats[variantIdx]);
-          if (isHoriz) {
-            ov.position.set(bx, HALF_WALL_HEIGHT * 0.5, bz + sideSign * (bd * 0.5 + 0.008));
-            ov.rotation.y = sideSign > 0 ? 0 : Math.PI;
-          } else {
-            ov.position.set(bx + sideSign * (bw * 0.5 + 0.008), HALF_WALL_HEIGHT * 0.5, bz);
-            ov.rotation.y = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
-          }
-          ov.castShadow = false;
-          ov.receiveShadow = true;
-          group.add(ov);
-        }
-
-        const cMesh = new THREE.Mesh(cGeo, capMat);
+        const cGeo = createWorldUVBox(
+          bx,
+          HALF_WALL_HEIGHT,
+          bz,
+          bw + 0.06 - zFightFix,
+          0.1,
+          bd + 0.06 - zFightFix,
+          CONCRETE_TILE_M,
+          CONCRETE_TILE_M,
+          false,
+        );
+        const cMesh = new THREE.Mesh(cGeo, sillMat);
         cMesh.position.set(bx, HALF_WALL_HEIGHT, bz);
         cMesh.castShadow = true;
         cMesh.receiveShadow = true;
 
-        const pGeo = getBoxGeo(
-          cachedBeamGeos,
-          bw + 0.05,
+        const pGeo = createWorldUVBox(
+          bx,
+          0.09,
+          bz,
+          bw + 0.04 - zFightFix,
           0.18,
-          bd + 0.05,
+          bd + 0.04 - zFightFix,
           CONCRETE_TILE_M,
           CONCRETE_TILE_M,
           false,
@@ -1222,9 +1276,10 @@ export function buildMazeGeometry(
 
         group.add(wMesh, cMesh, pMesh);
         wallMeshes.push(wMesh);
-      }
+      });
     }
   }
+  void BEAM_EXTRA;
 
   // 3. Hanging ivy / vines ONLY when using legacy mossy Modo Tempo walls (hidden when PBR red brick is active)
   if (!isFreePlay && !useBrickPbr && tallCoords.length > 0) {
