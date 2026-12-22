@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAN_RANGE_RADAR_GRID } from './canRange';
+import {
+  buildConstructionPropsGeometry,
+  ENABLE_CONSTRUCTION_PROPS,
+  isPointInsideConstructionProp,
+} from './constructionProps';
 import { GALLERY_RANGE_RADAR_GRID } from './galleryRange';
 import { ProceduralTextures } from './textures';
 import { GameMode, MouthpieceLevel, ScissorsLevel, WeaponLevel } from './types';
@@ -1766,6 +1771,12 @@ export function buildMazeGeometry(
 
   // Sky dome is now managed globally by AtmosphereController (physical Sky + clouds + night starfield & 3D moon)
 
+  if (isFreePlay && ENABLE_CONSTRUCTION_PROPS) {
+    const props = buildConstructionPropsGeometry(textures);
+    group.add(props.group);
+    disposables.push(props);
+  }
+
   return {
     group,
     wallMeshes,
@@ -2018,6 +2029,9 @@ export function isPointInsideWall(
       if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
     }
     return false;
+  }
+  if (grid === FREE_MAZE_GRID && ENABLE_CONSTRUCTION_PROPS && isPointInsideConstructionProp(x, y, z)) {
+    return true;
   }
   return false;
 }

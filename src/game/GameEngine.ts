@@ -5,6 +5,7 @@ import { SoundEngine } from './audio';
 import { createGlassBottleModel } from './bottleModel';
 import { createBrownCapyCanModel, createPobrickersBarModel } from './consumableModels';
 import { createCanModel } from './canModel';
+import { getConstructionPropBoxes } from './constructionProps';
 import { createScissorsPickupMesh } from './scissorsModels';
 import {
   createCardboardRobotModel,
@@ -517,15 +518,18 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-/** Static crate-workbench collision boxes (computed once; previously rebuilt per robot, per frame) */
-const CRATE_ONLY_BOXES: SolidPlatformBox[] = CRATE_WORKBENCHES.map((c) => ({
-  x: c.x,
-  z: c.z,
-  halfW: c.size * 0.5,
-  halfD: c.size * 0.5,
-  topY: c.size,
-  rotY: c.rotY,
-}));
+/** Static crate-workbench + modular construction-prop collision boxes (computed once) */
+const CRATE_ONLY_BOXES: SolidPlatformBox[] = [
+  ...CRATE_WORKBENCHES.map((c) => ({
+    x: c.x,
+    z: c.z,
+    halfW: c.size * 0.5,
+    halfD: c.size * 0.5,
+    topY: c.size,
+    rotY: c.rotY,
+  })),
+  ...getConstructionPropBoxes(),
+];
 
 export class GameEngine {
   private container: HTMLElement;
@@ -1293,6 +1297,9 @@ export class GameEngine {
           topY: c.size,
           rotY: c.rotY,
         });
+      }
+      for (const p of getConstructionPropBoxes()) {
+        boxes.push(p);
       }
     }
     for (const ch of this.chests) {

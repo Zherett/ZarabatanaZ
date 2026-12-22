@@ -204,7 +204,7 @@ const BottomControlsBar: React.FC<{ settings: GameSettings; gamepadConnected?: b
       <div className="flex items-center gap-3 text-white/80">
         <DartTargetEmblem className="w-16 h-7 text-white/90" />
         <span className="font-mono-num text-[11px] tracking-widest text-white/65">
-          ZARABATANAZ · v0.23.0 BETA
+          ZARABATANAZ · v0.24.0 BETA
         </span>
       </div>
     </div>
@@ -1092,7 +1092,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<
-    'geral' | 'aim' | 'audio' | 'accessibility' | 'controls' | 'gamepad' | 'layout'
+    'geral' | 'aim' | 'audio' | 'accessibility' | 'controls' | 'layout'
   >('aim');
   const [capturingBind, setCapturingBind] = useState<
     | 'interactKey'
@@ -1155,7 +1155,14 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
         el.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-400/12');
       }
     });
-  }, [settingsOpen, settingsFocusIdx, hud.gamepadConnected, hud.settings.gamepadEnabled]);
+  }, [
+    settingsOpen,
+    settingsTab,
+    settingsFocusIdx,
+    hud.gamepadConnected,
+    hud.settings.gamepadEnabled,
+    hud.settings.inputDisplayMode,
+  ]);
 
   const launchOrShowBriefing = (mode: GameMode, origin: 'modes' | 'range') => {
     setHowToPlayOpen(false);
@@ -1751,8 +1758,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                       { id: 'audio' as const, label: 'MÚSICA & SONS', desc: 'Áudio e perfil sonoro' },
                       { id: 'accessibility' as const, label: 'ACESSIBILIDADE', desc: 'Conforto e assistências' },
                       { id: 'controls' as const, label: 'CONTROLES', desc: 'Movimento e teclas' },
-                      { id: 'gamepad' as const, label: 'GAMEPAD', desc: 'Analógico e botões' },
-                      { id: 'layout' as const, label: 'LAYOUT & HUD', desc: 'Ícones e telemetria' },
+                      { id: 'layout' as const, label: 'LAYOUT & HUD', desc: 'Ícones, telemetria e controle' },
                     ] as const
                   ).map((cat) => {
                     const active = settingsTab === cat.id;
@@ -2240,200 +2246,6 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                     </>
                   )}
 
-                  {settingsTab === 'gamepad' && (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-display font-bold tracking-wider text-amber-300/90">
-                          <Gamepad2 className="w-4 h-4 text-amber-300" />
-                          <span>CONTROLE (GAMEPAD)</span>
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 font-mono-num text-[9px] font-bold border ${
-                            hud.gamepadConnected
-                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                              : 'bg-white/5 border-white/15 text-white/45'
-                          }`}
-                        >
-                          {hud.gamepadConnected ? 'CONECTADO' : 'DESCONECTADO'}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        data-gp-item="gp-enabled"
-                        onClick={() =>
-                          onUpdateSettings({ gamepadEnabled: !hud.settings.gamepadEnabled })
-                        }
-                        className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                      >
-                        <span className="text-white/80 text-left">Ativar suporte a controle</span>
-                        <span
-                          className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
-                            hud.settings.gamepadEnabled
-                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
-                              : 'bg-white/10 border border-white/20 text-white/50'
-                          }`}
-                        >
-                          {hud.settings.gamepadEnabled ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
-
-                      {hud.settings.gamepadEnabled && (
-                        <>
-                          <div data-gp-item="gp-sens" className="p-2.5 bg-white/[0.03] border border-white/10 rounded-sm">
-                            <div className="flex items-center justify-between text-[11px] mb-1">
-                              <span className="text-white/80">Sensibilidade do analógico</span>
-                              <span className="font-mono-num text-amber-300 font-semibold">
-                                {hud.settings.gamepadSensitivity.toFixed(1)}x
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              min={0.4}
-                              max={2.5}
-                              step={0.1}
-                              value={hud.settings.gamepadSensitivity}
-                              onChange={(e) =>
-                                onUpdateSettings({ gamepadSensitivity: parseFloat(e.target.value) })
-                              }
-                              className="w-full accent-amber-400 cursor-pointer"
-                            />
-                          </div>
-
-                          <div data-gp-item="gp-deadzone" className="p-2.5 bg-white/[0.03] border border-white/10 rounded-sm">
-                            <div className="flex items-center justify-between text-[11px] mb-1">
-                              <span className="text-white/80">Zona morta (Deadzone)</span>
-                              <span className="font-mono-num text-amber-300 font-semibold">
-                                {Math.round(hud.settings.gamepadDeadzone * 100)}%
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              min={0.05}
-                              max={0.35}
-                              step={0.01}
-                              value={hud.settings.gamepadDeadzone}
-                              onChange={(e) =>
-                                onUpdateSettings({ gamepadDeadzone: parseFloat(e.target.value) })
-                              }
-                              className="w-full accent-amber-400 cursor-pointer"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              data-gp-item="gp-invert-y"
-                              onClick={() =>
-                                onUpdateSettings({ gamepadInvertY: !hud.settings.gamepadInvertY })
-                              }
-                              className={`py-2 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                                hud.settings.gamepadInvertY
-                                  ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                                  : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                              }`}
-                            >
-                              INVERTER Y: {hud.settings.gamepadInvertY ? 'ON' : 'OFF'}
-                            </button>
-                            <button
-                              type="button"
-                              data-gp-item="gp-vib"
-                              onClick={() =>
-                                onUpdateSettings({ gamepadVibration: !hud.settings.gamepadVibration })
-                              }
-                              className={`py-2 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
-                                hud.settings.gamepadVibration
-                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                                  : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
-                              }`}
-                            >
-                              VIBRAÇÃO: {hud.settings.gamepadVibration ? 'ON' : 'OFF'}
-                            </button>
-                          </div>
-
-                          <div className="pt-2 space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-display font-bold tracking-wider text-white/75">
-                                BOTÕES DE AÇÃO DO CONTROLE
-                              </span>
-                              <button
-                                type="button"
-                                data-gp-item="gp-reset"
-                                onClick={() => {
-                                  setCapturingGamepadBind(null);
-                                  onUpdateSettings({
-                                    gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS },
-                                  });
-                                }}
-                                className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
-                              >
-                                Restaurar
-                              </button>
-                            </div>
-
-                            {(
-                              [
-                                { action: 'fire' as const, label: 'Soprar / Atirar' },
-                                { action: 'aim' as const, label: 'Mirar' },
-                                { action: 'jump' as const, label: 'Pular' },
-                                { action: 'slide' as const, label: 'Deslizar (Slide)' },
-                                { action: 'sprint' as const, label: 'Correr' },
-                                { action: 'interact' as const, label: 'Coletar / Interagir' },
-                                { action: 'reload' as const, label: 'Recarregar / Abastecer' },
-                                { action: 'inspect' as const, label: 'Inspecionar / Girar Arma' },
-                                { action: 'swapWeapon' as const, label: 'Trocar Arma (Canos)' },
-                                { action: 'melee' as const, label: 'Corpo a Corpo (Karambit)' },
-                                { action: 'inventory' as const, label: 'Inventário' },
-                                { action: 'pause' as const, label: 'Menu / Pausar' },
-                              ] as const
-                            ).map((gp) => {
-                              const listening = capturingGamepadBind === gp.action;
-                              return (
-                                <div
-                                  key={gp.action}
-                                  className="flex items-center justify-between gap-2 py-1 px-2.5 bg-white/5 border border-white/10 text-[11px]"
-                                >
-                                  <span className="text-white/80">{gp.label}</span>
-                                  <button
-                                    type="button"
-                                    data-gp-item={`gp-bind-${gp.action}`}
-                                    onClick={() => {
-                                      setCapturingBind(null);
-                                      setCapturingGamepadBind(listening ? null : gp.action);
-                                    }}
-                                    className={`min-w-[96px] px-2 py-1 font-mono-num text-[10px] font-bold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                                      listening
-                                        ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
-                                        : 'bg-black/45 border-white/25 text-cyan-300 hover:border-cyan-300'
-                                    }`}
-                                  >
-                                    {listening ? (
-                                      'APERTE...'
-                                    ) : (
-                                      <>
-                                        <GamepadButtonIcon
-                                          buttonIndex={hud.settings.gamepadBindings[gp.action]}
-                                          style={hud.settings.gamepadIconStyle}
-                                          size="xs"
-                                        />
-                                        <span>
-                                          {formatGamepadButtonLabel(
-                                            hud.settings.gamepadBindings[gp.action],
-                                            hud.settings.gamepadIconStyle,
-                                          )}
-                                        </span>
-                                      </>
-                                    )}
-                                  </button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
-
                   {settingsTab === 'layout' && (
                     <>
                       <div className="p-3 bg-white/[0.04] border border-amber-400/35 rounded-sm space-y-2.5">
@@ -2448,7 +2260,11 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={() => onUpdateSettings({ inputDisplayMode: 'keyboard' })}
+                            data-gp-item="layout-mode-kb"
+                            onClick={() => {
+                              setCapturingGamepadBind(null);
+                              onUpdateSettings({ inputDisplayMode: 'keyboard' });
+                            }}
                             className={`py-2 px-3 text-xs font-display font-extrabold tracking-wider border transition-colors cursor-pointer ${
                               hud.settings.inputDisplayMode === 'keyboard'
                                 ? 'bg-amber-400/22 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
@@ -2459,6 +2275,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           </button>
                           <button
                             type="button"
+                            data-gp-item="layout-mode-gp"
                             onClick={() =>
                               onUpdateSettings({ inputDisplayMode: 'gamepad', gamepadEnabled: true })
                             }
@@ -2481,6 +2298,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 type="button"
+                                data-gp-item="layout-icon-ps"
                                 onClick={() => onUpdateSettings({ gamepadIconStyle: 'ps' })}
                                 className={`py-2 px-2.5 border transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
                                   hud.settings.gamepadIconStyle === 'ps'
@@ -2500,6 +2318,7 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                               </button>
                               <button
                                 type="button"
+                                data-gp-item="layout-icon-xbox"
                                 onClick={() => onUpdateSettings({ gamepadIconStyle: 'xbox' })}
                                 className={`py-2 px-2.5 border transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
                                   hud.settings.gamepadIconStyle === 'xbox'
@@ -2549,6 +2368,200 @@ export const GameOverlays: React.FC<GameOverlaysProps> = ({
                           Exibe FPS, tempo de quadro, velocidade e posição no topo central.
                         </div>
                       </div>
+
+                      {hud.settings.inputDisplayMode === 'gamepad' && (
+                        <div className="pt-3 border-t border-white/12 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-display font-bold tracking-wider text-amber-300/90">
+                              <Gamepad2 className="w-4 h-4 text-amber-300" />
+                              <span>CONTROLE (GAMEPAD)</span>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 font-mono-num text-[9px] font-bold border ${
+                                hud.gamepadConnected
+                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                                  : 'bg-white/5 border-white/15 text-white/45'
+                              }`}
+                            >
+                              {hud.gamepadConnected ? 'CONECTADO' : 'DESCONECTADO'}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            data-gp-item="gp-enabled"
+                            onClick={() =>
+                              onUpdateSettings({ gamepadEnabled: !hud.settings.gamepadEnabled })
+                            }
+                            className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 border border-white/12 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                          >
+                            <span className="text-white/80 text-left">Ativar suporte a controle</span>
+                            <span
+                              className={`px-2 py-0.5 font-display text-[10px] font-bold tracking-wider shrink-0 ${
+                                hud.settings.gamepadEnabled
+                                  ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300'
+                                  : 'bg-white/10 border border-white/20 text-white/50'
+                              }`}
+                            >
+                              {hud.settings.gamepadEnabled ? 'ON' : 'OFF'}
+                            </span>
+                          </button>
+
+                          {hud.settings.gamepadEnabled && (
+                            <>
+                              <div data-gp-item="gp-sens" className="p-2.5 bg-white/[0.03] border border-white/10 rounded-sm">
+                                <div className="flex items-center justify-between text-[11px] mb-1">
+                                  <span className="text-white/80">Sensibilidade do analógico</span>
+                                  <span className="font-mono-num text-amber-300 font-semibold">
+                                    {hud.settings.gamepadSensitivity.toFixed(1)}x
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0.4}
+                                  max={2.5}
+                                  step={0.1}
+                                  value={hud.settings.gamepadSensitivity}
+                                  onChange={(e) =>
+                                    onUpdateSettings({ gamepadSensitivity: parseFloat(e.target.value) })
+                                  }
+                                  className="w-full accent-amber-400 cursor-pointer"
+                                />
+                              </div>
+
+                              <div data-gp-item="gp-deadzone" className="p-2.5 bg-white/[0.03] border border-white/10 rounded-sm">
+                                <div className="flex items-center justify-between text-[11px] mb-1">
+                                  <span className="text-white/80">Zona morta (Deadzone)</span>
+                                  <span className="font-mono-num text-amber-300 font-semibold">
+                                    {Math.round(hud.settings.gamepadDeadzone * 100)}%
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0.05}
+                                  max={0.35}
+                                  step={0.01}
+                                  value={hud.settings.gamepadDeadzone}
+                                  onChange={(e) =>
+                                    onUpdateSettings({ gamepadDeadzone: parseFloat(e.target.value) })
+                                  }
+                                  className="w-full accent-amber-400 cursor-pointer"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  data-gp-item="gp-invert-y"
+                                  onClick={() =>
+                                    onUpdateSettings({ gamepadInvertY: !hud.settings.gamepadInvertY })
+                                  }
+                                  className={`py-2 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                                    hud.settings.gamepadInvertY
+                                      ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                                      : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                                  }`}
+                                >
+                                  INVERTER Y: {hud.settings.gamepadInvertY ? 'ON' : 'OFF'}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-gp-item="gp-vib"
+                                  onClick={() =>
+                                    onUpdateSettings({ gamepadVibration: !hud.settings.gamepadVibration })
+                                  }
+                                  className={`py-2 px-2 text-[11px] font-display font-bold tracking-wider border transition-colors cursor-pointer ${
+                                    hud.settings.gamepadVibration
+                                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                                      : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+                                  }`}
+                                >
+                                  VIBRAÇÃO: {hud.settings.gamepadVibration ? 'ON' : 'OFF'}
+                                </button>
+                              </div>
+
+                              <div className="pt-2 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-display font-bold tracking-wider text-white/75">
+                                    BOTÕES DE AÇÃO DO CONTROLE
+                                  </span>
+                                  <button
+                                    type="button"
+                                    data-gp-item="gp-reset"
+                                    onClick={() => {
+                                      setCapturingGamepadBind(null);
+                                      onUpdateSettings({
+                                        gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS },
+                                      });
+                                    }}
+                                    className="text-[10px] text-amber-300/80 hover:text-amber-200 underline cursor-pointer"
+                                  >
+                                    Restaurar
+                                  </button>
+                                </div>
+
+                                {(
+                                  [
+                                    { action: 'fire' as const, label: 'Soprar / Atirar' },
+                                    { action: 'aim' as const, label: 'Mirar' },
+                                    { action: 'jump' as const, label: 'Pular' },
+                                    { action: 'slide' as const, label: 'Deslizar (Slide)' },
+                                    { action: 'sprint' as const, label: 'Correr' },
+                                    { action: 'interact' as const, label: 'Coletar / Interagir' },
+                                    { action: 'reload' as const, label: 'Recarregar / Abastecer' },
+                                    { action: 'inspect' as const, label: 'Inspecionar / Girar Arma' },
+                                    { action: 'swapWeapon' as const, label: 'Trocar Arma (Canos)' },
+                                    { action: 'melee' as const, label: 'Corpo a Corpo (Karambit)' },
+                                    { action: 'inventory' as const, label: 'Inventário' },
+                                    { action: 'pause' as const, label: 'Menu / Pausar' },
+                                  ] as const
+                                ).map((gp) => {
+                                  const listening = capturingGamepadBind === gp.action;
+                                  return (
+                                    <div
+                                      key={gp.action}
+                                      className="flex items-center justify-between gap-2 py-1 px-2.5 bg-white/5 border border-white/10 text-[11px]"
+                                    >
+                                      <span className="text-white/80">{gp.label}</span>
+                                      <button
+                                        type="button"
+                                        data-gp-item={`gp-bind-${gp.action}`}
+                                        onClick={() => {
+                                          setCapturingBind(null);
+                                          setCapturingGamepadBind(listening ? null : gp.action);
+                                        }}
+                                        className={`min-w-[96px] px-2 py-1 font-mono-num text-[10px] font-bold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                                          listening
+                                            ? 'bg-amber-400 text-[#12100c] border-amber-300 animate-pulse'
+                                            : 'bg-black/45 border-white/25 text-cyan-300 hover:border-cyan-300'
+                                        }`}
+                                      >
+                                        {listening ? (
+                                          'APERTE...'
+                                        ) : (
+                                          <>
+                                            <GamepadButtonIcon
+                                              buttonIndex={hud.settings.gamepadBindings[gp.action]}
+                                              style={hud.settings.gamepadIconStyle}
+                                              size="xs"
+                                            />
+                                            <span>
+                                              {formatGamepadButtonLabel(
+                                                hud.settings.gamepadBindings[gp.action],
+                                                hud.settings.gamepadIconStyle,
+                                              )}
+                                            </span>
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </>
                   )}
                 </div>

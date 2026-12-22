@@ -28,6 +28,13 @@ export interface ProceduralTextures {
   rebarBump: THREE.CanvasTexture;
   woodPlankMap: THREE.CanvasTexture;
   woodPlankBump: THREE.CanvasTexture;
+  sandPileMap: THREE.CanvasTexture;
+  sandPileBump: THREE.CanvasTexture;
+  pebblePileMap: THREE.CanvasTexture;
+  pebblePileBump: THREE.CanvasTexture;
+  cementDryMap: THREE.CanvasTexture;
+  cementDryBump: THREE.CanvasTexture;
+  wetCementMap: THREE.CanvasTexture;
   targetMap: THREE.CanvasTexture;
   targetMapMedium: THREE.CanvasTexture;
   targetMapSmall: THREE.CanvasTexture;
@@ -1781,6 +1788,139 @@ function generateWoodPlankTextures(maxAniso: number): {
   };
 }
 
+function generateConstructionPileTextures(maxAniso: number) {
+  // 1. Golden-ochre construction sand
+  const sandRand = seededRand(8101);
+  const [sc, sctx] = createCanvas(256, 256);
+  const [sbc, sbctx] = createCanvas(256, 256);
+  sctx.fillStyle = '#c49652';
+  sctx.fillRect(0, 0, 256, 256);
+  sbctx.fillStyle = '#808080';
+  sbctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4200; i++) {
+    const x = sandRand() * 256;
+    const y = sandRand() * 256;
+    const r = 0.8 + sandRand() * 2.1;
+    const shade = sandRand();
+    sctx.fillStyle =
+      shade > 0.65
+        ? 'rgba(228,192,126,0.34)'
+        : shade > 0.3
+          ? 'rgba(176,130,68,0.32)'
+          : 'rgba(128,88,42,0.28)';
+    sctx.beginPath();
+    sctx.arc(x, y, r, 0, Math.PI * 2);
+    sctx.fill();
+    const bVal = Math.floor(105 + shade * 110);
+    sbctx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+    sbctx.fillRect(x, y, r + 0.5, r + 0.5);
+  }
+
+  // 2. River pebble / gravel mix (warm tan, brown, grey)
+  const pebRand = seededRand(8202);
+  const [pc, pctx] = createCanvas(256, 256);
+  const [pbc, pbctx] = createCanvas(256, 256);
+  pctx.fillStyle = '#4c4338';
+  pctx.fillRect(0, 0, 256, 256);
+  pbctx.fillStyle = '#303030';
+  pbctx.fillRect(0, 0, 256, 256);
+  const pebblePalette = ['#9e8970', '#847462', '#b59d7e', '#6f665d', '#a9875b', '#7b7874'];
+  for (let i = 0; i < 380; i++) {
+    const x = pebRand() * 256;
+    const y = pebRand() * 256;
+    const rx = 4 + pebRand() * 7;
+    const ry = 3 + pebRand() * 5.5;
+    const rot = pebRand() * Math.PI;
+    const col = pebblePalette[Math.floor(pebRand() * pebblePalette.length)];
+    for (const ox of [-256, 0, 256]) {
+      for (const oy of [-256, 0, 256]) {
+        if (x + ox < -16 || x + ox > 272 || y + oy < -16 || y + oy > 272) continue;
+        pctx.save();
+        pctx.translate(x + ox, y + oy);
+        pctx.rotate(rot);
+        pctx.fillStyle = col;
+        pctx.beginPath();
+        pctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        pctx.fill();
+        pctx.strokeStyle = 'rgba(30,25,20,0.45)';
+        pctx.lineWidth = 1;
+        pctx.stroke();
+        pctx.fillStyle = 'rgba(255,245,230,0.16)';
+        pctx.beginPath();
+        pctx.ellipse(-rx * 0.22, -ry * 0.24, rx * 0.45, ry * 0.35, 0, 0, Math.PI * 2);
+        pctx.fill();
+        pctx.restore();
+
+        pbctx.save();
+        pbctx.translate(x + ox, y + oy);
+        pbctx.rotate(rot);
+        const bv = Math.floor(155 + pebRand() * 85);
+        pbctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        pbctx.beginPath();
+        pbctx.ellipse(0, 0, rx * 0.92, ry * 0.92, 0, 0, Math.PI * 2);
+        pbctx.fill();
+        pbctx.restore();
+      }
+    }
+  }
+
+  // 3. Dry cement/sand volcano ring
+  const cemRand = seededRand(8303);
+  const [cc, cctx] = createCanvas(256, 256);
+  const [cbc, cbctx] = createCanvas(256, 256);
+  cctx.fillStyle = '#9b9e9a';
+  cctx.fillRect(0, 0, 256, 256);
+  cbctx.fillStyle = '#808080';
+  cbctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 3600; i++) {
+    const x = cemRand() * 256;
+    const y = cemRand() * 256;
+    const s = 1 + cemRand() * 2.5;
+    const v = cemRand();
+    cctx.fillStyle =
+      v > 0.6
+        ? 'rgba(210,214,208,0.28)'
+        : v > 0.25
+          ? 'rgba(130,134,128,0.28)'
+          : 'rgba(92,95,90,0.25)';
+    cctx.fillRect(x, y, s, s);
+    const bv = Math.floor(95 + v * 125);
+    cbctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    cbctx.fillRect(x, y, s, s);
+  }
+
+  // 4. Wet cement mortar crater pool
+  const wetRand = seededRand(8404);
+  const [wc, wctx] = createCanvas(256, 256);
+  const radGrad = wctx.createRadialGradient(128, 128, 12, 128, 128, 128);
+  radGrad.addColorStop(0, '#787d76');
+  radGrad.addColorStop(0.7, '#6b7069');
+  radGrad.addColorStop(1, '#585c56');
+  wctx.fillStyle = radGrad;
+  wctx.fillRect(0, 0, 256, 256);
+  for (let r = 18; r < 120; r += 11) {
+    wctx.strokeStyle = 'rgba(185,192,182,0.12)';
+    wctx.lineWidth = 2 + wetRand() * 2;
+    wctx.beginPath();
+    wctx.arc(128 + (wetRand() - 0.5) * 8, 128 + (wetRand() - 0.5) * 8, r, 0, Math.PI * 2);
+    wctx.stroke();
+  }
+  for (let i = 0; i < 650; i++) {
+    wctx.fillStyle = wetRand() > 0.5 ? 'rgba(210,215,205,0.08)' : 'rgba(40,44,40,0.08)';
+    wctx.fillRect(wetRand() * 256, wetRand() * 256, 2, 2);
+  }
+
+  return {
+    sandMap: configureTexture(sc, true, maxAniso, 2, 2),
+    sandBump: configureTexture(sbc, false, maxAniso, 2, 2),
+    pebbleMap: configureTexture(pc, true, maxAniso, 2, 2),
+    pebbleBump: configureTexture(pbc, false, maxAniso, 2, 2),
+    cementDryMap: configureTexture(cc, true, maxAniso, 2, 2),
+    cementDryBump: configureTexture(cbc, false, maxAniso, 2, 2),
+    wetCementMap: configureTexture(wc, true, maxAniso, 1, 1),
+  };
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
   const wall = generateWallTextures(maxAnisotropy);
   const redBrick = createRedBrickTextures(maxAnisotropy);
@@ -1790,6 +1930,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const concretePillar = generateConcretePillarTextures(maxAnisotropy);
   const rebar = generateRebarTextures(maxAnisotropy);
   const woodPlank = generateWoodPlankTextures(maxAnisotropy);
+  const constructionPiles = generateConstructionPileTextures(maxAnisotropy);
   const targetMap = generateTargetTexture(maxAnisotropy, ['#c82323', '#d42626', '#d92121', '#e01b1b']);
   const targetMapMedium = generateTargetTexture(maxAnisotropy, ['#15803d', '#16a34a', '#22c55e', '#16a34a']);
   const targetMapSmall = generateTargetTexture(maxAnisotropy, ['#1d4ed8', '#2563eb', '#3b82f6', '#2563eb']);
@@ -1829,6 +1970,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     rebar.bump,
     woodPlank.map,
     woodPlank.bump,
+    constructionPiles.sandMap,
+    constructionPiles.sandBump,
+    constructionPiles.pebbleMap,
+    constructionPiles.pebbleBump,
+    constructionPiles.cementDryMap,
+    constructionPiles.cementDryBump,
+    constructionPiles.wetCementMap,
     targetMap,
     targetMapMedium,
     targetMapSmall,
@@ -1867,6 +2015,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     rebarBump: rebar.bump,
     woodPlankMap: woodPlank.map,
     woodPlankBump: woodPlank.bump,
+    sandPileMap: constructionPiles.sandMap,
+    sandPileBump: constructionPiles.sandBump,
+    pebblePileMap: constructionPiles.pebbleMap,
+    pebblePileBump: constructionPiles.pebbleBump,
+    cementDryMap: constructionPiles.cementDryMap,
+    cementDryBump: constructionPiles.cementDryBump,
+    wetCementMap: constructionPiles.wetCementMap,
     targetMap,
     targetMapMedium,
     targetMapSmall,
