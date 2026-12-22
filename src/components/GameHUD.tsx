@@ -733,6 +733,58 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       )}
 
+      {/* CIRCULAR HOLD-TO-STRIP ATTACHMENT PROGRESS RING */}
+      {!isCrafting && !isCountdown && hud.stripAttachmentProgress > 0 && (() => {
+        const radius = 22;
+        const circ = 2 * Math.PI * radius;
+        const dashOffset = circ * (1 - Math.min(1, Math.max(0, hud.stripAttachmentProgress)));
+        const isGp = hud.settings.inputDisplayMode === 'gamepad';
+        const keyLabel = formatKeyCodeLabel(hud.settings.interactKey);
+        return (
+          <div className="pointer-events-none select-none absolute top-[57%] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+            <div className="relative w-14 h-14 rounded-full bg-[rgba(10,14,18,0.86)] flex items-center justify-center shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
+              <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 56 56">
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.16)"
+                  strokeWidth="4"
+                />
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={radius}
+                  fill="none"
+                  stroke={hud.stripAttachmentColor}
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={circ}
+                  strokeDashoffset={dashOffset}
+                />
+              </svg>
+              {isGp ? (
+                <GamepadButtonIcon
+                  buttonIndex={hud.settings.gamepadBindings.interact}
+                  style={hud.settings.gamepadIconStyle}
+                  size="sm"
+                />
+              ) : (
+                <span className="font-mono-num text-xs font-extrabold text-white tracking-wider">
+                  {keyLabel}
+                </span>
+              )}
+            </div>
+            {hud.stripAttachmentLabel && (
+              <div className="px-2.5 py-0.5 rounded bg-[rgba(10,14,18,0.84)] border border-white/15 font-display text-[10px] font-bold tracking-[0.1em] text-white/90 uppercase whitespace-nowrap">
+                {hud.stripAttachmentLabel}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* DOUBLE HIT (COLLATERAL) BANNER */}
       {!isCrafting && !isCountdown && hud.doubleHitBanner && (
         <div

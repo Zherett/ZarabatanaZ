@@ -1156,6 +1156,9 @@ export interface GameHudState {
   aimProgress: number; // 0..1
   reloadProgress: number; // 0..1
   holderRefillProgress: number; // 0..1 when holding R to refill quiver/drum
+  stripAttachmentProgress: number; // 0..1 when holding E to strip an attachment from a floor weapon
+  stripAttachmentLabel: string | null;
+  stripAttachmentColor: string;
   countdownSeconds: number; // > 0 during 'countdown' phase (5s Time Attack, 3s Free Play)
   sniperRangeMeters: number | null;
   sniperKick: number; // 0..1 optical scope kick impulse

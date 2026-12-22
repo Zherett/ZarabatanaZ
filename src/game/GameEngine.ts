@@ -850,6 +850,14 @@ export class GameEngine {
   private holderRefillTimer = 0;
   private holderRefillDuration = 0.52;
   private holderRefillSoundPlayed = false;
+  private interactHoldActive = false;
+  private interactHoldTimer = 0;
+  private interactHoldPickupId: string | null = null;
+  private interactHoldCompleted = false;
+  private stripAttachmentProgress = 0;
+  private stripAttachmentLabel: string | null = null;
+  private stripAttachmentColor = '#fbbf24';
+  private stripAttachmentKind: 'mouthpiece' | 'ammoHolder' | null = null;
   private recoilKick = 0;
   private swayTime = 0;
   private menuDioramaGroup: THREE.Group;
@@ -1545,6 +1553,7 @@ export class GameEngine {
     this.reloadKeyHandled = false;
     this.holderRefillTimer = 0;
     this.holderRefillSoundPlayed = false;
+    this.cancelInteractHold(false);
     this.lastCursorX = null;
     this.lastCursorY = null;
 
@@ -2898,6 +2907,7 @@ export class GameEngine {
     this.reloadKeyDown = false;
     this.reloadKeyHoldTime = 0;
     this.reloadKeyHandled = false;
+    this.cancelInteractHold(false);
     this.sprintToggledOn = false;
     this.phase = 'inventory';
     this.keys.clear();
@@ -3642,7 +3652,7 @@ export class GameEngine {
         this.tryStartReload();
       }
     } else if (e.code === this.settings.interactKey && !e.repeat) {
-      this.tryManualCollectOrSwap();
+      this.handleInteractPress();
     } else if (e.code === 'KeyF' && !e.repeat) {
       if (this.activeSlot === 1) return;
       if (this.posture === 'inspecting') {
@@ -3675,6 +3685,9 @@ export class GameEngine {
     }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       this.blockSprintUntilRelease = false;
+    }
+    if (e.code === this.settings.interactKey) {
+      this.handleInteractRelease();
     }
     if (e.code === 'KeyR') {
       if (this.phase === 'playing' && this.reloadKeyDown && !this.reloadKeyHandled) {
@@ -3762,7 +3775,7 @@ export class GameEngine {
       }
       if (mouseCode === this.settings.interactKey) {
         e.preventDefault();
-        this.tryManualCollectOrSwap();
+        this.handleInteractPress();
         return;
       }
       if (mouseCode === this.settings.inventoryKey) {
@@ -3792,6 +3805,12 @@ export class GameEngine {
   };
 
   private onMouseUp = (e: MouseEvent) => {
+    const mouseCode = `Mouse${e.button}`;
+    if (e.button !== 0 && e.button !== 2 && mouseCode === this.settings.interactKey) {
+      e.preventDefault();
+      this.handleInteractRelease();
+      return;
+    }
     if (e.button === 3 || e.button === 4) {
       // Prevent browser Back/Forward navigation on mouseup as well (without double-cycling weapon!)
       e.preventDefault();
@@ -4669,6 +4688,229 @@ export class GameEngine {
       }
       this.emitHud();
     }
+  }
+
+  private getFloorWeaponStripCandidate(p: ActivePickup): {
+    kind: 'mouthpiece' | 'ammoHolder';
+    shortLabel: string;
+    color: string;
+  } | null {
+    if (p.kind !== 'weapon' || p.collected) return null;
+    if (p.weaponMouthpieceLevel && p.weaponMouthpieceLevel > 0) {
+      const lvl = p.weaponMouthpieceLevel as 1 | 2 | 3;
+      const hex = `#${TIER_AURA_SPECS[lvl].hex.toString(16).padStart(6, '0')}`;
+      return {
+        kind: 'mouthpiece',
+        shortLabel: MOUTHPIECE_SPECS[lvl].shortName,
+        color: hex,
+      };
+    }
+    if (p.weaponAmmoHolder && p.weaponAmmoHolder !== 'none') {
+      const hSpec = AMMO_HOLDER_SPECS[p.weaponAmmoHolder];
+      const color =
+        p.weaponAmmoHolder === 'belt'
+          ? '#c084fc'
+          : p.weaponAmmoHolder === 'drum'
+            ? '#f59e0b'
+            : '#10b981';
+      return {
+        kind: 'ammoHolder',
+        shortLabel: hSpec.shortName,
+        color,
+      };
+    }
+    return null;
+  }
+
+  private cancelInteractHold(resetHands = true) {
+    const wasStripping = this.stripAttachmentProgress > 0;
+    this.interactHoldActive = false;
+    this.interactHoldTimer = 0;
+    this.interactHoldPickupId = null;
+    this.interactHoldCompleted = false;
+    this.stripAttachmentProgress = 0;
+    this.stripAttachmentLabel = null;
+    this.stripAttachmentKind = null;
+    if (wasStripping && resetHands) {
+      this.hands.resetToRestPose();
+    }
+  }
+
+  private handleInteractPress() {
+    const focused = this.findCanonicalInteractable();
+    if (focused && focused.type === 'pickup') {
+      const cand = this.getFloorWeaponStripCandidate(focused.pickup);
+      if (cand) {
+        this.interactHoldActive = true;
+        this.interactHoldTimer = 0;
+        this.interactHoldPickupId = focused.pickup.id;
+        this.interactHoldCompleted = false;
+        this.stripAttachmentProgress = 0;
+        this.stripAttachmentLabel = `Coletando ${cand.shortLabel}`;
+        this.stripAttachmentColor = cand.color;
+        this.stripAttachmentKind = cand.kind;
+        return;
+      }
+    }
+    this.tryManualCollectOrSwap();
+  }
+
+  private handleInteractRelease() {
+    if (!this.interactHoldActive) return;
+    const wasTap = !this.interactHoldCompleted && this.interactHoldTimer < 0.22;
+    const targetId = this.interactHoldPickupId;
+    this.cancelInteractHold(true);
+    if (wasTap && this.phase === 'playing' && targetId) {
+      const focused = this.findCanonicalInteractable();
+      if (focused && focused.type === 'pickup' && focused.pickup.id === targetId) {
+        this.pickupOrSwapFloorWeapon(focused.pickup);
+      }
+    }
+  }
+
+  private stripOneAttachmentFromFloorWeapon(p: ActivePickup) {
+    if (p.kind !== 'weapon' || p.collected || !p.weaponLevel) return;
+
+    const dropAngle = this.playerYaw + (Math.random() - 0.5) * 0.7;
+    const dropX = p.x + Math.cos(dropAngle) * 0.45;
+    const dropZ = p.z + Math.sin(dropAngle) * 0.45;
+    const noAutoLootUntil = this.elapsedSeconds + 2.0;
+
+    let rebuildPlayerWeapon = false;
+
+    if (p.weaponMouthpieceLevel && p.weaponMouthpieceLevel > 0) {
+      const extractedLvl = p.weaponMouthpieceLevel as 1 | 2 | 3;
+      p.weaponMouthpieceLevel = 0;
+
+      // Pick target weapon: active blowgun first, then secondary blowgun, else drop on floor
+      let targetSlotIdx: 0 | 1 | null = null;
+      if (this.activeSlot !== 1) {
+        const activeW = this.weaponSlots[this.activeSlotIndex];
+        if (activeW && WEAPON_SPECS[activeW.level].supportsMouthpiece) {
+          targetSlotIdx = this.activeSlotIndex;
+        }
+      }
+      if (targetSlotIdx === null) {
+        const otherIdx: 0 | 1 = this.activeSlotIndex === 0 ? 1 : 0;
+        const otherW = this.weaponSlots[otherIdx];
+        if (otherW && WEAPON_SPECS[otherW.level].supportsMouthpiece) {
+          targetSlotIdx = otherIdx;
+        }
+      }
+
+      if (targetSlotIdx !== null) {
+        const targetW = this.weaponSlots[targetSlotIdx]!;
+        const prevLvl = targetW.mouthpieceLevel;
+        targetW.mouthpieceLevel = extractedLvl;
+        targetW.blockAutoUpgradeMouthpiece = false;
+        if (prevLvl > 0) {
+          this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
+            mouthpieceLevel: prevLvl as 1 | 2 | 3,
+            popFromX: p.x,
+            popFromZ: p.z,
+            noAutoLootUntil,
+            bypassFloorCap: true,
+            label: MOUTHPIECE_SPECS[prevLvl as 1 | 2 | 3].name,
+          });
+        }
+        if (targetSlotIdx === this.activeSlotIndex && this.activeSlot !== 1) {
+          rebuildPlayerWeapon = true;
+        }
+        const slotNote = targetSlotIdx === this.activeSlotIndex ? '' : ` (Slot [${targetSlotIdx === 0 ? 2 : 3}])`;
+        this.showToast(`${MOUTHPIECE_SPECS[extractedLvl].shortName} coletado e equipado${slotNote}!`, 'gold');
+      } else {
+        this.spawnDynamicPickup('mouthpiece', dropX, dropZ, {
+          mouthpieceLevel: extractedLvl,
+          popFromX: p.x,
+          popFromZ: p.z,
+          noAutoLootUntil,
+          bypassFloorCap: true,
+          label: MOUTHPIECE_SPECS[extractedLvl].name,
+        });
+        this.showToast(`${MOUTHPIECE_SPECS[extractedLvl].shortName} removido e solto no chão.`, 'cyan');
+      }
+      this.sound.playMouthpieceScrew();
+    } else if (p.weaponAmmoHolder && p.weaponAmmoHolder !== 'none') {
+      const extractedKind = p.weaponAmmoHolder;
+      const extractedDarts = p.weaponHolderDarts ?? 0;
+      p.weaponAmmoHolder = 'none';
+      p.weaponHolderDarts = 0;
+
+      let targetSlotIdx: 0 | 1 | null = null;
+      if (this.activeSlot !== 1) {
+        const activeW = this.weaponSlots[this.activeSlotIndex];
+        if (activeW && WEAPON_SPECS[activeW.level].supportsAttachments) {
+          targetSlotIdx = this.activeSlotIndex;
+        }
+      }
+      if (targetSlotIdx === null) {
+        const otherIdx: 0 | 1 = this.activeSlotIndex === 0 ? 1 : 0;
+        const otherW = this.weaponSlots[otherIdx];
+        if (otherW && WEAPON_SPECS[otherW.level].supportsAttachments) {
+          targetSlotIdx = otherIdx;
+        }
+      }
+
+      const hSpec = AMMO_HOLDER_SPECS[extractedKind];
+      if (targetSlotIdx !== null) {
+        const targetW = this.weaponSlots[targetSlotIdx]!;
+        const prevKind = targetW.ammoHolder;
+        const prevDarts = targetW.holderDarts;
+        targetW.ammoHolder = extractedKind;
+        targetW.holderDarts = Math.min(hSpec.capacity, extractedDarts);
+        targetW.blockAutoUpgradeAmmoHolder = false;
+        if (prevKind !== 'none') {
+          const prevSpec = AMMO_HOLDER_SPECS[prevKind];
+          this.spawnDynamicPickup(prevKind, dropX, dropZ, {
+            holderDarts: prevDarts,
+            popFromX: p.x,
+            popFromZ: p.z,
+            noAutoLootUntil,
+            bypassFloorCap: true,
+            label: `${prevSpec.name} (${prevDarts}/${prevSpec.capacity})`,
+          });
+        }
+        if (targetSlotIdx === this.activeSlotIndex && this.activeSlot !== 1) {
+          rebuildPlayerWeapon = true;
+        }
+        const slotNote = targetSlotIdx === this.activeSlotIndex ? '' : ` (Slot [${targetSlotIdx === 0 ? 2 : 3}])`;
+        this.showToast(`${hSpec.shortName} coletado e equipado${slotNote}!`, 'gold');
+      } else {
+        this.spawnDynamicPickup(extractedKind, dropX, dropZ, {
+          holderDarts: extractedDarts,
+          popFromX: p.x,
+          popFromZ: p.z,
+          noAutoLootUntil,
+          bypassFloorCap: true,
+          label: `${hSpec.name} (${extractedDarts}/${hSpec.capacity})`,
+        });
+        this.showToast(`${hSpec.shortName} removido e solto no chão.`, 'cyan');
+      }
+      this.sound.playAttachmentSnap();
+    } else {
+      return;
+    }
+
+    // Rebuild the floor weapon 3D mesh without the stripped attachment!
+    this.worldDynamicGroup.remove(p.group);
+    const activeLevel = this.getActiveWeapon().level;
+    p.group = createPickupDisplay(
+      'weapon',
+      p.weaponLevel,
+      this.weaponMats,
+      activeLevel,
+      undefined,
+      p.weaponAmmoHolder ?? 'none',
+      p.weaponMouthpieceLevel ?? 0,
+      p.weaponHolderDarts ?? 0,
+    );
+    p.group.position.set(p.x, 0, p.z);
+    this.worldDynamicGroup.add(p.group);
+
+    if (rebuildPlayerWeapon) {
+      this.rebuildEquippedWeaponMesh();
+    }
+    this.emitHud();
   }
 
   private tryManualCollectOrSwap() {
@@ -5842,7 +6084,10 @@ export class GameEngine {
         this.tryStartInspect();
       }
       if (justPressed('interact')) {
-        this.tryManualCollectOrSwap();
+        this.handleInteractPress();
+      }
+      if (justReleased('interact')) {
+        this.handleInteractRelease();
       }
       if (justPressed('swapWeapon')) {
         this.cycleWeaponSlot(1);
@@ -6680,6 +6925,40 @@ export class GameEngine {
       if (this.reloadKeyHoldTime >= 0.26) {
         this.reloadKeyHandled = true;
         this.tryStartHolderRefill();
+      }
+    }
+
+    // Hold [E] on a floor weapon with attachments to strip 1 attachment (mouthpiece first, then ammo holder)
+    if (this.interactHoldActive && !this.interactHoldCompleted) {
+      const focused = this.findCanonicalInteractable();
+      const validTarget =
+        this.phase === 'playing' &&
+        focused &&
+        focused.type === 'pickup' &&
+        focused.pickup.id === this.interactHoldPickupId &&
+        this.getFloorWeaponStripCandidate(focused.pickup) !== null;
+
+      if (!validTarget) {
+        this.cancelInteractHold(true);
+      } else {
+        this.interactHoldTimer += dt;
+        const holdThreshold = 0.22;
+        const completeTime = 0.75;
+        if (this.interactHoldTimer >= holdThreshold) {
+          this.stripAttachmentProgress = THREE.MathUtils.clamp(
+            (this.interactHoldTimer - holdThreshold) / (completeTime - holdThreshold),
+            0,
+            1,
+          );
+          if (this.interactHoldTimer >= completeTime) {
+            this.interactHoldCompleted = true;
+            this.stripAttachmentProgress = 0;
+            this.stripAttachmentLabel = null;
+            this.stripAttachmentKind = null;
+            this.hands.resetToRestPose();
+            this.stripOneAttachmentFromFloorWeapon(focused.pickup);
+          }
+        }
       }
     }
 
@@ -7816,6 +8095,27 @@ export class GameEngine {
         (this.inspectHoloGroup && this.inspectHoloGroup.visible))
     ) {
       this.clearInspectAnimation(true);
+    }
+
+    // First-person left-hand reach animation while holding [E] to strip an attachment from a floor weapon
+    if (this.stripAttachmentProgress > 0 && this.posture === 'idle') {
+      const sp = this.stripAttachmentProgress;
+      const reachIn = Math.min(1, sp / 0.25);
+      const reachEase = reachIn * reachIn * (3 - 2 * reachIn);
+      // Shift weapon slightly right & down to clear the left-hand reach
+      px += 0.065 * reachEase;
+      py -= 0.03 * reachEase;
+      ry += 0.14 * reachEase;
+      rz -= 0.1 * reachEase;
+
+      const twist =
+        this.stripAttachmentKind === 'mouthpiece'
+          ? Math.sin(sp * Math.PI * 5.0) * 0.26
+          : Math.sin(sp * Math.PI * 2.5) * 0.12;
+      const pullBack = sp > 0.72 ? ((sp - 0.72) / 0.28) * 0.07 : 0;
+      _reloadHandPos.set(-0.14, -0.175 + pullBack * 0.45, -0.34 + pullBack);
+      _reloadHandRot.set(0.58 - pullBack * 1.4, 0.28, 0.35 + twist);
+      this.hands.applyLeftHandTarget(reachEase, _reloadHandPos, _reloadHandRot);
     }
 
     if (this.currentWeaponGroup) {
@@ -9387,7 +9687,11 @@ export class GameEngine {
             this.weaponSlots[1] === null
               ? `[${keyLbl}] Pegar no Slot 2: ${p.label}`
               : `[${keyLbl}] Trocar ${WEAPON_SPECS[active.level].shortName} por ${p.label}`;
-          prompt = isSame ? actionLabel : `${actionLabel} — ${isBetter ? '▲ MELHOR' : '▼ PIOR'}`;
+          const stripCand = this.getFloorWeaponStripCandidate(p);
+          const basePrompt = isSame ? actionLabel : `${actionLabel} — ${isBetter ? '▲ MELHOR' : '▼ PIOR'}`;
+          prompt = stripCand
+            ? `${basePrompt} · [Segurar ${keyLbl}] Coletar ${stripCand.shortLabel}`
+            : basePrompt;
           promptTone = isSame ? 'item' : isBetter ? 'better' : 'worse';
         }
       } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
@@ -9706,7 +10010,11 @@ export class GameEngine {
             this.weaponSlots[1] === null
               ? `[${keyLbl}] Pegar no Slot 2: ${p.label}`
               : `[${keyLbl}] Trocar ${WEAPON_SPECS[active.level].shortName} por ${p.label}`;
-          prompt = isSame ? actionLabel : `${actionLabel} — ${isBetter ? '▲ MELHOR' : '▼ PIOR'}`;
+          const stripCand = this.getFloorWeaponStripCandidate(p);
+          const basePrompt = isSame ? actionLabel : `${actionLabel} — ${isBetter ? '▲ MELHOR' : '▼ PIOR'}`;
+          prompt = stripCand
+            ? `${basePrompt} · [Segurar ${keyLbl}] Coletar ${stripCand.shortLabel}`
+            : basePrompt;
           promptTone = isSame ? 'item' : isBetter ? 'better' : 'worse';
         } else if (p.kind === 'mouthpiece' && p.mouthpieceLevel) {
           const supports = WEAPON_SPECS[active.level].supportsMouthpiece;
@@ -12599,6 +12907,9 @@ export class GameEngine {
         this.posture === 'refilling_holder'
           ? Math.min(1, this.holderRefillTimer / Math.max(0.15, this.holderRefillDuration))
           : 0,
+      stripAttachmentProgress: this.stripAttachmentProgress,
+      stripAttachmentLabel: this.stripAttachmentLabel,
+      stripAttachmentColor: this.stripAttachmentColor,
       countdownSeconds: this.phase === 'countdown' ? Math.max(0, this.countdownTimer) : 0,
       sniperRangeMeters: this.sniperRangeMeters,
       sniperKick: this.sniperKick,
