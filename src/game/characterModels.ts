@@ -792,6 +792,8 @@ export function createStylizedCharacterAvatar(opts: {
       if (isLocalFp) {
         if (bones.neck) bones.neck.scale.setScalar(0.001);
         if (bones.head) bones.head.scale.setScalar(0.001);
+        if (bones.leftUpperArm) bones.leftUpperArm.scale.setScalar(0.001);
+        if (bones.rightUpperArm) bones.rightUpperArm.scale.setScalar(0.001);
       } else if (bones.rightHand) {
         // Re-parent weaponPivot to the GLB right hand so held blowguns/karambit track the skeleton
         bones.rightHand.add(weaponPivot);
