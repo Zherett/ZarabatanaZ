@@ -173,9 +173,13 @@ export interface HumanoidBoneMap {
   rightThigh?: THREE.Object3D;
   rightShin?: THREE.Object3D;
   rightFoot?: THREE.Object3D;
+  leftFingers?: Array<{ bone: THREE.Object3D; rest: THREE.Quaternion; isThumb: boolean }>;
+  rightFingers?: Array<{ bone: THREE.Object3D; rest: THREE.Quaternion; isThumb: boolean }>;
 }
 
-const BONE_PATTERNS: Record<keyof HumanoidBoneMap, RegExp[]> = {
+type HumanoidBoneSlot = Exclude<keyof HumanoidBoneMap, 'leftFingers' | 'rightFingers'>;
+
+const BONE_PATTERNS: Record<HumanoidBoneSlot, RegExp[]> = {
   hips: [/^mixamorig:?hips$/i, /^hips$/i, /^pelvis$/i, /^root$/i],
   spine: [/^mixamorig:?spine$/i, /^spine$/i, /^spine_01$/i],
   chest: [/^mixamorig:?spine2$/i, /^mixamorig:?spine1$/i, /^chest$/i, /^upperchest$/i, /^spine_02$/i],
@@ -201,7 +205,7 @@ function mapHumanoidBones(root: THREE.Object3D): HumanoidBoneMap {
   root.traverse((obj) => {
     allObjects.push(obj);
   });
-  (Object.keys(BONE_PATTERNS) as Array<keyof HumanoidBoneMap>).forEach((slot) => {
+  (Object.keys(BONE_PATTERNS) as HumanoidBoneSlot[]).forEach((slot) => {
     for (const pattern of BONE_PATTERNS[slot]) {
       const found = allObjects.find((o) => pattern.test(o.name));
       if (found) {
@@ -210,6 +214,25 @@ function mapHumanoidBones(root: THREE.Object3D): HumanoidBoneMap {
       }
     }
   });
+  const leftFingers: NonNullable<HumanoidBoneMap['leftFingers']> = [];
+  const rightFingers: NonNullable<HumanoidBoneMap['rightFingers']> = [];
+  for (const obj of allObjects) {
+    if (/^mixamorig:?LeftHand(Thumb|Index|Middle|Ring|Pinky)[123]$/i.test(obj.name)) {
+      leftFingers.push({
+        bone: obj,
+        rest: obj.quaternion.clone(),
+        isThumb: /Thumb/i.test(obj.name),
+      });
+    } else if (/^mixamorig:?RightHand(Thumb|Index|Middle|Ring|Pinky)[123]$/i.test(obj.name)) {
+      rightFingers.push({
+        bone: obj,
+        rest: obj.quaternion.clone(),
+        isThumb: /Thumb/i.test(obj.name),
+      });
+    }
+  }
+  bones.leftFingers = leftFingers;
+  bones.rightFingers = rightFingers;
   return bones;
 }
 
@@ -481,7 +504,7 @@ export interface StylizedCharacterAvatar {
   walkPhase: number;
   glbRoot: THREE.Object3D | null;
   glbBones: HumanoidBoneMap | null;
-  glbRestQuats: Partial<Record<keyof HumanoidBoneMap, THREE.Quaternion>> | null;
+  glbRestQuats: Partial<Record<HumanoidBoneSlot, THREE.Quaternion>> | null;
   glbRestHipsY: number;
   glbMixer: THREE.AnimationMixer | null;
   glbWalkAction: THREE.AnimationAction | null;
@@ -738,8 +761,8 @@ export function createStylizedCharacterAvatar(opts: {
       if (!template) return;
       const cloned = SkeletonUtils.clone(template.scene);
       const bones = mapHumanoidBones(cloned);
-      const restQuats: Partial<Record<keyof HumanoidBoneMap, THREE.Quaternion>> = {};
-      (Object.keys(bones) as Array<keyof HumanoidBoneMap>).forEach((slot) => {
+      const restQuats: Partial<Record<HumanoidBoneSlot, THREE.Quaternion>> = {};
+      (Object.keys(BONE_PATTERNS) as HumanoidBoneSlot[]).forEach((slot) => {
         const b = bones[slot];
         if (b) restQuats[slot] = b.quaternion.clone();
       });
@@ -900,6 +923,19 @@ function aimBoneTowardWorld(
   bone.updateMatrixWorld(true);
 }
 
+function curlGlbFingers(
+  fingers: NonNullable<HumanoidBoneMap['leftFingers']> | undefined,
+  curlRad = 1.05,
+) {
+  if (!fingers) return;
+  for (const f of fingers) {
+    const angle = f.isThumb ? curlRad * 0.55 : curlRad;
+    _glbDeltaEuler.set(angle, 0, f.isThumb ? 0.35 : 0, 'XYZ');
+    _glbDeltaQuat.setFromEuler(_glbDeltaEuler);
+    f.bone.quaternion.copy(f.rest).multiply(_glbDeltaQuat);
+  }
+}
+
 function solveGlbArmIk(
   rootQuat: THREE.Quaternion,
   upperArm: THREE.Object3D | undefined,
@@ -907,6 +943,8 @@ function solveGlbArmIk(
   hand: THREE.Object3D | undefined,
   restUpper: THREE.Quaternion | undefined,
   restFore: THREE.Quaternion | undefined,
+  restHand: THREE.Quaternion | undefined,
+  fingers: NonNullable<HumanoidBoneMap['leftFingers']> | undefined,
   targetWorld: THREE.Vector3,
   side: -1 | 1,
 ) {
@@ -915,6 +953,7 @@ function solveGlbArmIk(
   // Reset to bind orientation & unit scale before solving so twist/stretch never accumulates
   upperArm.quaternion.copy(restUpper);
   foreArm.quaternion.copy(restFore);
+  if (restHand) hand.quaternion.copy(restHand);
   upperArm.scale.set(1, 1, 1);
   foreArm.scale.set(1, 1, 1);
   hand.scale.set(1, 1, 1);
@@ -927,8 +966,13 @@ function solveGlbArmIk(
   const l1Base = _ikPosA.distanceTo(_ikPosB);
   const l2Base = _ikPosB.distanceTo(_ikPosC);
   const maxBase = (l1Base + l2Base) * 0.96;
-  const rawDist = _ikPosA.distanceTo(targetWorld);
-  if (rawDist < 0.03 || maxBase < 0.03) return;
+
+  // Offset target 6cm back toward shoulder so the closed FIST (not the wrist) sits on the pipe grip!
+  _ikDir.subVectors(targetWorld, _ikPosA);
+  const rawLen = _ikDir.length();
+  if (rawLen < 0.08 || maxBase < 0.03) return;
+  _ikDir.divideScalar(rawLen);
+  const rawDist = Math.max(0.08, rawLen - 0.065);
 
   // Stretch smoothly along the limb axis if weapon grip is beyond the cartoon arm's natural reach
   const stretch = rawDist > maxBase ? rawDist / maxBase : 1.0;
@@ -943,8 +987,6 @@ function solveGlbArmIk(
   const l2 = l2Base * stretch;
   const d = THREE.MathUtils.clamp(rawDist, 0.05, l1 + l2 - 0.004);
 
-  _ikDir.subVectors(targetWorld, _ikPosA).normalize();
-
   const cosA = THREE.MathUtils.clamp(
     (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d),
     -1,
@@ -953,8 +995,8 @@ function solveGlbArmIk(
   const along = l1 * cosA;
   const perp = l1 * Math.sqrt(Math.max(0, 1 - cosA * cosA));
 
-  // Pole vector in player space (downward & outward) so elbows stay clear of camera
-  _ikPole.set(side * 0.6, -1.0, 0.15).normalize().applyQuaternion(rootQuat);
+  // Wide downward-outward pole vector so arms frame the bottom corners and never cross the crosshair
+  _ikPole.set(side * 1.15, -0.85, 0.15).normalize().applyQuaternion(rootQuat);
   _ikBend.copy(_ikPole).addScaledVector(_ikDir, -_ikPole.dot(_ikDir));
   if (_ikBend.lengthSq() < 1e-6) {
     _ikBend.set(side, -1, 0).normalize().applyQuaternion(rootQuat);
@@ -963,9 +1005,11 @@ function solveGlbArmIk(
   }
 
   _ikElbow.copy(_ikPosA).addScaledVector(_ikDir, along).addScaledVector(_ikBend, perp);
+  _ikPosC.copy(_ikPosA).addScaledVector(_ikDir, d);
 
   aimBoneTowardWorld(upperArm, foreArm, _ikElbow);
-  aimBoneTowardWorld(foreArm, hand, targetWorld);
+  aimBoneTowardWorld(foreArm, hand, _ikPosC);
+  curlGlbFingers(fingers, 1.05);
 }
 
 /**
@@ -1073,6 +1117,8 @@ export function updateLocalPlayerBodyRig(
           bones.rightHand,
           rest.rightUpperArm,
           rest.rightForeArm,
+          rest.rightHand,
+          bones.rightFingers,
           state.rightHandTarget,
           1,
         );
@@ -1085,6 +1131,8 @@ export function updateLocalPlayerBodyRig(
           bones.leftHand,
           rest.leftUpperArm,
           rest.leftForeArm,
+          rest.leftHand,
+          bones.leftFingers,
           state.leftHandTarget,
           -1,
         );
