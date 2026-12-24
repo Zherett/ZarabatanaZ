@@ -154,14 +154,20 @@ export function isPointInsideConstructionProp(x: number, y: number, z: number): 
   return false;
 }
 
+function positionHash(vx: number, vy: number, vz: number, seed: number): number {
+  return (
+    Math.sin(vx * 7.31 + vz * 11.73 + vy * 5.17 + seed * 0.37) * 0.6 +
+    Math.cos(vx * 13.19 - vz * 6.71 + seed * 0.71) * 0.4
+  );
+}
+
 function createOrganicMoundGeometry(
   radius: number,
   height: number,
   seed: number,
   flattenTop = false,
 ): THREE.BufferGeometry {
-  const rand = seededRand(seed);
-  const geo = new THREE.ConeGeometry(radius, height, 18, 5, false);
+  const geo = new THREE.ConeGeometry(radius, height, 20, 5, false);
   geo.translate(0, height * 0.5, 0);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -170,15 +176,16 @@ function createOrganicMoundGeometry(
     const vz = pos.getZ(i);
     const r = Math.hypot(vx, vz);
     const hRatio = Math.max(0, Math.min(1, vy / Math.max(0.01, height)));
+    const n = positionHash(vx, vy, vz, seed);
     if (r > 0.001) {
-      const radialJitter = 1 + (rand() - 0.5) * 0.16 * (1 - hRatio * 0.45);
+      const radialJitter = 1 + n * 0.09 * (1 - hRatio * 0.45);
       pos.setX(i, vx * radialJitter);
       pos.setZ(i, vz * radialJitter);
     }
     if (flattenTop && hRatio > 0.72) {
       pos.setY(i, height * (0.72 + (hRatio - 0.72) * 0.42));
     } else if (vy > 0.02) {
-      pos.setY(i, Math.max(0.01, vy + (rand() - 0.5) * 0.05));
+      pos.setY(i, Math.max(0.01, vy + n * 0.025));
     }
   }
   geo.computeVertexNormals();
@@ -311,11 +318,12 @@ function buildCementVolcanoMesh(
     const vz = pos.getZ(i);
     const r = Math.hypot(vx, vz);
     if (r > 0.15 && vy > 0.02) {
-      const jitter = 1 + (rand() - 0.5) * 0.09;
+      const n = positionHash(vx, vy, vz, seed);
+      const jitter = 1 + n * 0.05;
       pos.setX(i, vx * jitter);
       pos.setZ(i, vz * jitter);
       if (vy > 0.45) {
-        pos.setY(i, vy + (rand() - 0.5) * 0.045);
+        pos.setY(i, vy + n * 0.025);
       }
     }
   }
@@ -351,24 +359,35 @@ function buildWheelbarrowMesh(
   const root = new THREE.Group();
   const rig = new THREE.Group();
 
-  // Tray (caçamba trapezoidal estilizada)
-  const trayGeo = new THREE.CylinderGeometry(0.44, 0.25, 0.28, 4, 1);
+  // Hollow open-top galvanized tray (caçamba aberta em cima)
+  const trayGeo = new THREE.CylinderGeometry(0.44, 0.25, 0.28, 4, 1, true);
   trayGeo.rotateY(Math.PI / 4);
   trayGeo.scale(0.84, 1.0, 1.32);
-  disposables.push(trayGeo);
+  const trayBottomGeo = new THREE.BoxGeometry(0.3, 0.02, 0.48);
+  const rimSideGeo = new THREE.BoxGeometry(0.032, 0.026, 0.84);
+  const rimEndGeo = new THREE.BoxGeometry(0.56, 0.026, 0.032);
+  disposables.push(trayGeo, trayBottomGeo, rimSideGeo, rimEndGeo);
+
   const tray = new THREE.Mesh(trayGeo, metalMat);
   tray.position.set(0, 0.52, -0.06);
   tray.castShadow = true;
   tray.receiveShadow = true;
   rig.add(tray);
 
-  // Rim lip
-  const rimGeo = new THREE.BoxGeometry(0.62, 0.03, 0.96);
-  disposables.push(rimGeo);
-  const rim = new THREE.Mesh(rimGeo, metalMat);
-  rim.position.set(0, 0.66, -0.06);
-  rim.castShadow = true;
-  rig.add(rim);
+  const trayBottom = new THREE.Mesh(trayBottomGeo, metalMat);
+  trayBottom.position.set(0, 0.39, -0.06);
+  trayBottom.receiveShadow = true;
+  rig.add(trayBottom);
+
+  for (const side of [-1, 1]) {
+    const rimSide = new THREE.Mesh(rimSideGeo, metalMat);
+    rimSide.position.set(side * 0.265, 0.66, -0.06);
+    rig.add(rimSide);
+
+    const rimEnd = new THREE.Mesh(rimEndGeo, metalMat);
+    rimEnd.position.set(0, 0.66, -0.06 + side * 0.41);
+    rig.add(rimEnd);
+  }
 
   if (loaded && !upright) {
     const loadGeo = createOrganicMoundGeometry(0.32, 0.22, 919, true);
@@ -437,9 +456,9 @@ function buildWheelbarrowMesh(
   rig.add(hub);
 
   if (upright) {
-    // Tip forward so the front wheel & tray nose rest on the floor and handles lean against the wall
-    rig.rotation.x = 1.24;
-    rig.position.set(0, 0.72, 0.12);
+    // Tip forward (-X) so the front wheel & tray nose rest on the floor and red handles point UP against the wall
+    rig.rotation.x = -1.24;
+    rig.position.set(0, 0.67, 0.08);
   }
 
   root.add(rig);
@@ -520,6 +539,7 @@ export function buildConstructionPropsGeometry(
     color: 0xa6aeb5,
     roughness: 0.42,
     metalness: 0.72,
+    side: THREE.DoubleSide,
   });
   const wbFrameMat = new THREE.MeshStandardMaterial({
     color: 0x8a9198,
