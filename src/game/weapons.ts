@@ -1594,6 +1594,8 @@ export interface FirstPersonHands {
   group: THREE.Group;
   rightHand: THREE.Group;
   leftHand: THREE.Group;
+  rightWrist: THREE.Object3D;
+  leftWrist: THREE.Object3D;
   configureForWeapon: (level: WeaponLevel) => void;
   configureForKarambit: () => void;
   applyKarambitSpinHandPose: (spinT: number) => void;
@@ -1622,11 +1624,17 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   const rightHandMesh = buildSingleHand(true, mats);
   rightHandMesh.rotation.z = -Math.PI / 2;
   rightHandMesh.position.set(0.022, 0.0, 0.004);
+  const rightWrist = new THREE.Object3D();
+  rightWrist.position.set(0, -0.026, 0);
+  rightHandMesh.add(rightWrist);
   rightHand.add(rightHandMesh);
 
   const leftHandMesh = buildSingleHand(false, mats);
   leftHandMesh.rotation.z = Math.PI / 2;
   leftHandMesh.position.set(-0.022, 0.0, 0.004);
+  const leftWrist = new THREE.Object3D();
+  leftWrist.position.set(0, -0.026, 0);
+  leftHandMesh.add(leftWrist);
   leftHand.add(leftHandMesh);
 
   group.add(rightHand);
@@ -1810,6 +1818,8 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
     group,
     rightHand,
     leftHand,
+    rightWrist,
+    leftWrist,
     configureForWeapon,
     configureForKarambit,
     applyKarambitSpinHandPose,
@@ -1842,8 +1852,8 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
     metalness: 0.03,
   });
 
-  const UPPER_LEN = 0.3;
-  const FORE_LEN = 0.27;
+  const UPPER_LEN = 0.38;
+  const FORE_LEN = 0.36;
 
   const buildLimb = () => {
     const limbGroup = new THREE.Group();
@@ -1856,16 +1866,17 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
     upperPivot.add(upperMesh);
 
     const forePivot = new THREE.Group();
-    const elbowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), mats.skin);
+    const elbowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.031, 8, 8), mats.skin);
     forePivot.add(elbowMesh);
 
-    const cuffGeo = new THREE.CylinderGeometry(0.035, 0.037, 0.05, 10);
+    const cuffGeo = new THREE.CylinderGeometry(0.033, 0.036, 0.05, 10);
     cuffGeo.rotateX(Math.PI / 2);
     const cuffMesh = new THREE.Mesh(cuffGeo, sleeveMat);
     cuffMesh.position.z = 0.02;
     forePivot.add(cuffMesh);
 
-    const foreGeo = new THREE.CapsuleGeometry(0.028, FORE_LEN - 0.04, 6, 10);
+    // Tapered forearm: 0.030m at elbow -> 0.018m at wrist so it plugs cleanly into the GLB wrist!
+    const foreGeo = new THREE.CylinderGeometry(0.018, 0.03, FORE_LEN, 10);
     foreGeo.rotateX(Math.PI / 2);
     const foreMesh = new THREE.Mesh(foreGeo, mats.skin);
     foreMesh.position.z = FORE_LEN * 0.5;
@@ -1879,8 +1890,9 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
   const rightLimb = buildLimb();
   const leftLimb = buildLimb();
 
-  const rightShoulder = new THREE.Vector3(0.25, -0.24, 0.14);
-  const leftShoulder = new THREE.Vector3(-0.25, -0.24, 0.14);
+  const rightShoulder = new THREE.Vector3(0.24, -0.24, 0.04);
+  const leftShoulder = new THREE.Vector3(-0.24, -0.24, 0.04);
+  const _shoulder = new THREE.Vector3();
   const _wristWorld = new THREE.Vector3();
   const _wristLocal = new THREE.Vector3();
   const _dir = new THREE.Vector3();
@@ -1892,23 +1904,29 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
   const solveArmIk = (
     viewModelRoot: THREE.Object3D,
     limb: ReturnType<typeof buildLimb>,
-    shoulderLocal: THREE.Vector3,
+    shoulderBase: THREE.Vector3,
     handObj: THREE.Object3D,
+    wristObj: THREE.Object3D,
     side: -1 | 1,
   ) => {
     limb.limbGroup.visible = handObj.visible;
     if (!handObj.visible) return;
 
-    handObj.getWorldPosition(_wristWorld);
+    wristObj.getWorldPosition(_wristWorld);
     _wristLocal.copy(_wristWorld);
     viewModelRoot.worldToLocal(_wristLocal);
 
-    _dir.subVectors(_wristLocal, shoulderLocal);
+    _shoulder.copy(shoulderBase);
+    _dir.subVectors(_wristLocal, _shoulder);
     const rawDist = _dir.length();
     if (rawDist < 0.01) return;
     _dir.divideScalar(rawDist);
 
-    const maxReach = UPPER_LEN + FORE_LEN - 0.008;
+    const maxReach = UPPER_LEN + FORE_LEN - 0.006;
+    if (rawDist > maxReach) {
+      // Slide shoulder slightly forward so the wrist never detaches even at full sniper extension
+      _shoulder.addScaledVector(_dir, rawDist - maxReach);
+    }
     const d = THREE.MathUtils.clamp(rawDist, 0.08, maxReach);
 
     // Law of cosines for upper-arm angle
@@ -1929,9 +1947,9 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
       _bend.normalize();
     }
 
-    _elbow.copy(shoulderLocal).addScaledVector(_dir, along).addScaledVector(_bend, perp);
+    _elbow.copy(_shoulder).addScaledVector(_dir, along).addScaledVector(_bend, perp);
 
-    limb.upperPivot.position.copy(shoulderLocal);
+    limb.upperPivot.position.copy(_shoulder);
     _targetWorld.copy(_elbow).applyMatrix4(viewModelRoot.matrixWorld);
     limb.upperPivot.lookAt(_targetWorld);
 
@@ -1947,8 +1965,8 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
     group.visible = visible;
     if (!visible) return;
     viewModelRoot.updateMatrixWorld(true);
-    solveArmIk(viewModelRoot, rightLimb, rightShoulder, hands.rightHand, 1);
-    solveArmIk(viewModelRoot, leftLimb, leftShoulder, hands.leftHand, -1);
+    solveArmIk(viewModelRoot, rightLimb, rightShoulder, hands.rightHand, hands.rightWrist, 1);
+    solveArmIk(viewModelRoot, leftLimb, leftShoulder, hands.leftHand, hands.leftWrist, -1);
   };
 
   return { group, update };

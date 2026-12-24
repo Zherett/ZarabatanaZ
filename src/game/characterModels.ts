@@ -159,6 +159,7 @@ export interface HumanoidBoneMap {
   hips?: THREE.Object3D;
   spine?: THREE.Object3D;
   chest?: THREE.Object3D;
+  neck?: THREE.Object3D;
   head?: THREE.Object3D;
   leftUpperArm?: THREE.Object3D;
   leftForeArm?: THREE.Object3D;
@@ -178,6 +179,7 @@ const BONE_PATTERNS: Record<keyof HumanoidBoneMap, RegExp[]> = {
   hips: [/^mixamorig:?hips$/i, /^hips$/i, /^pelvis$/i, /^root$/i],
   spine: [/^mixamorig:?spine$/i, /^spine$/i, /^spine_01$/i],
   chest: [/^mixamorig:?spine2$/i, /^mixamorig:?spine1$/i, /^chest$/i, /^upperchest$/i, /^spine_02$/i],
+  neck: [/^mixamorig:?neck$/i, /^neck$/i],
   head: [/^mixamorig:?head$/i, /^head$/i],
   leftUpperArm: [/^mixamorig:?leftarm$/i, /^leftupperarm$/i, /^upper_arm\.l$/i, /^upperarm_l$/i, /^arm\.l$/i],
   leftForeArm: [/^mixamorig:?leftforearm$/i, /^leftforearm$/i, /^leftlowerarm$/i, /^forearm\.l$/i, /^lowerarm_l$/i],
@@ -765,6 +767,7 @@ export function createStylizedCharacterAvatar(opts: {
       // Hide procedural body meshes while keeping weaponPivot & remote label intact
       bodyPivot.visible = false;
       if (isLocalFp) {
+        if (bones.neck) bones.neck.scale.setScalar(0.001);
         if (bones.head) bones.head.scale.setScalar(0.001);
         if (bones.leftUpperArm) bones.leftUpperArm.scale.setScalar(0.001);
         if (bones.rightUpperArm) bones.rightUpperArm.scale.setScalar(0.001);
@@ -887,7 +890,7 @@ export function updateLocalPlayerBodyRig(
   avatar.slideProgress = state.slideProgress;
 
   const k = Math.min(1, dt * 15);
-  let targetBodyZ = 0.14;
+  let targetBodyZ = 0.28;
   let targetBodyY = 0;
   let targetBodyRotX = 0;
   let leftHipX = 0;
@@ -896,17 +899,17 @@ export function updateLocalPlayerBodyRig(
   let rightKneeX = 0;
 
   if (state.isSliding) {
-    // Slide pose: torso leans back, left leg kicks forward into the lower-left FP view, right leg tucks back!
-    targetBodyY = -0.38;
-    targetBodyZ = -0.18;
-    targetBodyRotX = 0.42;
-    leftHipX = 1.18;
-    leftKneeX = -0.18;
-    rightHipX = 0.25;
-    rightKneeX = -1.25;
+    // Slide pose: torso leans BACKWARD (-0.58) behind camera, left leg kicks straight forward, right leg tucks!
+    targetBodyY = -0.44;
+    targetBodyZ = 0.26;
+    targetBodyRotX = -0.58;
+    leftHipX = 1.42;
+    leftKneeX = -0.08;
+    rightHipX = 0.85;
+    rightKneeX = -1.38;
   } else if (state.isCrouching) {
     targetBodyY = -0.32;
-    targetBodyZ = 0.16;
+    targetBodyZ = 0.3;
     targetBodyRotX = -0.14;
     leftHipX = 0.65;
     leftKneeX = -1.15;
@@ -978,12 +981,12 @@ export function updateStylizedCharacterAvatar(avatar: StylizedCharacterAvatar, d
     (avatar.targetPitch * 0.85 - avatar.rightArmPivot.rotation.x) * alpha;
 
   if (avatar.isSliding) {
-    avatar.bodyPivot.position.y += (-0.36 - avatar.bodyPivot.position.y) * Math.min(1, dt * 12);
-    avatar.bodyPivot.rotation.x += (0.38 - avatar.bodyPivot.rotation.x) * Math.min(1, dt * 12);
-    avatar.leftLegPivot.rotation.x += (1.12 - avatar.leftLegPivot.rotation.x) * Math.min(1, dt * 12);
-    avatar.leftKneePivot.rotation.x += (-0.18 - avatar.leftKneePivot.rotation.x) * Math.min(1, dt * 12);
-    avatar.rightLegPivot.rotation.x += (0.28 - avatar.rightLegPivot.rotation.x) * Math.min(1, dt * 12);
-    avatar.rightKneePivot.rotation.x += (-1.15 - avatar.rightKneePivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.bodyPivot.position.y += (-0.42 - avatar.bodyPivot.position.y) * Math.min(1, dt * 12);
+    avatar.bodyPivot.rotation.x += (-0.52 - avatar.bodyPivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.leftLegPivot.rotation.x += (1.35 - avatar.leftLegPivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.leftKneePivot.rotation.x += (-0.08 - avatar.leftKneePivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.rightLegPivot.rotation.x += (0.85 - avatar.rightLegPivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.rightKneePivot.rotation.x += (-1.35 - avatar.rightKneePivot.rotation.x) * Math.min(1, dt * 12);
     avatar.leftArmPivot.rotation.set(-0.45, 0.35, -0.3);
   } else {
     avatar.bodyPivot.position.y += (0 - avatar.bodyPivot.position.y) * Math.min(1, dt * 12);
