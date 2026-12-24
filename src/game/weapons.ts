@@ -1820,6 +1820,140 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   };
 }
 
+export interface FirstPersonArms {
+  group: THREE.Group;
+  update: (
+    viewModelRoot: THREE.Object3D,
+    hands: FirstPersonHands,
+    visible: boolean,
+  ) => void;
+}
+
+/**
+ * Full 3D first-person arms (upper arm + elbow + forearm) in `viewModelRoot` space,
+ * driven by a 2-bone analytical IK solver that tracks `FirstPersonHands` wrists
+ * seamlessly across aiming, reloading, inspecting, karambit spin, and sliding.
+ */
+export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
+  const group = new THREE.Group();
+  const sleeveMat = new THREE.MeshStandardMaterial({
+    color: 0xe8eaed,
+    roughness: 0.85,
+    metalness: 0.03,
+  });
+
+  const UPPER_LEN = 0.3;
+  const FORE_LEN = 0.27;
+
+  const buildLimb = () => {
+    const limbGroup = new THREE.Group();
+
+    const upperPivot = new THREE.Group();
+    const upperGeo = new THREE.CapsuleGeometry(0.036, UPPER_LEN - 0.05, 6, 10);
+    upperGeo.rotateX(Math.PI / 2);
+    const upperMesh = new THREE.Mesh(upperGeo, sleeveMat);
+    upperMesh.position.z = UPPER_LEN * 0.5;
+    upperPivot.add(upperMesh);
+
+    const forePivot = new THREE.Group();
+    const elbowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), mats.skin);
+    forePivot.add(elbowMesh);
+
+    const cuffGeo = new THREE.CylinderGeometry(0.035, 0.037, 0.05, 10);
+    cuffGeo.rotateX(Math.PI / 2);
+    const cuffMesh = new THREE.Mesh(cuffGeo, sleeveMat);
+    cuffMesh.position.z = 0.02;
+    forePivot.add(cuffMesh);
+
+    const foreGeo = new THREE.CapsuleGeometry(0.028, FORE_LEN - 0.04, 6, 10);
+    foreGeo.rotateX(Math.PI / 2);
+    const foreMesh = new THREE.Mesh(foreGeo, mats.skin);
+    foreMesh.position.z = FORE_LEN * 0.5;
+    forePivot.add(foreMesh);
+
+    limbGroup.add(upperPivot, forePivot);
+    group.add(limbGroup);
+    return { limbGroup, upperPivot, forePivot };
+  };
+
+  const rightLimb = buildLimb();
+  const leftLimb = buildLimb();
+
+  const rightShoulder = new THREE.Vector3(0.25, -0.24, 0.14);
+  const leftShoulder = new THREE.Vector3(-0.25, -0.24, 0.14);
+  const _wristWorld = new THREE.Vector3();
+  const _wristLocal = new THREE.Vector3();
+  const _dir = new THREE.Vector3();
+  const _pole = new THREE.Vector3();
+  const _bend = new THREE.Vector3();
+  const _elbow = new THREE.Vector3();
+  const _targetWorld = new THREE.Vector3();
+
+  const solveArmIk = (
+    viewModelRoot: THREE.Object3D,
+    limb: ReturnType<typeof buildLimb>,
+    shoulderLocal: THREE.Vector3,
+    handObj: THREE.Object3D,
+    side: -1 | 1,
+  ) => {
+    limb.limbGroup.visible = handObj.visible;
+    if (!handObj.visible) return;
+
+    handObj.getWorldPosition(_wristWorld);
+    _wristLocal.copy(_wristWorld);
+    viewModelRoot.worldToLocal(_wristLocal);
+
+    _dir.subVectors(_wristLocal, shoulderLocal);
+    const rawDist = _dir.length();
+    if (rawDist < 0.01) return;
+    _dir.divideScalar(rawDist);
+
+    const maxReach = UPPER_LEN + FORE_LEN - 0.008;
+    const d = THREE.MathUtils.clamp(rawDist, 0.08, maxReach);
+
+    // Law of cosines for upper-arm angle
+    const cosA = THREE.MathUtils.clamp(
+      (UPPER_LEN * UPPER_LEN + d * d - FORE_LEN * FORE_LEN) / (2 * UPPER_LEN * d),
+      -1,
+      1,
+    );
+    const along = UPPER_LEN * cosA;
+    const perp = UPPER_LEN * Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+    // Pole points downward and outward so elbows stay naturally clear of the crosshair
+    _pole.set(side * 0.55, -1.0, 0.12).normalize();
+    _bend.copy(_pole).addScaledVector(_dir, -_pole.dot(_dir));
+    if (_bend.lengthSq() < 0.0001) {
+      _bend.set(side, -1, 0).normalize();
+    } else {
+      _bend.normalize();
+    }
+
+    _elbow.copy(shoulderLocal).addScaledVector(_dir, along).addScaledVector(_bend, perp);
+
+    limb.upperPivot.position.copy(shoulderLocal);
+    _targetWorld.copy(_elbow).applyMatrix4(viewModelRoot.matrixWorld);
+    limb.upperPivot.lookAt(_targetWorld);
+
+    limb.forePivot.position.copy(_elbow);
+    limb.forePivot.lookAt(_wristWorld);
+  };
+
+  const update = (
+    viewModelRoot: THREE.Object3D,
+    hands: FirstPersonHands,
+    visible: boolean,
+  ) => {
+    group.visible = visible;
+    if (!visible) return;
+    viewModelRoot.updateMatrixWorld(true);
+    solveArmIk(viewModelRoot, rightLimb, rightShoulder, hands.rightHand, 1);
+    solveArmIk(viewModelRoot, leftLimb, leftShoulder, hands.leftHand, -1);
+  };
+
+  return { group, update };
+}
+
 /**
  * Builds a 3D floating arrow mesh (pointing UP by default; flipped 180 deg when worse).
  */

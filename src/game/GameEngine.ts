@@ -27,6 +27,7 @@ import {
   applyHandPose,
   createStylizedCharacterAvatar,
   StylizedCharacterAvatar,
+  updateLocalPlayerBodyRig,
   updateStylizedCharacterAvatar,
 } from './characterModels';
 import { CraftingBenchRig } from './crafting';
@@ -136,6 +137,7 @@ import {
   createCollectibleDartDrop,
   createCrumpledDartMesh,
   createDrumHolderMesh,
+  createFirstPersonArms,
   createFirstPersonHands,
   createFloorPaperSheetMesh,
   createFlyingDroneMesh,
@@ -150,6 +152,7 @@ import {
   createWeaponMaterials,
   createWeaponModel,
   disposeObject3D,
+  FirstPersonArms,
   FirstPersonHands,
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
@@ -550,6 +553,8 @@ export class GameEngine {
   private weaponPivot = new THREE.Group();
   private currentWeaponGroup: THREE.Group | null = null;
   private hands: FirstPersonHands;
+  private firstPersonArms: FirstPersonArms;
+  private localBodyRig: StylizedCharacterAvatar;
   private reloadDartMesh: THREE.Group;
   private craftingRig: CraftingBenchRig;
 
@@ -1046,6 +1051,16 @@ export class GameEngine {
     this.viewModelRoot.add(this.weaponPivot);
     this.hands = createFirstPersonHands(this.weaponMats);
     this.weaponPivot.add(this.hands.group);
+    this.firstPersonArms = createFirstPersonArms(this.weaponMats);
+    this.viewModelRoot.add(this.firstPersonArms.group);
+    this.localBodyRig = createStylizedCharacterAvatar({
+      nickname: 'local',
+      shortsColor: '#437988',
+      mats: this.weaponMats,
+      mode: 'local_fp',
+    });
+    this.localBodyRig.root.visible = false;
+    this.scene.add(this.localBodyRig.root);
 
     this.reloadDartMesh = createPaperDartMesh(this.weaponMats, 1.38);
     this.reloadDartMesh.visible = false;
@@ -13293,6 +13308,32 @@ export class GameEngine {
 
     this.atmosphere.update(dt, this.phase === 'playing');
     this.updateRemotePlayers(dt);
+
+    const showLocalRig =
+      this.phase === 'playing' || this.phase === 'paused' || this.phase === 'countdown';
+    this.localBodyRig.root.visible = showLocalRig;
+    if (showLocalRig) {
+      updateLocalPlayerBodyRig(
+        this.localBodyRig,
+        {
+          x: this.playerPos.x,
+          y: this.playerY,
+          z: this.playerPos.z,
+          yaw: this.playerYaw,
+          horizSpeed: Math.hypot(this.lastHorizVelX, this.lastHorizVelZ),
+          isSprinting: this.isSprinting,
+          isCrouching: this.isCrouching,
+          isSliding: this.isSliding,
+          slideProgress: this.slideProgress,
+        },
+        dt,
+      );
+    }
+    this.firstPersonArms.update(
+      this.viewModelRoot,
+      this.hands,
+      this.weaponPivot.visible && showLocalRig,
+    );
 
     if (this.arsenalActive && this.phase === 'menu') {
       this.updateAndRenderArsenal(dt, now);

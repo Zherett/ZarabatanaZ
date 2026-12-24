@@ -66,8 +66,8 @@ function formatTimer(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-/** Feature flag for the experimental first-person sliding leg sprite */
-const ENABLE_SLIDE_LEG_TEST = true;
+/** Feature flag for the experimental first-person sliding leg sprite (replaced by 3D character rig) */
+const ENABLE_SLIDE_LEG_TEST = false;
 
 /** Decorative angled duct tape corner patch matching the handcrafted crafting HUD */
 const TapePatch: React.FC<{ className?: string }> = ({ className = '' }) => (

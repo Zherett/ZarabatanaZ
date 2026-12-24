@@ -1,18 +1,24 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { buildAutoRiggedGlbHand } from './handAutoRigger';
 import type { WeaponMaterials } from './weapons';
+
+const _baseUrl =
+  (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/ZarabatanaZ/';
+const _normalizedBase = _baseUrl.endsWith('/') ? _baseUrl : `${_baseUrl}/`;
 
 /**
  * Configuration for external .glb models:
  * - Hand GLB (`public/models/hand-lowpoly.glb`) is enabled & auto-rigged with 16 bones!
- * - Character GLB hook remains ready for a future character model drop-in.
+ * - Character GLB (`public/models/character.glb`) loads automatically via SkeletonUtils.clone
+ *   when present, with seamless fallback to the articulated procedural humanoid.
  */
 export const EXTERNAL_MODEL_CONFIG = {
-  useExternalGlb: false,
+  useExternalGlb: true,
   useExternalHandGlb: true,
-  handGlbUrl: '/ZarabatanaZ/models/hand-lowpoly.glb',
-  characterGlbUrl: '/ZarabatanaZ/models/character.glb',
+  handGlbUrl: `${_normalizedBase}models/hand-lowpoly.glb`,
+  characterGlbUrl: `${_normalizedBase}models/character.glb`,
 } as const;
 
 export type HandPoseName =
@@ -141,6 +147,112 @@ const HAND_POSES: Record<HandPoseName, FullHandPoseSpec> = {
 };
 
 const _gltfLoader = new GLTFLoader();
+
+export interface CharacterGlbTemplate {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
+let cachedCharacterTemplatePromise: Promise<CharacterGlbTemplate | null> | null = null;
+
+export interface HumanoidBoneMap {
+  hips?: THREE.Object3D;
+  spine?: THREE.Object3D;
+  chest?: THREE.Object3D;
+  head?: THREE.Object3D;
+  leftUpperArm?: THREE.Object3D;
+  leftForeArm?: THREE.Object3D;
+  leftHand?: THREE.Object3D;
+  rightUpperArm?: THREE.Object3D;
+  rightForeArm?: THREE.Object3D;
+  rightHand?: THREE.Object3D;
+  leftThigh?: THREE.Object3D;
+  leftShin?: THREE.Object3D;
+  leftFoot?: THREE.Object3D;
+  rightThigh?: THREE.Object3D;
+  rightShin?: THREE.Object3D;
+  rightFoot?: THREE.Object3D;
+}
+
+const BONE_PATTERNS: Record<keyof HumanoidBoneMap, RegExp[]> = {
+  hips: [/^mixamorig:?hips$/i, /^hips$/i, /^pelvis$/i, /^root$/i],
+  spine: [/^mixamorig:?spine$/i, /^spine$/i, /^spine_01$/i],
+  chest: [/^mixamorig:?spine2$/i, /^mixamorig:?spine1$/i, /^chest$/i, /^upperchest$/i, /^spine_02$/i],
+  head: [/^mixamorig:?head$/i, /^head$/i],
+  leftUpperArm: [/^mixamorig:?leftarm$/i, /^leftupperarm$/i, /^upper_arm\.l$/i, /^upperarm_l$/i, /^arm\.l$/i],
+  leftForeArm: [/^mixamorig:?leftforearm$/i, /^leftforearm$/i, /^leftlowerarm$/i, /^forearm\.l$/i, /^lowerarm_l$/i],
+  leftHand: [/^mixamorig:?lefthand$/i, /^lefthand$/i, /^hand\.l$/i, /^hand_l$/i],
+  rightUpperArm: [/^mixamorig:?rightarm$/i, /^rightupperarm$/i, /^upper_arm\.r$/i, /^upperarm_r$/i, /^arm\.r$/i],
+  rightForeArm: [/^mixamorig:?rightforearm$/i, /^rightforearm$/i, /^rightlowerarm$/i, /^forearm\.r$/i, /^lowerarm_r$/i],
+  rightHand: [/^mixamorig:?righthand$/i, /^righthand$/i, /^hand\.r$/i, /^hand_r$/i],
+  leftThigh: [/^mixamorig:?leftupleg$/i, /^leftthigh$/i, /^leftupperleg$/i, /^thigh\.l$/i, /^thigh_l$/i],
+  leftShin: [/^mixamorig:?leftleg$/i, /^leftshin$/i, /^leftlowerleg$/i, /^shin\.l$/i, /^calf_l$/i],
+  leftFoot: [/^mixamorig:?leftfoot$/i, /^leftfoot$/i, /^foot\.l$/i, /^foot_l$/i],
+  rightThigh: [/^mixamorig:?rightupleg$/i, /^rightthigh$/i, /^rightupperleg$/i, /^thigh\.r$/i, /^thigh_r$/i],
+  rightShin: [/^mixamorig:?rightleg$/i, /^rightshin$/i, /^rightlowerleg$/i, /^shin\.r$/i, /^calf_r$/i],
+  rightFoot: [/^mixamorig:?rightfoot$/i, /^rightfoot$/i, /^foot\.r$/i, /^foot_r$/i],
+};
+
+function mapHumanoidBones(root: THREE.Object3D): HumanoidBoneMap {
+  const bones: HumanoidBoneMap = {};
+  const allObjects: THREE.Object3D[] = [];
+  root.traverse((obj) => {
+    allObjects.push(obj);
+  });
+  (Object.keys(BONE_PATTERNS) as Array<keyof HumanoidBoneMap>).forEach((slot) => {
+    for (const pattern of BONE_PATTERNS[slot]) {
+      const found = allObjects.find((o) => pattern.test(o.name));
+      if (found) {
+        bones[slot] = found;
+        break;
+      }
+    }
+  });
+  return bones;
+}
+
+/**
+ * Loads and normalizes `public/models/character.glb` once (height ~1.72m, feet at y=0, facing -Z).
+ * Returns null gracefully if the file is not present yet so the articulated fallback stays active.
+ */
+export function loadCharacterGlbTemplate(): Promise<CharacterGlbTemplate | null> {
+  if (!EXTERNAL_MODEL_CONFIG.useExternalGlb) return Promise.resolve(null);
+  if (!cachedCharacterTemplatePromise) {
+    cachedCharacterTemplatePromise = _gltfLoader
+      .loadAsync(EXTERNAL_MODEL_CONFIG.characterGlbUrl)
+      .then((gltf) => {
+        const sceneRoot = gltf.scene;
+        sceneRoot.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(sceneRoot);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const norm = new THREE.Group();
+        const h = Math.max(0.01, size.y);
+        const scale = 1.72 / h;
+        sceneRoot.scale.setScalar(scale);
+        sceneRoot.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        // Standard Mixamo/GLB models face +Z; our game avatars face -Z
+        sceneRoot.rotation.y = Math.PI;
+        sceneRoot.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            obj.frustumCulled = false;
+          }
+        });
+        norm.add(sceneRoot);
+        return {
+          scene: norm,
+          animations: gltf.animations ?? [],
+        };
+      })
+      .catch(() => null);
+  }
+  return cachedCharacterTemplatePromise;
+}
 
 /**
  * Hidden future hook: loads an optional external .glb model when EXTERNAL_MODEL_CONFIG.useExternalGlb is enabled.
@@ -337,37 +449,56 @@ export function applyHandPose(hand: THREE.Group, pose: HandPoseName, blend = 0.3
   applyFingerTarget(rig.fingers.pinky, spec.pinky, side, t);
 }
 
+export type CharacterAvatarMode = 'local_fp' | 'remote_tp';
+
 export interface StylizedCharacterAvatar {
+  mode: CharacterAvatarMode;
   root: THREE.Group;
   bodyPivot: THREE.Group;
   headPivot: THREE.Group;
   leftArmPivot: THREE.Group;
   rightArmPivot: THREE.Group;
+  leftElbowPivot: THREE.Group;
+  rightElbowPivot: THREE.Group;
   leftHand: THREE.Group;
   rightHand: THREE.Group;
   weaponPivot: THREE.Group;
   leftLegPivot: THREE.Group;
   rightLegPivot: THREE.Group;
+  leftKneePivot: THREE.Group;
+  rightKneePivot: THREE.Group;
   weaponMesh: THREE.Object3D | null;
   weaponKey: string;
   targetPos: THREE.Vector3;
   targetYaw: number;
   targetPitch: number;
   isSprinting: boolean;
+  isCrouching: boolean;
   isSliding: boolean;
+  slideProgress: number;
   walkPhase: number;
+  glbRoot: THREE.Object3D | null;
+  glbBones: HumanoidBoneMap | null;
+  glbRestQuats: Partial<Record<keyof HumanoidBoneMap, THREE.Quaternion>> | null;
+  glbRestHipsY: number;
+  glbMixer: THREE.AnimationMixer | null;
+  glbWalkAction: THREE.AnimationAction | null;
+  glbRunAction: THREE.AnimationAction | null;
 }
 
 /**
- * Builds the cute stylized cartoon 3D character matching the reference image:
- * rounded head, dark oval eyes, small nose, gentle smile, ears, smooth torso,
- * colored shorts, sandals, and articulated 5-finger hands.
+ * Builds the unified 3D character rig used for both remote multiplayer avatars (`remote_tp`)
+ * and the local first-person body + sliding legs (`local_fp`). Automatically upgrades to
+ * `public/models/character.glb` via SkeletonUtils.clone if the file exists.
  */
 export function createStylizedCharacterAvatar(opts: {
   nickname: string;
   shortsColor: string;
   mats: WeaponMaterials;
+  mode?: CharacterAvatarMode;
 }): StylizedCharacterAvatar {
+  const mode: CharacterAvatarMode = opts.mode ?? 'remote_tp';
+  const isLocalFp = mode === 'local_fp';
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
@@ -382,57 +513,59 @@ export function createStylizedCharacterAvatar(opts: {
     roughness: 0.78,
     metalness: 0.04,
   });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(opts.shortsColor || '#437988').multiplyScalar(0.72),
+    roughness: 0.82,
+    metalness: 0.03,
+  });
   const eyeMat = new THREE.MeshStandardMaterial({
     color: 0x221a16,
     roughness: 0.35,
   });
-  const sandalMat = new THREE.MeshStandardMaterial({
-    color: 0x7b7166,
-    roughness: 0.85,
+  const shoeMat = new THREE.MeshStandardMaterial({
+    color: 0x2d333b,
+    roughness: 0.8,
+  });
+  const soleMat = new THREE.MeshStandardMaterial({
+    color: 0xe5e7eb,
+    roughness: 0.75,
   });
 
-  // --- LEGS & SANDALS ---
+  // --- ARTICULATED LEGS (HIP -> THIGH -> KNEE -> SHIN -> SNEAKER) ---
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.115, 0.72, 0);
+    hip.position.set(side * 0.115, 0.74, 0);
 
-    // Shorts leg cuff
-    const cuffGeo = new THREE.CylinderGeometry(0.088, 0.082, 0.24, 14);
-    const cuff = new THREE.Mesh(cuffGeo, shortsMat);
-    cuff.position.y = -0.11;
-    cuff.castShadow = true;
-    hip.add(cuff);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.076, 0.36, 14), shortsMat);
+    thigh.position.y = -0.17;
+    thigh.castShadow = true;
+    hip.add(thigh);
 
-    // Bare lower leg
-    const shinGeo = new THREE.CapsuleGeometry(0.052, 0.36, 6, 12);
-    const shin = new THREE.Mesh(shinGeo, skinMat);
-    shin.position.y = -0.43;
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.36, 0);
+    hip.add(knee);
+
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.26, 6, 12), skinMat);
+    shin.position.y = -0.16;
     shin.castShadow = true;
-    hip.add(shin);
+    knee.add(shin);
 
-    // Rounded foot
-    const footGeo = new THREE.CapsuleGeometry(0.052, 0.11, 6, 10);
-    footGeo.rotateX(Math.PI / 2);
-    const foot = new THREE.Mesh(footGeo, skinMat);
-    foot.scale.set(1.0, 0.68, 1.0);
-    foot.position.set(0, -0.68, -0.035);
-    hip.add(foot);
+    // Stylized sneaker / boot (clearly visible in 1st-person when sliding!)
+    const shoeUpper = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.23), shoeMat);
+    shoeUpper.position.set(0, -0.33, -0.045);
+    shoeUpper.castShadow = true;
+    knee.add(shoeUpper);
 
-    // Sandal sole & strap
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.025, 0.23), sandalMat);
-    sole.position.set(0, -0.705, -0.035);
-    hip.add(sole);
+    const shoeSole = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.028, 0.242), soleMat);
+    shoeSole.position.set(0, -0.375, -0.045);
+    knee.add(shoeSole);
 
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.012, 8, 14, Math.PI), sandalMat);
-    strap.position.set(0, -0.675, -0.04);
-    hip.add(strap);
-
-    return hip;
+    return { hip, knee };
   };
 
-  const leftLegPivot = buildLeg(-1);
-  const rightLegPivot = buildLeg(1);
-  bodyPivot.add(leftLegPivot, rightLegPivot);
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
+  bodyPivot.add(leftLeg.hip, rightLeg.hip);
 
   // --- SHORTS PELVIS ---
   const shortsWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.205, 0.22, 16), shortsMat);
@@ -446,7 +579,7 @@ export function createStylizedCharacterAvatar(opts: {
   bodyPivot.add(waistband);
 
   // --- SMOOTH TORSO & NECK ---
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.28, 8, 16), skinMat);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.28, 8, 16), shirtMat);
   torso.scale.set(1.02, 1.0, 0.78);
   torso.position.y = 1.06;
   torso.castShadow = true;
@@ -454,11 +587,13 @@ export function createStylizedCharacterAvatar(opts: {
 
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.072, 0.1, 12), skinMat);
   neck.position.y = 1.32;
+  neck.visible = !isLocalFp;
   bodyPivot.add(neck);
 
-  // --- CUTE CARTOON HEAD ---
+  // --- CUTE CARTOON HEAD (hidden in local_fp to prevent camera clipping) ---
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 1.36, 0);
+  headPivot.visible = !isLocalFp;
   bodyPivot.add(headPivot);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 20, 16), skinMat);
@@ -493,79 +628,329 @@ export function createStylizedCharacterAvatar(opts: {
   smile.rotation.z = Math.PI + Math.PI * 0.11;
   headPivot.add(smile);
 
-  // --- ARTICULATED ARMS & 5-FINGER HANDS ---
+  // --- ARTICULATED ARMS (SHOULDER -> ELBOW -> FOREARM -> 5-FINGER HAND) ---
   const buildArm = (isRight: boolean) => {
     const side = isRight ? 1 : -1;
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.21, 1.24, 0);
+    // Arms in local_fp are rendered by FirstPersonArms inside viewModelRoot with 2-bone IK
+    shoulder.visible = !isLocalFp;
 
-    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.36, 6, 10), skinMat);
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.18, 6, 10), shirtMat);
     upperArm.rotation.x = Math.PI / 2;
-    upperArm.position.set(0, -0.02, -0.18);
+    upperArm.position.set(0, -0.01, -0.1);
     upperArm.castShadow = true;
     shoulder.add(upperArm);
 
-    const hand = buildArticulatedHand(isRight, opts.mats);
-    hand.scale.setScalar(1.32);
-    hand.position.set(0, -0.02, -0.4);
-    shoulder.add(hand);
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.015, -0.22);
+    shoulder.add(elbow);
 
-    return { shoulder, hand };
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.18, 6, 10), skinMat);
+    forearm.rotation.x = Math.PI / 2;
+    forearm.position.set(0, 0, -0.1);
+    forearm.castShadow = true;
+    elbow.add(forearm);
+
+    const hand = buildArticulatedHand(isRight, opts.mats);
+    hand.scale.setScalar(1.28);
+    hand.position.set(0, 0, -0.21);
+    elbow.add(hand);
+
+    return { shoulder, elbow, hand };
   };
 
   const leftArm = buildArm(false);
   const rightArm = buildArm(true);
   bodyPivot.add(leftArm.shoulder, rightArm.shoulder);
 
-  // Weapon pivot attached to right hand area
+  // Weapon pivot attached to right forearm/hand area
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.01, -0.42);
-  rightArm.shoulder.add(weaponPivot);
+  weaponPivot.position.set(0, 0.01, -0.22);
+  rightArm.elbow.add(weaponPivot);
 
-  // Floating nickname sprite
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
-    ctx.fillRect(16, 12, 224, 40);
-    ctx.strokeStyle = opts.shortsColor || '#38bdf8';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(16, 12, 224, 40);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(opts.nickname.slice(0, 14), 128, 33);
+  // Floating nickname sprite (multiplayer remote only)
+  if (!isLocalFp) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
+      ctx.fillRect(16, 12, 224, 40);
+      ctx.strokeStyle = opts.shortsColor || '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(16, 12, 224, 40);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(opts.nickname.slice(0, 14), 128, 33);
+    }
+    const labelTex = new THREE.CanvasTexture(canvas);
+    const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false });
+    const label = new THREE.Sprite(labelMat);
+    label.position.set(0, 2.02, 0);
+    label.scale.set(1.25, 0.31, 1);
+    root.add(label);
   }
-  const labelTex = new THREE.CanvasTexture(canvas);
-  const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false });
-  const label = new THREE.Sprite(labelMat);
-  label.position.set(0, 2.02, 0);
-  label.scale.set(1.25, 0.31, 1);
-  root.add(label);
 
-  return {
+  const avatar: StylizedCharacterAvatar = {
+    mode,
     root,
     bodyPivot,
     headPivot,
     leftArmPivot: leftArm.shoulder,
     rightArmPivot: rightArm.shoulder,
+    leftElbowPivot: leftArm.elbow,
+    rightElbowPivot: rightArm.elbow,
     leftHand: leftArm.hand,
     rightHand: rightArm.hand,
     weaponPivot,
-    leftLegPivot,
-    rightLegPivot,
+    leftLegPivot: leftLeg.hip,
+    rightLegPivot: rightLeg.hip,
+    leftKneePivot: leftLeg.knee,
+    rightKneePivot: rightLeg.knee,
     weaponMesh: null,
     weaponKey: '',
     targetPos: new THREE.Vector3(),
     targetYaw: 0,
     targetPitch: 0,
     isSprinting: false,
+    isCrouching: false,
     isSliding: false,
+    slideProgress: 0,
     walkPhase: 0,
+    glbRoot: null,
+    glbBones: null,
+    glbRestQuats: null,
+    glbRestHipsY: 0.86,
+    glbMixer: null,
+    glbWalkAction: null,
+    glbRunAction: null,
   };
+
+  // Async upgrade to external character.glb (if present in public/models/character.glb)
+  if (EXTERNAL_MODEL_CONFIG.useExternalGlb) {
+    void loadCharacterGlbTemplate().then((template) => {
+      if (!template) return;
+      const cloned = SkeletonUtils.clone(template.scene);
+      const bones = mapHumanoidBones(cloned);
+      const restQuats: Partial<Record<keyof HumanoidBoneMap, THREE.Quaternion>> = {};
+      (Object.keys(bones) as Array<keyof HumanoidBoneMap>).forEach((slot) => {
+        const b = bones[slot];
+        if (b) restQuats[slot] = b.quaternion.clone();
+      });
+
+      avatar.glbRoot = cloned;
+      avatar.glbBones = bones;
+      avatar.glbRestQuats = restQuats;
+      avatar.glbRestHipsY = bones.hips ? bones.hips.position.y : 0.86;
+
+      if (template.animations.length > 0) {
+        const mixer = new THREE.AnimationMixer(cloned);
+        const walkClip =
+          template.animations.find((a) => /walk/i.test(a.name)) ?? template.animations[0];
+        const runClip =
+          template.animations.find((a) => /run/i.test(a.name)) ?? walkClip;
+        avatar.glbMixer = mixer;
+        avatar.glbWalkAction = mixer.clipAction(walkClip);
+        avatar.glbRunAction = mixer.clipAction(runClip);
+        avatar.glbWalkAction.play();
+        avatar.glbRunAction.play();
+        avatar.glbWalkAction.setEffectiveWeight(0);
+        avatar.glbRunAction.setEffectiveWeight(0);
+      }
+
+      // Hide procedural body meshes while keeping weaponPivot & remote label intact
+      bodyPivot.visible = false;
+      if (isLocalFp) {
+        if (bones.head) bones.head.scale.setScalar(0.001);
+        if (bones.leftUpperArm) bones.leftUpperArm.scale.setScalar(0.001);
+        if (bones.rightUpperArm) bones.rightUpperArm.scale.setScalar(0.001);
+      } else if (bones.rightHand) {
+        // Re-parent weaponPivot to the GLB right hand so held blowguns/karambit track the skeleton
+        bones.rightHand.add(weaponPivot);
+        weaponPivot.position.set(0, 0.04, 0.02);
+        weaponPivot.rotation.set(Math.PI * 0.5, 0, 0);
+      }
+      root.add(cloned);
+    });
+  }
+
+  return avatar;
+}
+
+const _glbDeltaEuler = new THREE.Euler();
+const _glbDeltaQuat = new THREE.Quaternion();
+
+function setBoneRelative(
+  bone: THREE.Object3D | undefined,
+  rest: THREE.Quaternion | undefined,
+  rx: number,
+  ry: number,
+  rz: number,
+) {
+  if (!bone || !rest) return;
+  _glbDeltaEuler.set(rx, ry, rz, 'XYZ');
+  _glbDeltaQuat.setFromEuler(_glbDeltaEuler);
+  bone.quaternion.copy(rest).multiply(_glbDeltaQuat);
+}
+
+function applyGlbPose(
+  avatar: StylizedCharacterAvatar,
+  opts: {
+    dt: number;
+    speed: number;
+    isSprinting: boolean;
+    isCrouching: boolean;
+    isSliding: boolean;
+    bodyDropY: number;
+    torsoLeanX: number;
+    headPitchX: number;
+    leftHipX: number;
+    leftKneeX: number;
+    rightHipX: number;
+    rightKneeX: number;
+    leftArmX: number;
+    rightArmX: number;
+  },
+) {
+  const bones = avatar.glbBones;
+  const rest = avatar.glbRestQuats;
+  if (!bones || !rest) return;
+
+  // Use embedded Walking / Running AnimationClips when moving upright
+  const useLocomotionClip =
+    Boolean(avatar.glbMixer && avatar.glbWalkAction && avatar.glbRunAction) &&
+    !opts.isSliding &&
+    !opts.isCrouching &&
+    opts.speed > 0.35;
+
+  if (avatar.glbMixer && avatar.glbWalkAction && avatar.glbRunAction) {
+    if (useLocomotionClip) {
+      const runBlend = opts.isSprinting ? 1 : 0;
+      avatar.glbWalkAction.setEffectiveWeight(1 - runBlend);
+      avatar.glbRunAction.setEffectiveWeight(runBlend);
+      avatar.glbMixer.update(opts.dt);
+    } else {
+      avatar.glbWalkAction.setEffectiveWeight(0);
+      avatar.glbRunAction.setEffectiveWeight(0);
+    }
+  }
+
+  if (bones.hips) {
+    bones.hips.position.y = avatar.glbRestHipsY + opts.bodyDropY;
+  }
+
+  if (!useLocomotionClip) {
+    // Mixamo LeftUpLeg/RightUpLeg rest quat has X=180deg flip -> negative local X swings leg forward!
+    setBoneRelative(bones.spine, rest.spine, opts.torsoLeanX, 0, 0);
+    setBoneRelative(bones.leftThigh, rest.leftThigh, -opts.leftHipX, 0, 0);
+    setBoneRelative(bones.leftShin, rest.leftShin, -opts.leftKneeX, 0, 0);
+    setBoneRelative(bones.rightThigh, rest.rightThigh, -opts.rightHipX, 0, 0);
+    setBoneRelative(bones.rightShin, rest.rightShin, -opts.rightKneeX, 0, 0);
+  }
+
+  if (avatar.mode === 'remote_tp') {
+    setBoneRelative(bones.head, rest.head, opts.headPitchX, 0, 0);
+    // Relax Mixamo T-pose arms down & forward into a natural blowgun stance
+    setBoneRelative(bones.leftUpperArm, rest.leftUpperArm, -0.35 + opts.leftArmX, 0.25, -1.05);
+    setBoneRelative(bones.rightUpperArm, rest.rightUpperArm, -0.55 + opts.rightArmX, -0.2, 1.05);
+  }
+}
+
+/**
+ * Updates the local player's 3D world-space body & legs (zero-lag, camera-safe offset,
+ * and forward-extended 3D leg visible in first-person when sliding!).
+ */
+export function updateLocalPlayerBodyRig(
+  avatar: StylizedCharacterAvatar,
+  state: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    horizSpeed: number;
+    isSprinting: boolean;
+    isCrouching: boolean;
+    isSliding: boolean;
+    slideProgress: number;
+  },
+  dt: number,
+) {
+  avatar.root.position.set(state.x, state.y, state.z);
+  avatar.root.rotation.y = state.yaw;
+  avatar.isSprinting = state.isSprinting;
+  avatar.isCrouching = state.isCrouching;
+  avatar.isSliding = state.isSliding;
+  avatar.slideProgress = state.slideProgress;
+
+  const k = Math.min(1, dt * 15);
+  let targetBodyZ = 0.14;
+  let targetBodyY = 0;
+  let targetBodyRotX = 0;
+  let leftHipX = 0;
+  let leftKneeX = 0;
+  let rightHipX = 0;
+  let rightKneeX = 0;
+
+  if (state.isSliding) {
+    // Slide pose: torso leans back, left leg kicks forward into the lower-left FP view, right leg tucks back!
+    targetBodyY = -0.38;
+    targetBodyZ = -0.18;
+    targetBodyRotX = 0.42;
+    leftHipX = 1.18;
+    leftKneeX = -0.18;
+    rightHipX = 0.25;
+    rightKneeX = -1.25;
+  } else if (state.isCrouching) {
+    targetBodyY = -0.32;
+    targetBodyZ = 0.16;
+    targetBodyRotX = -0.14;
+    leftHipX = 0.65;
+    leftKneeX = -1.15;
+    rightHipX = 0.55;
+    rightKneeX = -1.05;
+  } else if (state.horizSpeed > 0.35) {
+    avatar.walkPhase += dt * (state.isSprinting ? 12 : 8.2);
+    const swing = Math.sin(avatar.walkPhase) * (state.isSprinting ? 0.62 : 0.4);
+    leftHipX = swing;
+    rightHipX = -swing;
+    leftKneeX = Math.max(0, -swing) * -0.7;
+    rightKneeX = Math.max(0, swing) * -0.7;
+    targetBodyRotX = state.isSprinting ? -0.08 : 0;
+  }
+
+  avatar.bodyPivot.position.y += (targetBodyY - avatar.bodyPivot.position.y) * k;
+  avatar.bodyPivot.position.z += (targetBodyZ - avatar.bodyPivot.position.z) * k;
+  avatar.bodyPivot.rotation.x += (targetBodyRotX - avatar.bodyPivot.rotation.x) * k;
+  avatar.leftLegPivot.rotation.x += (leftHipX - avatar.leftLegPivot.rotation.x) * k;
+  avatar.leftKneePivot.rotation.x += (leftKneeX - avatar.leftKneePivot.rotation.x) * k;
+  avatar.rightLegPivot.rotation.x += (rightHipX - avatar.rightLegPivot.rotation.x) * k;
+  avatar.rightKneePivot.rotation.x += (rightKneeX - avatar.rightKneePivot.rotation.x) * k;
+
+  if (avatar.glbBones) {
+    if (avatar.glbRoot) {
+      avatar.glbRoot.position.z = avatar.bodyPivot.position.z;
+    }
+    applyGlbPose(avatar, {
+      dt,
+      speed: state.horizSpeed,
+      isSprinting: state.isSprinting,
+      isCrouching: state.isCrouching,
+      isSliding: state.isSliding,
+      bodyDropY: avatar.bodyPivot.position.y,
+      torsoLeanX: avatar.bodyPivot.rotation.x,
+      headPitchX: 0,
+      leftHipX: avatar.leftLegPivot.rotation.x,
+      leftKneeX: avatar.leftKneePivot.rotation.x,
+      rightHipX: avatar.rightLegPivot.rotation.x,
+      rightKneeX: avatar.rightKneePivot.rotation.x,
+      leftArmX: 0,
+      rightArmX: 0,
+    });
+  }
 }
 
 /**
@@ -595,8 +980,10 @@ export function updateStylizedCharacterAvatar(avatar: StylizedCharacterAvatar, d
   if (avatar.isSliding) {
     avatar.bodyPivot.position.y += (-0.36 - avatar.bodyPivot.position.y) * Math.min(1, dt * 12);
     avatar.bodyPivot.rotation.x += (0.38 - avatar.bodyPivot.rotation.x) * Math.min(1, dt * 12);
-    avatar.leftLegPivot.rotation.x += (0.85 - avatar.leftLegPivot.rotation.x) * Math.min(1, dt * 12);
-    avatar.rightLegPivot.rotation.x += (0.45 - avatar.rightLegPivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.leftLegPivot.rotation.x += (1.12 - avatar.leftLegPivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.leftKneePivot.rotation.x += (-0.18 - avatar.leftKneePivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.rightLegPivot.rotation.x += (0.28 - avatar.rightLegPivot.rotation.x) * Math.min(1, dt * 12);
+    avatar.rightKneePivot.rotation.x += (-1.15 - avatar.rightKneePivot.rotation.x) * Math.min(1, dt * 12);
     avatar.leftArmPivot.rotation.set(-0.45, 0.35, -0.3);
   } else {
     avatar.bodyPivot.position.y += (0 - avatar.bodyPivot.position.y) * Math.min(1, dt * 12);
@@ -608,11 +995,34 @@ export function updateStylizedCharacterAvatar(avatar: StylizedCharacterAvatar, d
       const swing = Math.sin(avatar.walkPhase) * (avatar.isSprinting ? 0.65 : 0.42);
       avatar.leftLegPivot.rotation.x = swing;
       avatar.rightLegPivot.rotation.x = -swing;
+      avatar.leftKneePivot.rotation.x = Math.max(0, -swing) * -0.7;
+      avatar.rightKneePivot.rotation.x = Math.max(0, swing) * -0.7;
       avatar.leftArmPivot.rotation.set(avatar.targetPitch * 0.45 - swing * 0.35, 0.12, 0);
     } else {
       avatar.leftLegPivot.rotation.x *= Math.max(0, 1 - dt * 10);
       avatar.rightLegPivot.rotation.x *= Math.max(0, 1 - dt * 10);
+      avatar.leftKneePivot.rotation.x *= Math.max(0, 1 - dt * 10);
+      avatar.rightKneePivot.rotation.x *= Math.max(0, 1 - dt * 10);
       avatar.leftArmPivot.rotation.set(avatar.targetPitch * 0.55, 0.25, 0);
     }
+  }
+
+  if (avatar.glbBones) {
+    applyGlbPose(avatar, {
+      dt,
+      speed,
+      isSprinting: avatar.isSprinting,
+      isCrouching: avatar.isCrouching,
+      isSliding: avatar.isSliding,
+      bodyDropY: avatar.bodyPivot.position.y,
+      torsoLeanX: avatar.bodyPivot.rotation.x,
+      headPitchX: avatar.headPivot.rotation.x,
+      leftHipX: avatar.leftLegPivot.rotation.x,
+      leftKneeX: avatar.leftKneePivot.rotation.x,
+      rightHipX: avatar.rightLegPivot.rotation.x,
+      rightKneeX: avatar.rightKneePivot.rotation.x,
+      leftArmX: avatar.leftArmPivot.rotation.x,
+      rightArmX: avatar.rightArmPivot.rotation.x,
+    });
   }
 }
