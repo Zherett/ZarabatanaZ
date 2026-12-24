@@ -1625,7 +1625,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   rightHandMesh.rotation.z = -Math.PI / 2;
   rightHandMesh.position.set(0.022, 0.0, 0.004);
   const rightWrist = new THREE.Object3D();
-  rightWrist.position.set(0, -0.026, 0);
+  rightWrist.position.set(0, -0.015, 0);
   rightHandMesh.add(rightWrist);
   rightHand.add(rightHandMesh);
 
@@ -1633,7 +1633,7 @@ export function createFirstPersonHands(mats: WeaponMaterials): FirstPersonHands 
   leftHandMesh.rotation.z = Math.PI / 2;
   leftHandMesh.position.set(-0.022, 0.0, 0.004);
   const leftWrist = new THREE.Object3D();
-  leftWrist.position.set(0, -0.026, 0);
+  leftWrist.position.set(0, -0.015, 0);
   leftHandMesh.add(leftWrist);
   leftHand.add(leftHandMesh);
 
@@ -1875,11 +1875,11 @@ export function createFirstPersonArms(mats: WeaponMaterials): FirstPersonArms {
     cuffMesh.position.z = 0.02;
     forePivot.add(cuffMesh);
 
-    // Tapered forearm: 0.030m at elbow -> 0.018m at wrist so it plugs cleanly into the GLB wrist!
-    const foreGeo = new THREE.CylinderGeometry(0.018, 0.03, FORE_LEN, 10);
+    // Tapered forearm: 0.031m at elbow -> 0.024m at wrist so it seats cleanly inside the GLB wrist!
+    const foreGeo = new THREE.CylinderGeometry(0.024, 0.031, FORE_LEN, 10);
     foreGeo.rotateX(Math.PI / 2);
     const foreMesh = new THREE.Mesh(foreGeo, mats.skin);
-    foreMesh.position.z = FORE_LEN * 0.5;
+    foreMesh.position.z = FORE_LEN * 0.5 + 0.012;
     forePivot.add(foreMesh);
 
     limbGroup.add(upperPivot, forePivot);
