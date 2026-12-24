@@ -137,7 +137,6 @@ import {
   createCollectibleDartDrop,
   createCrumpledDartMesh,
   createDrumHolderMesh,
-  createFirstPersonArms,
   createFirstPersonHands,
   createFloorPaperSheetMesh,
   createFlyingDroneMesh,
@@ -152,7 +151,6 @@ import {
   createWeaponMaterials,
   createWeaponModel,
   disposeObject3D,
-  FirstPersonArms,
   FirstPersonHands,
   FIVE_BARREL_OFFSETS,
   PickupVisualKind,
@@ -553,7 +551,6 @@ export class GameEngine {
   private weaponPivot = new THREE.Group();
   private currentWeaponGroup: THREE.Group | null = null;
   private hands: FirstPersonHands;
-  private firstPersonArms: FirstPersonArms;
   private localBodyRig: StylizedCharacterAvatar;
   private reloadDartMesh: THREE.Group;
   private craftingRig: CraftingBenchRig;
@@ -1051,8 +1048,6 @@ export class GameEngine {
     this.viewModelRoot.add(this.weaponPivot);
     this.hands = createFirstPersonHands(this.weaponMats);
     this.weaponPivot.add(this.hands.group);
-    this.firstPersonArms = createFirstPersonArms(this.weaponMats);
-    this.viewModelRoot.add(this.firstPersonArms.group);
     this.localBodyRig = createStylizedCharacterAvatar({
       nickname: 'local',
       shortsColor: '#437988',
@@ -13311,8 +13306,25 @@ export class GameEngine {
 
     const showLocalRig =
       this.phase === 'playing' || this.phase === 'paused' || this.phase === 'countdown';
+    const hasGlbBody = Boolean(this.localBodyRig.glbBones);
+    // Use character.glb's own continuous arms & hands when loaded (zero wrist seam!)
+    this.hands.group.visible = !hasGlbBody;
+
     this.localBodyRig.root.visible = showLocalRig;
     if (showLocalRig) {
+      let rightTarget: THREE.Vector3 | null = null;
+      let leftTarget: THREE.Vector3 | null = null;
+      if (hasGlbBody && this.weaponPivot.visible) {
+        this.camera.updateMatrixWorld(true);
+        if (this.hands.rightHand.visible) {
+          this.hands.rightHand.getWorldPosition(_v1);
+          rightTarget = _v1;
+        }
+        if (this.hands.leftHand.visible) {
+          this.hands.leftHand.getWorldPosition(_v2);
+          leftTarget = _v2;
+        }
+      }
       updateLocalPlayerBodyRig(
         this.localBodyRig,
         {
@@ -13325,15 +13337,12 @@ export class GameEngine {
           isCrouching: this.isCrouching,
           isSliding: this.isSliding,
           slideProgress: this.slideProgress,
+          rightHandTarget: rightTarget,
+          leftHandTarget: leftTarget,
         },
         dt,
       );
     }
-    this.firstPersonArms.update(
-      this.viewModelRoot,
-      this.hands,
-      this.weaponPivot.visible && showLocalRig,
-    );
 
     if (this.arsenalActive && this.phase === 'menu') {
       this.updateAndRenderArsenal(dt, now);

@@ -769,8 +769,6 @@ export function createStylizedCharacterAvatar(opts: {
       if (isLocalFp) {
         if (bones.neck) bones.neck.scale.setScalar(0.001);
         if (bones.head) bones.head.scale.setScalar(0.001);
-        if (bones.leftUpperArm) bones.leftUpperArm.scale.setScalar(0.001);
-        if (bones.rightUpperArm) bones.rightUpperArm.scale.setScalar(0.001);
       } else if (bones.rightHand) {
         // Re-parent weaponPivot to the GLB right hand so held blowguns/karambit track the skeleton
         bones.rightHand.add(weaponPivot);
@@ -863,9 +861,116 @@ function applyGlbPose(
   }
 }
 
+const _ikPosA = new THREE.Vector3();
+const _ikPosB = new THREE.Vector3();
+const _ikPosC = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikCurDir = new THREE.Vector3();
+const _ikPole = new THREE.Vector3();
+const _ikBend = new THREE.Vector3();
+const _ikElbow = new THREE.Vector3();
+const _ikDeltaQ = new THREE.Quaternion();
+const _ikCurWQ = new THREE.Quaternion();
+const _ikParentWQ = new THREE.Quaternion();
+
+function aimBoneTowardWorld(
+  bone: THREE.Object3D,
+  childBone: THREE.Object3D,
+  targetWorld: THREE.Vector3,
+) {
+  bone.updateMatrixWorld(true);
+  bone.getWorldPosition(_ikPosA);
+  childBone.getWorldPosition(_ikPosB);
+  _ikCurDir.subVectors(_ikPosB, _ikPosA);
+  _ikDir.subVectors(targetWorld, _ikPosA);
+  if (_ikCurDir.lengthSq() < 1e-8 || _ikDir.lengthSq() < 1e-8) return;
+  _ikCurDir.normalize();
+  _ikDir.normalize();
+
+  _ikDeltaQ.setFromUnitVectors(_ikCurDir, _ikDir);
+  bone.getWorldQuaternion(_ikCurWQ);
+  _ikCurWQ.premultiply(_ikDeltaQ);
+
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(_ikParentWQ);
+    bone.quaternion.copy(_ikParentWQ.invert().multiply(_ikCurWQ));
+  } else {
+    bone.quaternion.copy(_ikCurWQ);
+  }
+  bone.updateMatrixWorld(true);
+}
+
+function solveGlbArmIk(
+  rootQuat: THREE.Quaternion,
+  upperArm: THREE.Object3D | undefined,
+  foreArm: THREE.Object3D | undefined,
+  hand: THREE.Object3D | undefined,
+  restUpper: THREE.Quaternion | undefined,
+  restFore: THREE.Quaternion | undefined,
+  targetWorld: THREE.Vector3,
+  side: -1 | 1,
+) {
+  if (!upperArm || !foreArm || !hand || !restUpper || !restFore) return;
+
+  // Reset to bind orientation & unit scale before solving so twist/stretch never accumulates
+  upperArm.quaternion.copy(restUpper);
+  foreArm.quaternion.copy(restFore);
+  upperArm.scale.set(1, 1, 1);
+  foreArm.scale.set(1, 1, 1);
+  hand.scale.set(1, 1, 1);
+  upperArm.updateMatrixWorld(true);
+
+  upperArm.getWorldPosition(_ikPosA);
+  foreArm.getWorldPosition(_ikPosB);
+  hand.getWorldPosition(_ikPosC);
+
+  const l1Base = _ikPosA.distanceTo(_ikPosB);
+  const l2Base = _ikPosB.distanceTo(_ikPosC);
+  const maxBase = (l1Base + l2Base) * 0.96;
+  const rawDist = _ikPosA.distanceTo(targetWorld);
+  if (rawDist < 0.03 || maxBase < 0.03) return;
+
+  // Stretch smoothly along the limb axis if weapon grip is beyond the cartoon arm's natural reach
+  const stretch = rawDist > maxBase ? rawDist / maxBase : 1.0;
+  if (stretch > 1.001) {
+    upperArm.scale.set(1, stretch, 1);
+    foreArm.scale.set(1, stretch, 1);
+    hand.scale.setScalar(1 / stretch);
+    upperArm.updateMatrixWorld(true);
+  }
+
+  const l1 = l1Base * stretch;
+  const l2 = l2Base * stretch;
+  const d = THREE.MathUtils.clamp(rawDist, 0.05, l1 + l2 - 0.004);
+
+  _ikDir.subVectors(targetWorld, _ikPosA).normalize();
+
+  const cosA = THREE.MathUtils.clamp(
+    (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d),
+    -1,
+    1,
+  );
+  const along = l1 * cosA;
+  const perp = l1 * Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+  // Pole vector in player space (downward & outward) so elbows stay clear of camera
+  _ikPole.set(side * 0.6, -1.0, 0.15).normalize().applyQuaternion(rootQuat);
+  _ikBend.copy(_ikPole).addScaledVector(_ikDir, -_ikPole.dot(_ikDir));
+  if (_ikBend.lengthSq() < 1e-6) {
+    _ikBend.set(side, -1, 0).normalize().applyQuaternion(rootQuat);
+  } else {
+    _ikBend.normalize();
+  }
+
+  _ikElbow.copy(_ikPosA).addScaledVector(_ikDir, along).addScaledVector(_ikBend, perp);
+
+  aimBoneTowardWorld(upperArm, foreArm, _ikElbow);
+  aimBoneTowardWorld(foreArm, hand, targetWorld);
+}
+
 /**
- * Updates the local player's 3D world-space body & legs (zero-lag, camera-safe offset,
- * and forward-extended 3D leg visible in first-person when sliding!).
+ * Updates the local player's 3D world-space body, legs & continuous GLB arms
+ * (zero-lag, camera-safe offset, and forward-extended 3D leg visible when sliding!).
  */
 export function updateLocalPlayerBodyRig(
   avatar: StylizedCharacterAvatar,
@@ -879,6 +984,8 @@ export function updateLocalPlayerBodyRig(
     isCrouching: boolean;
     isSliding: boolean;
     slideProgress: number;
+    rightHandTarget?: THREE.Vector3 | null;
+    leftHandTarget?: THREE.Vector3 | null;
   },
   dt: number,
 ) {
@@ -953,6 +1060,36 @@ export function updateLocalPlayerBodyRig(
       leftArmX: 0,
       rightArmX: 0,
     });
+
+    avatar.root.updateMatrixWorld(true);
+    const bones = avatar.glbBones;
+    const rest = avatar.glbRestQuats;
+    if (rest) {
+      if (state.rightHandTarget) {
+        solveGlbArmIk(
+          avatar.root.quaternion,
+          bones.rightUpperArm,
+          bones.rightForeArm,
+          bones.rightHand,
+          rest.rightUpperArm,
+          rest.rightForeArm,
+          state.rightHandTarget,
+          1,
+        );
+      }
+      if (state.leftHandTarget) {
+        solveGlbArmIk(
+          avatar.root.quaternion,
+          bones.leftUpperArm,
+          bones.leftForeArm,
+          bones.leftHand,
+          rest.leftUpperArm,
+          rest.leftForeArm,
+          state.leftHandTarget,
+          -1,
+        );
+      }
+    }
   }
 }
 
